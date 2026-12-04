@@ -1,0 +1,52 @@
+# O14L acceptance (tests/probes/listening-o14l-acceptance.py), written by the independent acceptance author.
+# This is the TARGET: every check passes on the finished outcome. How the open measurements are read: the plan's
+# "Acceptance revisions" entry of 2026-12-04. Checks named "P" are the probe's own premises (the room's music plays in
+# a real mpv; the scene aligns with its painting). Checks that hold trivially while nothing samples or modulates
+# (L1b-L1d, L2c, L3a, L3b) are judged only once sampling or modulation was seen, so they fail on a build without it.
+# Against main 20086ff (no Living light): 8 pass, 29 fail. Passing there, with reasons: P0, P1, P2 (premises), C light,
+# C change (health), X1 (the existing start already loads the new stream muted before stopping the old: no gap, never
+# both full), X4 (the existing "previous state is kept"), D3 (main changes rooms at once; with reduced motion it must
+# stay so). Under reduced motion main shows no blank frame; without it main's cut shows ~80 ms of dark frames (D2).
+# Author-set limits: 25 s for music to start, 3 s report lag, 3 s off windows; K1/K2 numbers are the probe host's.
+P0 Velvet circuit is on Now and its music plays from the local stream in a real mpv (probe premise)
+P1 the scene on screen aligns with the room's painting (cover-fit offset found; probe premise)
+I1 inspect: living_light is active on Now with music, reports a sample rate of 10 Hz or more and the room's zone count (1 or more)
+L1a the application reads the music player's level through its existing IPC socket at 10 Hz or more (level lines on the music socket, measured @@ /s)
+L1b no new listening socket in the application while Living light is active
+L1c no second decoder: every request for the stream comes from mpv, and no other player was started
+L2a louder passages give a brighter mean in the light zones than quiet ones of the same track
+L3a on music the modulation stays comfortable: gain <= 25 %, <= 3 rises/s, no single-frame jump
+L2b with the music paused the zones settle to the unmodulated scene within 1.5 s (there was modulation to settle)
+L2c pixels outside the light zones (with their feather) do not change with the music
+L2d when the music goes silent the zones settle within 1.5 s (they were modulated just before)
+L1d ambience, sound bed and presenter players playing loud do not drive the lights (music paused: zones at rest, no level read from them)
+O1a Preferences > Scene and motion has a "Living light" switch, on by default
+O1b turning "Living light" off takes effect at once: inspect says off (preference) within 0.5 s
+O1c with the switch off the plain scene is back and nothing samples the level (music playing)
+K1 GTK thread time on Living light under 3 ms/s (probe host: on minus off @@ ms/s)
+K2 process tree CPU rises by no more than 3 % of one core (probe host: on minus off @@ %)
+O1d switched on again, Living light is active again
+O2 reduced motion: inspect says off (reduced motion) and nothing samples the level
+O3 with the room not on Now (Rooms page) nothing samples the level and inspect is not active
+O4 with the window hidden nothing samples the level and inspect is not active
+O4b shown again on Now, Living light is active again
+O5 with no music: no sampling, no modulation, inspect idle or off (no level)
+L3b full-scale clicks at 10-20 Hz hold the bounds: gain <= 25 %, <= 3 rises/s, no single-frame jump
+L3c the click train does modulate the lights (the worst case was really exercised)
+Z atomic-lounge: its light zones brighten with the music, and inspect counts its zones
+Z midnight-library: its light zones brighten with the music, and inspect counts its zones
+Z night-drive: its light zones brighten with the music, and inspect counts its zones
+Z northern-quiet: its light zones brighten with the music, and inspect counts its zones
+Z wizard-valley: its light zones brighten with the music, and inspect counts its zones
+Z long-chant (no tuning): derived zones respond and cover at most 15 % of the frame (measured @@ %)
+Z finnish-discoveries (no light zones in its tuning) does not modulate, and inspect says so (no zones or 0 zones)
+C light the light child ran its checks and exited without crashing (exit 0)
+P2 Midnight library is on Now with its music playing in a real mpv (probe premise)
+D1 on Now the room change cross-dissolves over 0.6-1.5 s (measured @@ s)
+D2 no frame of the change is black, blank or the bare window background
+X1 the music crosses over with no silent gap longer than the new stream's start-up, never both at full level
+X2 the old music fades out (no cut from full level)
+X3 the fade length matches the dissolve
+X4 when the new stream fails the old music keeps playing at its level and the room stays (previous state kept)
+D3 with reduced motion the room change is immediate (no dissolve, no blank frame)
+C change the change child ran its checks and exited without crashing (exit 0)

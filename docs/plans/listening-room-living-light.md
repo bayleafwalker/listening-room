@@ -83,4 +83,34 @@ the scene dissolves into the next one and the music crosses over instead of cutt
 
 ## Acceptance revisions
 
-(none yet)
+### 2026-12-04, acceptance author: no criterion changed; how the open measurements are read
+
+No criterion is revised. Where the plan says "about" or leaves the measurement open, the oracles
+(`tests/test_listening_o14l_oracles.py`, `tests/probes/listening-o14l-acceptance.py`) read it as follows,
+so the implementer can see the bar before the first run:
+
+- Light zones (2, 4): the tuning's `electrical`, `candle`, `fire`, `glint`, `shimmer` effects (polygon,
+  or rect when there is none; a fire's `spill` polygons), mapped onto the on-screen scene by cover fit.
+  "With their feather" allows 3 x the tuning feather x the painting's short side + 3 px around each.
+- Level reads (1): IPC lines to the music player's socket naming metadata/lavfi/ebur128/astats/af, or
+  mpv property events carrying lavfi values; 10 or more a second while active, none in any off state (5).
+- Gain (3): a zone's mean luminance at most 28 % over its rest ("about 25 %" with 3 points tolerance).
+  A rise is a climb of max(2 %, 3 x the scene's own flicker) with hysteresis; at most 3 in any second.
+  "No single-frame jump": no rise may have 85 % or more of its height inside one capture interval.
+- Settle (2): within 1.5 s back inside max(1 %, 3 x the scene's own flicker) of rest, on pause and when
+  the track itself goes silent.
+- Dissolve (8): from the first frame that leaves the old scene to the first that reaches the new one;
+  every frame between must fit a blend of the two (a frame that is dark, uniform or fits no blend is
+  "black, blank or the bare window background"). Immediate (reduced motion): no blended frame.
+- Crossover (9): mpv's own `volume`/`mute`/`pause`/`idle-active` give each player's level; "full" is
+  90 % of its level; a fade has two or more intermediate readings; "matches the dissolve" is within
+  max(0.3 s, 30 %) of the measured dissolve, for both the fade-out and the fade-in.
+- Cost (6): the GTK (main) thread's and the process tree's (app + music mpv) CPU, with Living light on
+  minus off, alternating twice over 8 s windows on the probe host.
+- Derived zones (4): the share of the frame that brightens consistently over three music/paused pairs,
+  above twice the share that changes between paused windows alone (Long chant's own lightning).
+
+Not exercised by the probe: "minimised" (Xvfb has no window manager; hidden is tested) and "no timers,
+no wakeups" beyond what the IPC traffic and the pixels show. Observation for criterion 11: the visuals
+plan's direction says "No spectrum analyzers, fake audio reactivity ... or flashing effects"; its note
+on Living light should reconcile that sentence rather than sit beside it.
