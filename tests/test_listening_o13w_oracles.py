@@ -100,8 +100,8 @@ def raw(path, vf, pix_fmt, extra=()):
 
 # ------------------------------------------------------------------------------------------ measuring pixels
 
-def components(mask, width, height):
-    """Bounding boxes (x0, y0, x1, y1, area) of the 4-connected regions of a boolean mask (list of rows)."""
+def components(mask, width, height, keep=3, minimum=30):
+    """The `keep` largest 4-connected regions of a boolean mask, as bounding boxes (x0, y0, x1, y1, area)."""
     seen, found = bytearray(width * height), []
     for start in range(width * height):
         if seen[start] or not mask[start]:
@@ -121,20 +121,42 @@ def components(mask, width, height):
                     seen[neighbour] = 1
                     stack.append(neighbour)
         found.append((x0, y0, x1, y1, area))
-    return max(found, key=lambda box: box[4]) if found else None
+    return sorted((box for box in found if box[4] >= minimum), key=lambda box: -box[4])[:keep]
 
 
 def painting(frame, width, height):
-    """Where the painting is in an RGB24 frame, from the sharp edge markers: (x0, y0, x1, y1) or None."""
+    """Where the painting is in an RGB24 frame, from the sharp edge markers: ((x0, y0, x1, y1), boxes) or (None, why).
+
+    A delivery may lay the painting over a blurred, enlarged copy of itself, and that copy can hold stronger
+    markers than the painting (its top and bottom stripes survive a horizontal cover crop). So every colour keeps
+    its few largest regions, and the painting is the SMALLEST set of one region per colour that is geometrically
+    a painting: the left and right markers span the full height of the rectangle they bound, the top and bottom
+    markers span most of its width. A cropped painting has no such set (its left/right markers are gone); a
+    stretched one has such a set with the wrong aspect, which the caller measures.
+    """
+    import itertools
     pixels = [frame[i:i + 3] for i in range(0, len(frame), 3)]
     tests = {'red': lambda r, g, b: r > 200 and g < 60 and b < 60,
              'green': lambda r, g, b: g > 170 and r < 80 and b < 80,
              'blue': lambda r, g, b: b > 200 and r < 60 and g < 60,
              'yellow': lambda r, g, b: r > 200 and g > 200 and b < 70}
-    boxes = {name: components([test(*p) for p in pixels], width, height) for name, test in tests.items()}
-    if not all(boxes.values()):
-        return None, boxes
-    return (boxes['red'][0], boxes['blue'][1], boxes['green'][2] + 1, boxes['yellow'][3] + 1), boxes
+    found = {name: components([test(*p) for p in pixels], width, height) for name, test in tests.items()}
+    if not all(found.values()):
+        return None, found
+    best = None
+    for red, green, blue, yellow in itertools.product(found['red'], found['green'], found['blue'], found['yellow']):
+        x0, y0, x1, y1 = red[0], blue[1], green[2] + 1, yellow[3] + 1
+        w, h = x1 - x0, y1 - y0
+        if w <= 0 or h <= 0:
+            continue
+        side = lambda box: .9 * h <= box[3] - box[1] + 1 <= 1.1 * h
+        span = lambda box: .7 * w <= box[2] - box[0] + 1 <= 1.05 * w
+        if side(red) and side(green) and span(blue) and span(yellow) and red[0] < green[0] and blue[1] < yellow[1]:
+            if best is None or w * h < best[0]:
+                best = (w * h, (x0, y0, x1, y1), dict(red=red, green=green, blue=blue, yellow=yellow))
+    if best is None:
+        return None, found
+    return best[1], best[2]
 
 
 def reduced(path, index=0, extra=()):
@@ -279,9 +301,14 @@ REASON = re.compile(r'sha|checksum|hash|digest|mismatch|differ|match|missing|cha
 
 
 def good_state(entry):
+    """True when the entry's state fields say verified: any boolean state field must be true (`verified: true`);
+    with no boolean, the string states must be in the verified vocabulary (ready counts)."""
     states = [v for path, v in leaves(entry) if STATE_KEY.search(path[-1]) and isinstance(v, (bool, str))]
-    return bool(states) and all(v is True or (isinstance(v, str) and re.match(
-        r'(ok|verified|valid|offered|available|good|pass|true|yes)', v, re.I)) for v in states)
+    flags = [v for v in states if isinstance(v, bool)]
+    if flags:
+        return all(flags) and not any(isinstance(v, str) and re.match(r'(fail|bad|damag|tamper|missing|mismatch|invalid|not|un)', v, re.I)
+                                      for v in states)
+    return bool(states) and all(re.match(r'(ok|verified|valid|offered|available|good|pass|true|yes|ready)', v, re.I) for v in states)
 
 
 class Base(unittest.TestCase):
