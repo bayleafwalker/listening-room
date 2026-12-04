@@ -319,12 +319,27 @@ def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_opti
     output_options = audio_devices.player_options()
     audio = radio_audio_state()
     old_unit, old_socket = radio_unit(), radio_socket()
+    old_volume = audio.get('volume', 100)
+    old_muted = bool(audio.get('muted', False))
+    if old_unit and old_socket and old_socket.exists():
+        # The old player's real level, for its side of the crossover.
+        try:
+            value = float(ipc(['get_property', 'volume'], socket_path=old_socket))
+            if math.isfinite(value) and 0 <= value <= 100:
+                old_volume = value
+        except (OSError, ValueError, TypeError, HubError):
+            pass
+        try:
+            old_muted = bool(ipc(['get_property', 'mute'], socket_path=old_socket))
+        except (OSError, ValueError, TypeError, HubError):
+            pass
     if trusted_unit is not None and (trusted_fd is None or not isinstance(trusted_unit, str) or not re.fullmatch(r'listening-hub-radio-[0-9a-f]{12}\.service', trusted_unit)):
         raise HubError('Invalid verified player identity')
     identity = trusted_unit[len('listening-hub-radio-'):-len('.service')] if trusted_unit else uuid.uuid4().hex[:12]
     unit = 'listening-hub-radio-' + identity + '.service'
     path = RUNTIME / ('radio-' + identity + '.sock')
     committed = False
+    fading_old = False
     try:
         player_options = (['--ytdl=yes', '--script-opts=ytdl_hook-ytdl_path=' + ytdlp,
                            '--ytdl-raw-options=ignore-config=,no-playlist=', '--ytdl-format=bestaudio/best']
@@ -341,6 +356,30 @@ def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_opti
         ipc(['set_property', 'volume', 0], socket_path=path)
         ipc(['set_property', 'mute', True], socket_path=path)
         cancelled()
+        # Crossfade: the candidate is already loaded and answers; let the old
+        # player fade out as the new one fades in. The old unit is only stopped
+        # once its own fade has finished, and is put back if that stop fails.
+        ipc(['set_property', 'mute', bool(audio.get('muted', False))], socket_path=path)
+        level = audio.get('volume', 100)
+        if isinstance(level, bool) or not isinstance(level, (int, float)) or not math.isfinite(level) or not 0 <= level <= 100:
+            level = 100
+        steps = max(1, min(30, int(float(fade_seconds) * 20)))
+        fading_old = bool(old_unit and old_socket and old_socket != path
+                          and not old_muted and old_volume > 0)
+        for step in range(1, steps + 1):
+            cancelled()
+            ipc(['set_property', 'volume', level * step / steps], socket_path=path)
+            if fading_old:
+                try:
+                    ipc(['set_property', 'volume', old_volume * (steps - step) / steps],
+                        socket_path=old_socket)
+                except (OSError, ValueError, HubError):
+                    fading_old = False
+            if steps > 1:
+                if cancel_event is not None:
+                    cancel_event.wait(float(fade_seconds) / steps)
+                else:
+                    time.sleep(float(fade_seconds) / steps)
         if not mpv_ipc.ensure_stopped(run, old_unit):
             raise HubError('The existing radio could not be stopped; its controls have been preserved')
         update_state(selected='radio', radio_name=clean(item.get('name')), radio_source_id=clean(item.get('id')),
@@ -348,21 +387,15 @@ def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_opti
         committed = True
         if old_socket and old_socket != path:
             old_socket.unlink(missing_ok=True)
-        cancelled()
-        ipc(['set_property', 'mute', bool(audio.get('muted', False))], socket_path=path)
-        level = audio.get('volume', 100)
-        steps = max(1, min(30, int(float(fade_seconds) * 20)))
-        for step in range(1, steps + 1):
-            cancelled()
-            ipc(['set_property', 'volume', level * step / steps], socket_path=path)
-            if steps > 1:
-                if cancel_event is not None:
-                    cancel_event.wait(float(fade_seconds) / steps)
-                else:
-                    time.sleep(float(fade_seconds) / steps)
     except (OSError, ValueError, HubError) as error:
         mpv_ipc.stop(run, unit)
         path.unlink(missing_ok=True)
+        if fading_old and old_socket:
+            try:
+                ipc(['set_property', 'volume', old_volume], socket_path=old_socket)
+                ipc(['set_property', 'mute', old_muted], socket_path=old_socket)
+            except (OSError, ValueError, HubError):
+                pass
         suffix = '' if committed else ' Previous playback has been preserved.'
         raise HubError('Could not start radio: ' + str(error) + suffix) from error
     failed = []

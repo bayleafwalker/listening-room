@@ -5,6 +5,27 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Living light** on Now: a room's painted lamps, neon, candles and firelight
+  brighten with the music's momentary loudness and lift briefly on onsets. The
+  level is read at 20 Hz from the music player's existing mpv IPC socket through
+  a labelled `asetnsamples`/`astats` audio filter (a per-frame RMS level), so
+  there is no new socket, no second decoder, and ambience or the presenter never
+  drive the lights. Light zones
+  come from `src/scene_tuning`; a scene without tuning derives compact,
+  feathered zones from its own still (at most about 15% of the frame). The gain
+  is capped at 25%, rises are limited to three per second and every change is
+  smoothed, including a synthetic worst case. Preferences > Scene and motion
+  has a **Living light** switch (on by default); reduced motion, the room not
+  being on Now, a hidden or minimised window, or no music stops sampling and
+  restores the plain scene. `listening-roomctl inspect` reports `living_light`
+  with its state, reason, achieved sample rate and the current room's zone count.
+- Changing rooms on Now cross-dissolves the outgoing scene into the next
+  (0.65 s), and the music crosses over: the old player fades out while the new
+  one fades in, and is stopped only after its fade. A failed new source still
+  leaves the previous player untouched. Reduced motion makes the scene change
+  immediate.
+
 ## [2.8.1] - 2026-12-04
 
 ### Fixed

@@ -2,13 +2,15 @@
 import collections
 import os
 import threading
+import time
 
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 gi.require_version('Graphene', '1.0')
-from gi.repository import Adw, Gdk, GLib, Graphene, Gtk
+from gi.repository import Adw, Gdk, GLib, Graphene, Gsk, Gtk
 
+import living_light
 import next_model
 import poster_cards
 import scene_shedding
@@ -281,6 +283,64 @@ class FocalPicture(Gtk.Widget):
         snapshot.save()
         snapshot.translate(Graphene.Point().init(x, y))
         paintable.snapshot(snapshot, draw_w, draw_h)
+        snapshot.restore()
+
+
+class ScenePicture(FocalPicture):
+    """The scene picture, which also draws Living light's small zone tiles.
+
+    Drawing the glow in the picture's own snapshot (rather than as a separate
+    full-window overlay) piggybacks on the frames a playing loop already draws.
+    Only each zone's bounding box is blended, so the cost stays proportional to
+    the light in the painting. The tiles are cover-fitted exactly like the
+    picture beneath them.
+    """
+    def __init__(self, focal=(.5, .42)):
+        super().__init__(focal)
+        self.tiles = []
+        self.source_size = (0, 0)
+        self.light_opacity = 0.
+
+    def set_tiles(self, source_size, tiles):
+        self.source_size = tuple(source_size or (0, 0))
+        self.tiles = list(tiles or [])
+        self.queue_draw()
+
+    def get_light_opacity(self):
+        return self.light_opacity
+
+    def set_light_opacity(self, value):
+        value = max(0., min(1., float(value)))
+        if abs(value - self.light_opacity) < 1e-4:
+            return
+        self.light_opacity = value
+        paintable = self.paintable
+        # A playing loop invalidates itself; adding our own queue_draw would
+        # make the window paint extra frames for no reason. Still art needs it.
+        if paintable is None or paintable.get_flags() & Gdk.PaintableFlags.CONTENTS:
+            self.queue_draw()
+
+    def do_snapshot(self, snapshot):
+        super().do_snapshot(snapshot)
+        if self.light_opacity <= 0 or not self.tiles:
+            return
+        width, height = self.get_width(), self.get_height()
+        source_w, source_h = self.source_size
+        if not source_w or not source_h or not width or not height:
+            return
+        ratio = source_w / source_h
+        draw_w, draw_h = (width, width / ratio) if width / ratio >= height else (height * ratio, height)
+        x0 = -(draw_w - width) * self.focal[0]
+        y0 = -(draw_h - height) * self.focal[1]
+        scale = draw_w / source_w
+        snapshot.save()
+        snapshot.push_opacity(self.light_opacity)
+        for texture, rect in self.tiles:
+            left, top, right, bottom = rect
+            bounds = Graphene.Rect().init(x0 + left * scale, y0 + top * scale,
+                                          (right - left) * scale, (bottom - top) * scale)
+            snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.NEAREST, bounds)
+        snapshot.pop()
         snapshot.restore()
 
 
@@ -942,19 +1002,40 @@ import atexit  # noqa: E402
 atexit.register(_rest_loops_at_exit)
 
 
+_ZONES_POOL = {'pool': None}
+
+
+def _zones_pool():
+    if _ZONES_POOL['pool'] is None:
+        _ZONES_POOL['pool'] = pool('living-light-zones')
+    return _ZONES_POOL['pool']
+
+
 class Scene(Gtk.Overlay):
-    """The room scene, full bleed: still art, or the reviewed loop (muted) when allowed."""
+    """The room scene, full bleed: still art, or the reviewed loop (muted) when allowed.
+
+    Two picture layers make a room change continuous: the outgoing scene stays
+    underneath while the incoming one fades in. The light layer above them is a
+    precomputed, feathered overlay of the room's light zones, shown at the
+    opacity of a bounded music envelope.
+    """
     motion_delay_ms = 0
     delayed = 0             # the timeout that attaches a preview's loop
     closed = False
+    status_owner = False    # only Now's scene publishes inspect's living-light report
+    DISSOLVE_FRAME_MS = 16
+    LIVING_TICK_MS = 80
     def __init__(self, motion_delay_ms=0):
         super().__init__()
         # A preview waits out the double-click time before it attaches its loop: a second click (enter)
         # or the next card never pays for a pipeline, and skimmed cards never create one.
         self.motion_delay_ms = motion_delay_ms
         self.add_css_class('scene-fallback')
-        self.picture = FocalPicture()
-        self.set_child(self.picture)
+        self.base = FocalPicture()
+        self.set_child(self.base)
+        self.picture = ScenePicture()
+        self.add_overlay(self.picture)
+        self.light = self.picture      # the glow lives in the picture's snapshot
         self.media = self.loop = None
         self.error_handler = 0
         self.still = None
@@ -962,6 +1043,25 @@ class Scene(Gtk.Overlay):
         self.want_motion = False
         self.closed = False
         self.mapped = self.minimized = False
+        # Living light: the window tells this scene whether it is Now, whether the
+        # preference and reduced motion allow it, and whether music is playing.
+        self.on_now = False
+        self.living_enabled = True
+        self.living_reduced = False
+        self.living_music = False
+        self._living_assets = None
+        self._living_zones = None
+        self._living_zones_key = None
+        self._living_applied = None
+        self._living_request = None
+        self._living_sampler = None
+        self._living_tick = 0
+        self._living_envelope = living_light.Envelope()
+        self._living_last_status = None
+        self._living_last_publish = 0.
+        self._dissolve_id = 0
+        self._dissolve_start = 0
+        self._outgoing = None
         warm_gst()          # the first room with motion should not wait for GStreamer's registry scan
         # Plain functions, not closures over self: a handler holding its own widget is a cycle that
         # keeps every closed preview (and its loop) alive.
@@ -977,12 +1077,44 @@ class Scene(Gtk.Overlay):
         if media.get_error() is not None:
             scene._fall_back()
 
+    def set_living_context(self, on_now=False, enabled=True, reduced=False, music=False):
+        """Tell the scene where it is and what may drive its lights; cheap when nothing changed."""
+        if (on_now, bool(enabled), bool(reduced), bool(music)) == (
+                self.on_now, self.living_enabled, self.living_reduced, self.living_music):
+            return
+        self.on_now = bool(on_now)
+        self.living_enabled = bool(enabled)
+        self.living_reduced = bool(reduced)
+        self.living_music = bool(music)
+        self._update_living()
+
     def show_room(self, assets, motion):
         key = (assets.get('still'), assets.get('loop'), bool(motion))
         if key == self.key:
             return
+        self._finish_dissolve()
+        dissolve = bool(motion and getattr(self, 'on_now', False) and self.key is not None
+                        and getattr(self, 'base', None) is not None
+                        and self.picture.paintable is not None)
+        outgoing = None
+        if dissolve:
+            # The light layer is aligned to the outgoing plate, so it must not
+            # freeze over the incoming one: stop it before the fade starts.
+            self._stop_living('dissolving', state='idle')
+            # Keep the outgoing scene and its loop wanted until the fade ends.
+            if self.delayed:
+                GLib.source_remove(self.delayed)
+                self.delayed = 0
+            outgoing = {'loop': self.loop, 'media': self.media, 'handler': self.error_handler,
+                        'paintable': self.picture.paintable}
+            self.loop = self.media = None
+            self.error_handler = 0
+            self.base.set_paintable(outgoing['paintable'])
+            if hasattr(self.picture, 'set_opacity'):
+                self.picture.set_opacity(0.)
+        else:
+            self._drop_media()
         self.key = key
-        self._drop_media()
         self.closed = False
         ready = gst_ready(wait=False) if motion and assets.get('loop') else False
         if ready is None:   # still loading: the still now, the loop once GStreamer is known (_gst_known)
@@ -990,11 +1122,267 @@ class Scene(Gtk.Overlay):
         self.want_motion = bool(ready)
         still = assets.get('still') or assets.get('poster')
         self.still = texture = texture_for(still)
+        self._living_assets = dict(assets)
         self.picture.set_paintable(texture)
+        if not dissolve:
+            if hasattr(self.picture, 'set_opacity'):
+                self.picture.set_opacity(1.)
+            if getattr(self, 'base', None) is not None:
+                self.base.set_paintable(texture)
         if self.want_motion and self.motion_delay_ms:
             self.delayed = GLib.timeout_add(self.motion_delay_ms, Scene._motion_due, self, assets['loop'])
         elif self.want_motion:
             self._attach(assets['loop'])
+        if dissolve:
+            self._outgoing = outgoing
+            self._start_dissolve()
+        else:
+            self._update_living()
+
+    def _start_dissolve(self):
+        self._dissolve_start = GLib.get_monotonic_time()
+        self._dissolve_id = GLib.timeout_add(self.DISSOLVE_FRAME_MS, Scene._dissolve_tick, self)
+
+    @staticmethod
+    def _dissolve_tick(scene):
+        elapsed = (GLib.get_monotonic_time() - scene._dissolve_start) / 1e6
+        progress = max(0., min(1., elapsed / living_light.CROSSFADE_SECONDS))
+        if hasattr(scene.picture, 'set_opacity'):
+            scene.picture.set_opacity(progress)
+        if progress >= 1. or scene.closed:
+            scene._finish_dissolve()
+            return False
+        return True
+
+    def _finish_dissolve(self):
+        dissolve_id = getattr(self, '_dissolve_id', 0)
+        if dissolve_id:
+            GLib.source_remove(dissolve_id)
+            self._dissolve_id = 0
+        outgoing, self._outgoing = getattr(self, '_outgoing', None), None
+        if outgoing:
+            if outgoing.get('handler') and outgoing.get('media'):
+                try:
+                    outgoing['media'].disconnect(outgoing['handler'])
+                except (TypeError, ValueError):
+                    pass
+            loop = outgoing.get('loop')
+            if loop is not None and loop is not self.loop:
+                loop.want(self, False)
+        if getattr(self, 'picture', None) is not None and hasattr(self.picture, 'set_opacity'):
+            self.picture.set_opacity(1.)
+        if getattr(self, 'base', None) is not None:
+            # Never leave the layer under the incoming scene blank: with no
+            # still of its own, the outgoing frame stays as the backdrop.
+            self.base.set_paintable(self.still or (outgoing or {}).get('paintable'))
+        self._update_living()
+
+    # ---- living light -------------------------------------------------------
+
+    def _update_living(self):
+        light = getattr(self, 'light', None)
+        if light is None:
+            return
+        if self.closed or getattr(self, '_dissolve_id', 0) or getattr(self, '_outgoing', None) is not None:
+            self._stop_living('dissolving', state='idle')
+            return
+        if not getattr(self, 'on_now', False):
+            self._stop_living('not on now', state='idle')
+            return
+        if not getattr(self, 'living_enabled', True):
+            self._stop_living('preference', state='off')
+            return
+        if getattr(self, 'living_reduced', False):
+            self._stop_living('reduced motion', state='off')
+            return
+        if not self.mapped or self.minimized:
+            self._stop_living('hidden', state='idle')
+            return
+        if not getattr(self, 'living_music', False):
+            self._stop_living('no level', state='off')
+            return
+        assets = getattr(self, '_living_assets', None) or {}
+        still = assets.get('still') or assets.get('poster')
+        if not still:
+            self._stop_living('no zones', state='off', zones=0)
+            return
+        key = (assets.get('id'), still)
+        zones = self._living_zones
+        if self._living_zones_key != key or zones is None:
+            if self._living_request != key:
+                self._living_request = key
+                self._request_zones(dict(assets), key)
+            self._stop_living('preparing zones', state='idle', keep_request=True)
+            return
+        if not zones.get('zones') or not zones.get('tiles'):
+            self._stop_living('no zones', state='off', zones=0)
+            return
+        # The overlay must cover-fit the same picture as the layer below it: the
+        # loop's prepared 16:9 frame when motion shows, the still otherwise.
+        aligned = 'scene' if self.media is not None and zones.get('scene') else 'still'
+        data = zones['scene'] if aligned == 'scene' else zones
+        applied = (key, aligned)
+        if self._living_applied != applied:
+            if not data.get('zones') or not data.get('tiles'):
+                self._stop_living('no zones', state='off', zones=0)
+                return
+            self._apply_zones(data)
+            self._living_applied = applied
+        if not light.tiles:
+            self._stop_living('no zones', state='off', zones=0)
+            return
+        if not self._start_sampler():
+            return
+        self._start_living_tick()
+        self._publish_living('active', None, zones.get('zones', 0))
+
+    def _request_zones(self, assets, key):
+        run_async(lambda: living_light.load_zones(assets),
+                  lambda value: self._zones_ready(key, value),
+                  lambda _error: self._zones_failed(key), _zones_pool())
+
+    def _zones_ready(self, key, zones):
+        if self._living_request != key or key != (
+                (self._living_assets or {}).get('id'),
+                (self._living_assets or {}).get('still') or (self._living_assets or {}).get('poster')):
+            return
+        self._living_request = None
+        self._living_zones = zones
+        self._living_applied = None
+        self._living_zones_key = key
+        self._update_living()
+
+    def _zones_failed(self, key):
+        if self._living_request == key:
+            self._living_request = None
+            self._living_zones = {'zones': 0, 'rgba': None, 'size': (0, 0),
+                                  'tiles': [], 'scene': None}
+            self._living_applied = None
+            self._living_zones_key = key
+            self._update_living()
+
+    def _apply_zones(self, zones):
+        tiles = zones.get('tiles') or []
+        if not zones.get('size') or not tiles:
+            return
+        opacity = self.light.get_light_opacity() if self.light.tiles else 0.
+        textures = []
+        try:
+            for tile in tiles:
+                width, height = tile['size']
+                textures.append((Gdk.MemoryTexture.new(
+                    width, height, Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED,
+                    GLib.Bytes.new(tile['rgba']), width * 4), tile['rect']))
+        except (AttributeError, TypeError, ValueError):
+            self._living_zones = {'zones': 0, 'rgba': None, 'size': (0, 0),
+                                  'tiles': [], 'scene': None}
+            self._living_applied = None
+            return
+        self.light.set_tiles(zones['size'], textures)
+        self.light.set_light_opacity(opacity)
+
+    def _music_socket(self):
+        try:
+            import player_core
+            return player_core.radio_socket()
+        except (ImportError, OSError, AttributeError):
+            return None
+
+    def _start_sampler(self):
+        sampler = self._living_sampler
+        if sampler is not None and sampler.thread is not None and sampler.thread.is_alive():
+            return True
+        path = self._music_socket()
+        if path is None:
+            self._stop_living('no level', state='off')
+            return False
+        sampler = living_light.LevelSampler(path)
+        self._living_sampler = sampler
+        sampler.start()
+        return True
+
+    def _start_living_tick(self):
+        if not self._living_tick:
+            self._living_tick = GLib.timeout_add(self.LIVING_TICK_MS, Scene._living_tick_due, self)
+
+    @staticmethod
+    def _living_tick_due(scene):
+        light = getattr(scene, 'light', None)
+        sampler = getattr(scene, '_living_sampler', None)
+        if light is None or sampler is None:
+            scene._living_tick = 0
+            return False
+        if scene._dissolve_id or not scene.on_now or not scene.living_enabled or scene.living_reduced \
+                or not scene.mapped or scene.minimized or not scene.living_music:
+            # A context change during the tick stops the layer and the sampler;
+            # setting the id first keeps _stop_living from removing this source.
+            scene._living_tick = 0
+            scene._update_living()
+            return False
+        now = time.monotonic()
+        latest = sampler.latest()
+        if latest['ok'] and latest['playing']:
+            opacity = scene._living_envelope.update(now, latest['level'], True)
+        else:
+            # Paused, idle or unavailable: settle at once (well inside 1.5 s) and stop.
+            if latest['ok'] and not latest['playing']:
+                scene._stop_living('no level', state='off')
+                return False
+            if latest['at'] and now - latest['at'] > 1.:
+                scene._stop_living('no level', state='off')
+                return False
+            opacity = scene._living_envelope.update(now, 0., False)
+        light.set_light_opacity(opacity)
+        speech = scene._living_zones or {}
+        scene._publish_living('active', None, speech.get('zones', 0))
+        return True
+
+    def _stop_living(self, reason, state='off', zones=None, keep_request=False):
+        if not keep_request:
+            self._living_request = None
+        tick = getattr(self, '_living_tick', 0)
+        if tick:
+            GLib.source_remove(tick)
+            self._living_tick = 0
+        sampler, self._living_sampler = getattr(self, '_living_sampler', None), None
+        if sampler is not None:
+            sampler.stop()
+        envelope = getattr(self, '_living_envelope', None)
+        if envelope is not None:
+            envelope.reset(time.monotonic())
+        light = getattr(self, 'light', None)
+        if light is not None:
+            light.set_light_opacity(0.)
+        if state:
+            if zones is None:
+                zones = (getattr(self, '_living_zones', None) or {}).get('zones', 0)
+            self._publish_living(state, reason, zones)
+
+    def _publish_living(self, state, reason, zones):
+        # Previews and mini surfaces never write the report. Now's scene does,
+        # including the moment it leaves Now, so inspect does not keep saying
+        # "active" for a room that is no longer showing.
+        if not self.status_owner:
+            return
+        now = time.monotonic()
+        previous = self._living_last_status or {}
+        transition = (previous.get('state'), previous.get('reason'), previous.get('zones')) != (
+            state, reason, int(zones or 0))
+        # While active, refresh twice a second so inspect never reads a stale
+        # report; a change of state or reason is published at once.
+        if state == 'active':
+            if not transition and now - self._living_last_publish < .5:
+                return
+        elif not transition:
+            return
+        rate = self._living_sampler.rate() if state == 'active' and self._living_sampler else 0.
+        value = {'state': state, 'rate': round(float(rate), 1), 'zones': int(zones or 0),
+                 'sample_rate': round(float(rate), 1), 'zone_count': int(zones or 0)}
+        if reason:
+            value['reason'] = reason
+        self._living_last_status = value
+        self._living_last_publish = now
+        living_light.write_status(value)
 
     @staticmethod
     def _motion_due(scene, path):
@@ -1039,6 +1427,7 @@ class Scene(Gtk.Overlay):
         self.minimized = self.minimized if minimized is None else minimized
         if self.loop is not None:
             self.loop.want(self, self.mapped and not self.minimized)
+        self._update_living()
 
     @property
     def playing_motion(self):
@@ -1046,6 +1435,9 @@ class Scene(Gtk.Overlay):
 
     def close(self):
         self.closed = True
+        self.on_now = False
+        self._finish_dissolve()
+        self._stop_living('not on now', state='idle')
         self._drop_media()
 
 

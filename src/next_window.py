@@ -19,6 +19,7 @@ gi.require_version('Adw', '1')
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
 
 import listening_hub as hub
+import living_light
 import session_client
 import next_model as model
 from next_actions import RoomActions, Ticket
@@ -368,6 +369,7 @@ class NextWindow(Adw.ApplicationWindow):
     def build_now(self):
         overlay = Gtk.Overlay()
         self.scene = Scene()
+        self.scene.status_owner = True      # Now's scene is the one inspect hears from
         overlay.set_child(self.scene)
         top = Gtk.Box(valign=Gtk.Align.START)
         top.add_css_class('scrim-top')
@@ -756,9 +758,20 @@ class NextWindow(Adw.ApplicationWindow):
         if not own_scene:   # never a black room, saved or ad hoc
             assets = model.fallback_scene(snapshot, self.presets, self.catalogue)
         self.scene.show_room(assets, motion)
+        self.update_living_light()
         self.mix.update(snapshot)
         self.toast_key = None           # the Mix's rows may have changed: place toasts again
         self.render_timers(info['timers'])
+
+    def update_living_light(self):
+        """Tell Now's scene where it is and whether the music may drive its lights."""
+        settings = (self.snapshot or {}).get('settings') or {}
+        music = (((self.snapshot or {}).get('layers') or {}).get('music') or {})
+        self.scene.set_living_context(
+            on_now=self.page_name == 'now',
+            enabled=bool(settings.get('living_light', True)),
+            reduced=bool(settings.get('reduced_motion')),
+            music=living_light.music_audible(music))
 
     def render_timers(self, running):
         self.timer_popover.set_running(bool(running))
@@ -796,6 +809,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.sync_mode_header()
         if not in_now:
             self.sheet.set_open(False)
+        self.update_living_light()
         self.kick_idle()
 
     def apply_layout(self):
@@ -1591,6 +1605,7 @@ class NextWindow(Adw.ApplicationWindow):
             self.show_rooms()          # with a video playing and no room, Now shows Watching (next_watching)
         if not active and not self.pending:
             self.listen_first = False
+        self.update_living_light()
         return False
 
     def due(self, section, changed, *local):

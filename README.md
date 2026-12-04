@@ -43,9 +43,17 @@ Try again appears in a row's menu only when that layer failed. Starting anything
 with "Connecting to X…" and a spinner; if it fails, a plain-words card offers
 Try again or Back and the previous state is kept.
 
+While music plays on Now, **Living light** lets the room's lamps, neon, candles
+and firelight swell with the music's loudness and catch its onsets. It reads the
+music player's own level, so the room's sound bed and the presenter never drive
+it, and it brightens only the painted light zones. The switch is in Preferences
+> Scene and motion (on by default); reduced motion turns it off. Changing rooms
+cross-dissolves the scene and crosses the music over instead of cutting. Neither
+animation runs under reduced motion.
+
 ![The Mix sheet](docs/screenshots/06-mix.png)
 
-**Preferences.** Connections, sound and output, scene and motion, phone and desktop, and recordings, in the same window.
+**Preferences.** Connections, sound and output, scene and motion (including Living light), phone and desktop, and recordings, in the same window.
 
 ![Preferences](docs/screenshots/07-preferences.png)
 
@@ -281,7 +289,9 @@ station page. A failed load never opens a browser by itself. `listening-hub
 doctor` lists the tools it found.
 
 **The scenes are still pictures.** GStreamer's plugins were not found, or
-reduced motion is on (Preferences > Motion).
+reduced motion is on (Preferences > Scene and motion). If the room has a moving
+scene but its lights do not follow the music, check that Living light is on
+there and that the room is on Now.
 
 **Can I use the art?** Yes, it is CC0 and AI-generated; see
 [`LICENSES/CC0-1.0.txt`](LICENSES/CC0-1.0.txt).
