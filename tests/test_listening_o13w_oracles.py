@@ -51,7 +51,8 @@ FRAMES, FPS = 48, 24
 SIZE = (280, 120)                     # 2.33:1, not the 16:9 of the room frame
 ASPECT = SIZE[0] / SIZE[1]
 BUILTIN_ROOMS = ['midnight-library', 'night-drive', 'northern-quiet', 'velvet-circuit', 'after-hours',
-                 'atomic-lounge', 'finnish-discoveries', 'wizard-valley']
+                 'atomic-lounge', 'finnish-discoveries', 'wizard-valley', 'long-chant']    # nine; written out, not read from the product
+BUNDLED_SCENE, BUNDLED_ROOM = 'long-chant-ritual', 'long-chant'
 ROOM = 'midnight-library'
 SOURCE_ID = 'truckersfm'              # an existing catalogue source (the Night drive room uses it)
 VIDEO = ('.mp4', '.webm')
@@ -763,16 +764,16 @@ class UseTests(Base):
                          'another room changed')
         self.assertEqual(mine['source_id'], before['source_id'])
 
-    def test_new_room_after_the_built_in_eight(self):
+    def test_new_room_after_the_built_in_rooms(self):
         box = self.sandbox()
         rooms0, _ = self.baseline(box)
         release, _ = box.release(self.master)
         result = box.import_(release, self.master, '--new-room', 'Harbour dusk', '--source', SOURCE_ID)
         self.assertEqual(result.returncode, 0, result.stderr)
         rooms, presets = box.view()
-        self.assertEqual(len(rooms), 9, [r['id'] for r in rooms])
-        self.assertEqual(rooms[:8], rooms0, 'the built-in eight changed or moved')
-        new = rooms[8]
+        self.assertEqual(len(rooms), len(BUILTIN_ROOMS) + 1, [r['id'] for r in rooms])
+        self.assertEqual(rooms[:len(BUILTIN_ROOMS)], rooms0, 'the built-in rooms changed or moved')
+        new = rooms[len(BUILTIN_ROOMS)]
         self.assertEqual(new['name'], 'Harbour dusk')
         self.assertEqual(new['source_id'], SOURCE_ID)
         self.assertTrue(new['available'], 'the new room is not available')
@@ -863,6 +864,167 @@ class UseTests(Base):
         self.assertTrue(all(entries.values()))
         self.assertTrue(good_state(entries['orchard-noon']))
         self.assertFalse(good_state(entries['harbour-dusk']))
+
+
+# ------------------------------------------------------------------------------------------ criterion 8
+
+REAL_BUNDLED = Path(os.environ.get('LISTENING_HUB_BUNDLED_SCENES') or SOURCE / 'bundled_scenes')
+LOCAL_PATH = re.compile(r'(^|[\s"\'=:(])/(home|projects|tmp|nix/store|media|Users|root|mnt|run|var)\b')
+
+
+class BundledTests(Base):
+    """Criterion 8: the bundled scene (a second, read-only root beside the user's imports). Every test that could
+    change anything works on a COPY of the bundled root named by LISTENING_HUB_BUNDLED_SCENES; the real one is
+    only read."""
+
+    def copy_root(self, box):
+        copy = box.dir / 'bundled'
+        shutil.copytree(REAL_BUNDLED, copy)
+        box.env['LISTENING_HUB_BUNDLED_SCENES'] = str(copy)
+        return copy
+
+    def tree_hashes(self, root):
+        return {str(p.relative_to(root)): sha256(p) for p in sorted(Path(root).rglob('*')) if p.is_file()}
+
+    def fallback(self, presets):
+        """What long-chant shows when its scene is not offered: moonlit-lake, when that built-in view is available
+        (it is a rendered asset, so a run without LISTENING_HUB_ASSETS has none: scripts/listening-dev.sh sets it)."""
+        return 'moonlit-lake' if any(p['id'] == 'moonlit-lake' and p.get('available', True) for p in presets) else None
+
+    def room(self, box):
+        rooms, presets = box.view()
+        room = next(r for r in rooms if r['id'] == BUNDLED_ROOM)
+        return room, next((p for p in presets if p['id'] == room['view_id']), None), rooms, presets
+
+    def test_the_real_root_is_there(self):
+        self.assertTrue((REAL_BUNDLED / BUNDLED_SCENE / 'provenance.json').is_file(), REAL_BUNDLED)
+
+    def test_offered_without_any_import(self):
+        box = self.sandbox()
+        root = self.copy_root(box)
+        room, view, rooms, presets = self.room(box)
+        self.assertEqual([r['id'] for r in rooms], BUILTIN_ROOMS)
+        self.assertIsNotNone(view, 'long-chant has no view')
+        self.assertNotEqual(room['view_id'], 'moonlit-lake', 'long-chant shows its fallback, not the bundled scene first')
+        self.assertTrue(under(view['url'], root / BUNDLED_SCENE) and Path(view['url']).is_file(), view)
+        self.assertTrue(room['still_available'] and room['available'], room)
+        self.assertTrue(room.get('poster_path') and Path(room['poster_path']).is_file())
+        self.assertEqual(room['source_id'], 'radio-rivendell')
+        self.assertEqual(len([p for p in presets if under(p.get('url'), root / BUNDLED_SCENE)]), 1,
+                         'the bundled scene is not offered exactly once in Views')
+        entry = find_entry(box.scene_list(), BUNDLED_SCENE)
+        self.assertIsNotNone(entry, 'scene-list does not list the bundled scene')
+        self.assertTrue(good_state(entry), entry)
+        self.assertEqual(box.scene_files(), [], 'nothing may be written to the user data for a bundled scene')
+        # the other rooms are what they are with no bundled scenes at all
+        empty = box.dir / 'empty-bundled'
+        empty.mkdir()
+        box.env['LISTENING_HUB_BUNDLED_SCENES'] = str(empty)
+        bare_room, bare_view, bare_rooms, _ = self.room(box)
+        self.assertEqual([r for r in rooms if r['id'] != BUNDLED_ROOM], [r for r in bare_rooms if r['id'] != BUNDLED_ROOM])
+        self.assertEqual(bare_room['view_id'], self.fallback(self.room(box)[3]), 'with no bundled scene long-chant falls back to moonlit-lake')
+
+    def test_bundled_files_are_what_provenance_says(self):
+        folder = REAL_BUNDLED / BUNDLED_SCENE
+        data = json.loads((folder / 'provenance.json').read_text())
+        delivery = folder / data['delivery']['file']
+        self.assertEqual(sha256(delivery), data['delivery']['sha256'], 'delivery.sha256 does not match the delivery')
+        info = probe(delivery)
+        self.assertEqual(info['frames'], data['master']['frames'], 'delivery frames differ from the master frames')
+        self.assertEqual(info['frames'], data['delivery']['frames'])
+        self.assertEqual(info['avg'], Fraction(data['master']['frame_rate']))
+        self.assertEqual(info['r'], Fraction(data['master']['frame_rate']))
+        self.assertEqual(data['master']['frames'] > 0 and info['codec'] != 'ffv1', True)
+        for image in ('poster.png', 'still.png'):
+            self.assertGreater((folder / image).stat().st_size, 500, image)
+        self.assertEqual(data['record']['decision'], 'promote')
+
+    def test_provenance_has_no_absolute_local_paths(self):
+        found = sorted((ROOT / 'src' / 'bundled_scenes').glob('*/provenance.json')) + \
+            sorted(REAL_BUNDLED.glob('*/provenance.json'))
+        self.assertTrue(found)
+        for path in found:
+            text = path.read_text()
+            for key, value in leaves(json.loads(text)):
+                if isinstance(value, str):
+                    self.assertIsNone(LOCAL_PATH.search(value), '%s: %s = %r names a local path' % (path, '/'.join(key), value))
+            for word in ('/home', '/projects', '/tmp', '/nix/store'):
+                self.assertNotIn(word, text, '%s mentions %s' % (path, word))
+
+    def test_user_import_wins_and_remove_restores_the_bundled_scene(self):
+        box = self.sandbox()
+        root = self.copy_root(box)
+        before = self.tree_hashes(root)
+        release, _ = box.release(self.master, scene=BUNDLED_SCENE)
+        result = box.import_(release, self.master)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        room, view, _, presets = self.room(box)
+        self.assertTrue(under(view['url'], box.scenes / BUNDLED_SCENE), 'the user import does not win: %s' % view)
+        self.assertEqual([p for p in presets if under(p.get('url'), root / BUNDLED_SCENE)], [],
+                         'the bundled scene is still offered beside the user import of the same name')
+        entry = find_entry(box.scene_list(), BUNDLED_SCENE)
+        self.assertIn(sha256(self.master), json.dumps(entry), 'scene-list shows the user import')
+        self.assertEqual(box.roomctl('scene-remove', BUNDLED_SCENE).returncode, 0)
+        self.assertEqual(box.scene_files(), [], 'the user import was not removed')
+        room, view, _, presets = self.room(box)
+        self.assertTrue(under(view['url'], root / BUNDLED_SCENE) and Path(view['url']).is_file(),
+                        'removing the import does not restore the bundled scene: %s' % view)
+        self.assertEqual(self.tree_hashes(root), before, 'the bundled root changed')
+        self.assertTrue(good_state(find_entry(box.scene_list(), BUNDLED_SCENE)))
+
+    def test_removing_a_bundled_only_scene_refuses(self):
+        box = self.sandbox()
+        root = self.copy_root(box)
+        before, tree = self.tree_hashes(root), box.tree()
+        result = box.roomctl('scene-remove', BUNDLED_SCENE)
+        text = (result.stderr + result.stdout).strip()
+        self.assertNotEqual(result.returncode, 0, 'removing a bundled scene succeeded')
+        self.assertEqual(len([l for l in text.splitlines() if l.strip()]), 1, 'expected one plain line, got: ' + text)
+        self.assertNotIn('Traceback', text)
+        self.assertRegex(text, r'(?i)bundled|read-only|built.?in|cannot|can.t')
+        self.assertEqual(self.tree_hashes(root), before, 'something in the bundled root was deleted or changed')
+        self.assertEqual(box.scene_files(), [], 'a file was written under scenes/')
+        self.assertTrue(set(tree) <= set(box.tree()), 'something was deleted from the user data')
+        room, view, _, _ = self.room(box)
+        self.assertTrue(under(view['url'], root / BUNDLED_SCENE), 'the bundled scene is no longer offered')
+
+    def test_damaged_bundled_scene_is_not_offered_and_long_chant_falls_back(self):
+        for damage in ('append a byte', 'flip a byte', 'truncate the delivery', 'delete the delivery', 'delete the still'):
+            with self.subTest(damage=damage):
+                box = self.sandbox()
+                root = self.copy_root(box)
+                folder = root / BUNDLED_SCENE
+                rooms0 = [r for r in box.view()[0] if r['id'] != BUNDLED_ROOM]
+                good = json.dumps(find_entry(box.scene_list(), BUNDLED_SCENE), sort_keys=True)
+                video = folder / json.loads((folder / 'provenance.json').read_text())['delivery']['file']
+                if damage == 'append a byte':
+                    with open(video, 'ab') as handle:
+                        handle.write(b'\0')
+                elif damage == 'flip a byte':
+                    with open(video, 'r+b') as handle:
+                        handle.seek(video.stat().st_size // 2)
+                        byte = handle.read(1)
+                        handle.seek(-1, 1)
+                        handle.write(bytes([byte[0] ^ 0xFF]))
+                elif damage == 'truncate the delivery':
+                    with open(video, 'r+b') as handle:
+                        handle.truncate(video.stat().st_size - 100)
+                elif damage == 'delete the delivery':
+                    video.unlink()
+                else:
+                    (folder / 'still.png').unlink()
+                listed = box.roomctl('scene-list')
+                self.assertEqual(listed.returncode, 0, listed.stderr)
+                entry = find_entry(json.loads(listed.stdout), BUNDLED_SCENE)
+                self.assertIsNotNone(entry, 'a damaged bundled scene must still be listed, with its reason')
+                self.assertNotEqual(json.dumps(entry, sort_keys=True), good)
+                self.assertFalse(good_state(entry), entry)
+                self.assertTrue([v for _, v in leaves(entry) if isinstance(v, str) and REASON.search(v) and len(v.split()) >= 3],
+                                'no reason in plain words: %s' % entry)
+                room, view, rooms, presets = self.room(box)
+                self.assertEqual(room['view_id'], self.fallback(presets), 'long-chant did not fall back to moonlit-lake')
+                self.assertEqual([p for p in presets if under(p.get('url'), folder)], [], 'a damaged scene is still offered')
+                self.assertEqual([r for r in rooms if r['id'] != BUNDLED_ROOM], rooms0, 'another room changed')
 
 
 # ------------------------------------------------------------------------------------------ criterion 7
