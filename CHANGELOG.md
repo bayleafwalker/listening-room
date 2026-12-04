@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- A ninth room, **Long chant**: a ritual circle of scholars under a stormy sky,
+  with arcs of light between the towers and glowing sigils in the dark, while Radio
+  Rivendell leans to its dramatic side. Its WorldWindow loop ships with the app, so it
+  is there on first run; reduced motion shows its still.
 - Import a promoted WorldWindow release as a room scene on your own machine:
   `listening-roomctl scene-import RELEASE --master MASTER` checks the release and review
   schemas, the promote decision, the matching scene and digest fields and the master's
@@ -16,12 +20,13 @@ All notable changes are recorded here. The format follows
   different room aspect is filled with a blurred enlargement rather than black bars.
   Re-importing the same release does nothing; a newer release replaces it atomically.
 - `--room ROOM_ID` uses an imported scene as a built-in room's view; `--new-room NAME`
-  with an existing source adds a local room after the eight built-in rooms. Without either,
-  the scene is offered in Views. `listening-roomctl scene-list` prints imported scenes with
-  their provenance and verification state, and `scene-remove SCENE` removes one and its
-  local room. A scene whose delivery no longer matches its SHA-256, or whose files are
-  missing, is not offered, and `scene-list` and `inspect` say why. Import and playback use
-  no network.
+  with an existing source adds a local room after the nine built-in rooms. Without either,
+  the scene is offered in Views. `listening-roomctl scene-list` prints imported and bundled
+  scenes with their provenance and verification state, and `scene-remove SCENE` removes an
+  import and its local room; a bundled scene cannot be removed. Your own import of a scene
+  with the same name wins over the bundled copy. A scene whose delivery no longer matches
+  its SHA-256, or whose files are missing, is not offered, and `scene-list` and `inspect`
+  say why. Import and playback use no network.
 - `docs/runbooks/listening-room-scenes.md` describes the import steps in the listener's
   words.
 

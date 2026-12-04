@@ -1,9 +1,9 @@
 # Bring a WorldWindow scene into Listening Room
 
 Listening Room can use a promoted [WorldWindow](../plans/listening-room-worldwindow-scenes.md)
-loop as a room's scene. The loop and its painting stay yours: this repository
-does not ship one, and the import keeps its own copy in your data folder. The
-import and playback use no network.
+loop as a room's scene. One loop, Long chant, ships with the app; any scene you
+import keeps its own copy in your data folder. The import and playback use no
+network.
 
 ## What you need
 
@@ -66,10 +66,10 @@ listening-roomctl scene-import RELEASE --master MASTER --room midnight-library
 ```
 
 The room id is one of `midnight-library`, `night-drive`, `northern-quiet`,
-`velvet-circuit`, `after-hours`, `atomic-lounge`, `finnish-discoveries` or
-`wizard-valley`.
+`velvet-circuit`, `after-hours`, `atomic-lounge`, `finnish-discoveries`,
+`wizard-valley` or `long-chant`.
 
-Or add a local room after the built-in eight. The name is yours and the source
+Or add a local room after the built-in nine. The name is yours and the source
 must already be in Listen:
 
 ```sh
@@ -87,11 +87,11 @@ listening-roomctl scene-list
 listening-roomctl inspect
 ```
 
-`scene-list` prints a JSON array of imported scenes. Each entry has its
-provenance and `verified`/`state`/`reason` fields. A scene is not offered when
-its `delivery.mp4` no longer matches the recorded SHA-256 or when its delivery,
-poster or still is missing; the reason says which. `inspect` includes the same
-list under `scenes`.
+`scene-list` prints a JSON array of imported and bundled scenes. Each entry has
+its provenance, its `source` (`imported` or `bundled`) and `verified`/`state`/
+`reason` fields. A scene is not offered when its `delivery.mp4` no longer matches
+the recorded SHA-256 or when its delivery, poster or still is missing; the
+reason says which. `inspect` includes the same list under `scenes`.
 
 Re-importing the same release says it is already imported and changes nothing.
 A different release of the same scene replaces it atomically and keeps its room
@@ -102,7 +102,10 @@ listening-roomctl scene-remove winter-lake
 ```
 
 Removing a scene also removes any local room it added. A built-in room that used
-the scene returns to its own built-in view.
+the scene returns to its own built-in view. A bundled scene is part of the app:
+it cannot be removed, and `scene-remove` says so. Your own import of a scene
+with the same name wins over the bundled copy and can be removed; the bundled
+copy then appears again.
 
 ## If something is wrong
 
