@@ -99,7 +99,7 @@
 10a loop plays muted while visible and pauses while the window is hidden
 10b reduced motion: no playing video/media stream anywhere
 10c reduced motion: no video widget or media paintable in the tree
-10d reduced motion: still art is shown behind Now (non-flat pixels above the scrim; stdev @@ >= 8)
+10d reduced motion: still art is shown behind Now (non-flat pixels above the scrim; stdev 23.7 >= 8)
 10e reduced motion: switching Rooms/Listen/Now runs no animated Gtk.Stack transition
 11a Space pauses the room (quiet)
 11b Space again resumes the room

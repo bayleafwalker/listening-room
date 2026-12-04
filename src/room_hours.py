@@ -19,21 +19,29 @@ SEASONS = ('winter', 'spring', 'summer', 'autumn')
 MAX_PARTICLES = 60
 MAX_ALPHA = .45
 
-# Rooms whose painting is outdoors but whose tuning marks no sky: their weather falls in the
-# upper sky. A windowless room (no rain/cloud/smoke region and not listed) gets no weather.
-_UPPER_SKY = ((0.0, 0.0, 1.0, 0.42),)
-OUTDOOR = {'northern-quiet': _UPPER_SKY, 'finnish-discoveries': ((0.0, 0.0, 1.0, 0.36),),
-           'scene-long-chant-ritual': ((0.0, 0.0, 1.0, 0.30),)}
-SKY_KINDS = ('rain', 'cloud', 'smoke')
+# Rooms whose painting is outdoors: their weather falls in the upper sky, whatever their tuning
+# marks (Finnish discoveries' chimney smoke is not its sky). Elsewhere weather falls only in the
+# tuning's cloud regions. Rain regions never get weather: a window that already shows rain gets
+# no snow, petals or fireflies on top of it. A room with neither gets no weather.
+# Checked by eye against each painting: open sky only, clear of the tree crowns.
+OUTDOOR = {'northern-quiet': ((0.15, 0.0, 0.95, 0.36),), 'finnish-discoveries': ((0.6, 0.0, 1.0, 0.45),),
+           'scene-long-chant-ritual': ((0.0, 0.06, 1.0, 0.30),)}
+SKY_KINDS = ('cloud',)
 
 
 # -- where: the timezone's reference place ------------------------------------------------
 
 def zone_name():
-    value = os.environ.get('TZ', '').lstrip(':')
-    if value and '/' in value and not value.startswith('/'):
-        return value
-    for candidate in (value, '/etc/localtime'):
+    """The system time zone's name, or None. TZ, when set, is used as given (as the C library does):
+    TZ=UTC or a POSIX rule such as EST5EDT names no place, so the clock decides."""
+    if 'TZ' in os.environ:
+        value = os.environ['TZ'].lstrip(':')
+        if not value.startswith('/'):
+            return value or None
+        candidates = (value,)
+    else:
+        candidates = ('/etc/localtime',)
+    for candidate in candidates:
         if candidate and candidate.startswith('/'):
             try:
                 target = os.path.realpath(candidate)
@@ -41,6 +49,8 @@ def zone_name():
                 continue
             if 'zoneinfo/' in target:
                 return target.split('zoneinfo/', 1)[1]
+    if 'TZ' in os.environ:
+        return None
     try:
         return Path('/etc/timezone').read_text().strip() or None
     except OSError:
@@ -96,8 +106,22 @@ def zone_coordinates(name):
     return None
 
 
+NO_PLACE = ('UTC', 'UCT', 'GMT', 'Universal', 'Zulu', 'Greenwich', 'GMT0', 'GMT+0', 'GMT-0')
+
+
 def place_name(zone):
-    return zone.rsplit('/', 1)[-1].replace('_', ' ') if zone else ''
+    """The city a zone is named after; blank for UTC and Etc/* ("Afternoon in GMT+3" reads backwards)."""
+    if not zone or zone in NO_PLACE or zone.startswith('Etc/'):
+        return ''
+    return zone.rsplit('/', 1)[-1].replace('_', ' ')
+
+
+def _zoneinfo(zone):
+    try:
+        import zoneinfo
+        return zoneinfo.ZoneInfo(zone) if zone else None
+    except (ImportError, ValueError, OSError, KeyError):
+        return None
 
 
 # -- when: the sun (NOAA's simplified equations, good to a minute or two) -----------------
@@ -163,8 +187,28 @@ def season_for(day, southern=False):
     return SEASONS[(index + 2) % 4 if southern else index]
 
 
+def pinned():
+    """(now, zone) from LISTENING_HOURS_AT ("2026-06-21T13:00:00+03:00 Europe/Helsinki"), or (None, None).
+
+    For screenshots and probes that must not depend on the wall clock; unset in normal use."""
+    value = os.environ.get('LISTENING_HOURS_AT', '').split()
+    if not value:
+        return None, None
+    try:
+        when = dt.datetime.fromisoformat(value[0])
+    except ValueError:
+        return None, None
+    if when.tzinfo is None:
+        return None, None
+    return when, (value[1] if len(value) > 1 else '')
+
+
 def state(now=None, zone=None):
     """The hour and season where this machine says it is."""
+    if now is None:
+        fixed, fixed_zone = pinned()
+        if fixed is not None:
+            now, zone = fixed, fixed_zone if zone is None else zone
     now = now or dt.datetime.now().astimezone()
     if now.tzinfo is None:
         now = now.astimezone()
@@ -173,11 +217,13 @@ def state(now=None, zone=None):
     if where is None:
         hour = now.hour + now.minute / 60
         phase = 'night' if hour >= 22 or hour < 6 else 'day'
-        return {'phase': phase, 'season': season_for(now), 'source': 'clock', 'place': place_name(zone),
+        return {'phase': phase, 'season': season_for(now), 'source': 'clock', 'place': '',
                 'sun_elevation': None, 'sunrise': None, 'sunset': None, 'zone': zone or None}
     latitude, longitude = where
     elevation, morning = sun_elevation(latitude, longitude, now)
-    rise, set_ = sun_times(latitude, longitude, now.date(), now.tzinfo)
+    # The named zone, not now's fixed offset: on a DST day sunrise and sunset fall either side of the change.
+    tz = _zoneinfo(zone) or now.tzinfo
+    rise, set_ = sun_times(latitude, longitude, now.astimezone(tz).date(), tz)
     return {'phase': phase_for(elevation, morning), 'season': season_for(now, latitude < 0),
             'source': 'timezone', 'place': place_name(zone), 'zone': zone,
             'latitude': round(latitude, 2), 'longitude': round(longitude, 2),
@@ -188,7 +234,7 @@ def state(now=None, zone=None):
 
 def words(value, now=None):
     """'Evening in Helsinki · sunset 15:12 · winter'."""
-    now = now or dt.datetime.now().astimezone()
+    now = now or pinned()[0] or dt.datetime.now().astimezone()
     phase = value['phase']
     # The noun follows the clock (a December evening is still "evening" after dark); the light follows the sun.
     noun = 'Morning' if 5 <= now.hour < 12 else 'Afternoon' if now.hour < 17 else 'Evening' if now.hour < 22 else 'Night'
@@ -240,6 +286,8 @@ def weather(season, phase):
 def sky_regions(room_id, effects=None):
     """Normalised image rectangles (x0, y0, x1, y1) where weather may fall."""
     room_id = (room_id or '').removeprefix('room-')
+    if room_id in OUTDOOR:
+        return list(OUTDOOR[room_id])
     if effects is None:
         try:
             import visual_scenes
@@ -248,8 +296,6 @@ def sky_regions(room_id, effects=None):
             effects = []
     regions = [tuple(float(v) for v in effect['rect']) for effect in effects
                if effect.get('kind') in SKY_KINDS and len(effect.get('rect') or ()) == 4]
-    if not regions:
-        regions = list(OUTDOOR.get(room_id, ()))
     return [r for r in regions if r[2] > r[0] and r[3] > r[1]]
 
 
