@@ -71,6 +71,31 @@ The window adapts down to narrow widths:
 The room art and scene inputs are **AI-generated** and released under
 [CC0-1.0](LICENSES/CC0-1.0.txt) (see `src/artwork/LICENSE`); the prompts are in `src/artwork/`.
 
+## Bring in a scene
+
+If you keep a promoted WorldWindow loop on this machine, you can make it a
+room's scene. Import checks the recorded review decision and master digest
+first, then keeps a playable copy, a poster and a still under your own data
+folder. Nothing is uploaded or fetched.
+
+```sh
+listening-roomctl scene-import ~/worldwindow/releases/winter-lake.yaml \
+  --master /media/worldwindow/winter-lake.mkv
+
+# Use it as an existing room's view, ahead of that room's built-in scene:
+listening-roomctl scene-import RELEASE --master MASTER --room midnight-library
+
+# Or add a local room after the eight built-in rooms, with an existing source:
+listening-roomctl scene-import RELEASE --master MASTER \
+  --new-room "Winter lake" --source somafm-drone-zone
+```
+
+Without `--room` or `--new-room` the scene is offered in Views. `scene-list`
+shows imported scenes, their provenance and whether their files still verify;
+`scene-remove SCENE` removes a scene and any room it added. The detailed steps
+and the exact checks are in
+[docs/runbooks/listening-room-scenes.md](docs/runbooks/listening-room-scenes.md).
+
 ## Quick start
 
 You need Nix with flakes, on x86_64 Linux. Try it without installing:

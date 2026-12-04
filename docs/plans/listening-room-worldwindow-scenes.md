@@ -69,3 +69,40 @@ frame 0). Other keys may be present and must be ignored, not rejected.
   recorded here with their reason, never weakened to pass.
 - Integration owner and real-release verification on the owner's machine:
   the coordinator, on `integrate/o13w`.
+
+## Implementation notes
+
+Implemented on `feat/o13w-scenes`.
+
+- `src/scene_import.py` owns verification, the delivery transcode, poster/still,
+  provenance, `scene-list`/`scene-remove`, and the small amount of room data an
+  import records. It uses a flat YAML reader for the release and record (unknown
+  and nested keys are ignored), hashes the master before any write, and stages a
+  complete scene in a hidden sibling folder before moving it into
+  `$XDG_DATA_HOME/listening-hub/scenes/<scene>/`. A replacement swaps the
+  directories atomically with `renameat2(RENAME_EXCHANGE)` where available.
+- The delivery is 1440×810 H.264 at the master's exact frame count and frame
+  rate. The whole painting is scaled to fit; a different aspect is filled with a
+  blurred enlargement. `poster.png` and `still.png` are made from the delivery's
+  first frame, which is the master's frame 0.
+- `provenance.json` keeps the release and record fields plus the master/delivery
+  digests, dimensions, frame counts and rates, the transcode command and the
+  ffmpeg version. A scene's room choice (`room_id`) and optional local room
+  (`local_room`) live in the same file, so removing the scene directory removes
+  both.
+- `ambience.presets()` appends verified imported scenes as ordinary local views.
+  `room_catalogue.rooms()` prepends a chosen scene to a built-in room's view
+  list and appends local rooms after the eight recipes. Assignments are read
+  only while the scene verifies.
+- `listening-roomctl` gains `scene-import` (`--master`, `--room`, `--new-room`,
+  `--source`), `scene-list` and `scene-remove`. `inspect` gains a `scenes` list
+  with the same provenance and `verified`/`reason` state.
+- Playback stays on the existing `Scene` path, so imported loops loop, shed off
+  screen and appear as stills under reduced motion exactly like the built-in
+  loops; no painting or video is added to the repository.
+- Tests are in `tests/test_listening_scene_import.py`. They generate a tiny FFV1
+  master with ffmpeg and write synthetic release/review YAML, then cover the
+  checks, no-op and replacement imports, failed or interrupted writes, delivery
+  verification and repair, aspect fill, room overrides, local rooms and the CLI.
+- Documentation is in the README, the Unreleased CHANGELOG and
+  `docs/runbooks/listening-room-scenes.md`.
