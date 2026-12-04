@@ -201,8 +201,8 @@ class LoopPoolLimit(unittest.TestCase):
 
 
 class LoopsRestartAtTheEnd(unittest.TestCase):
-    """Gtk.MediaFile's set_loop(True) leaves the stream stopped at its end (timestamp == duration, playing,
-    not ended): a playing loop seeks back to the start on the same MediaFile, never a new one."""
+    """Gtk.MediaFile's set_loop(True) leaves the stream stopped at or just short of its end (playing, not
+    ended): a playing loop seeks back to the start on the same MediaFile, never a new one."""
     class Media(FakeMedia):
         def __init__(self, path=None):
             super().__init__(path)
@@ -241,20 +241,111 @@ class LoopsRestartAtTheEnd(unittest.TestCase):
             item.start()
             self.addCleanup(item.stop)
 
+    def timers(self):
+        """GLib timeouts recorded, not run: (ms, callback), fired by the test."""
+        timers, removed = [], []
+        add = mock.patch.object(next_widgets.GLib, 'timeout_add',
+                                side_effect=lambda ms, fn, *data: timers.append((ms, fn, data)) or len(timers))
+        remove = mock.patch.object(next_widgets.GLib, 'source_remove', side_effect=removed.append)
+        for item in (add, remove):
+            item.start()
+            self.addCleanup(item.stop)
+        return timers, removed
+
+    def fire(self, timers):
+        ms, fn, data = timers.pop()
+        return fn(*data)
+
     def test_a_playing_loop_seeks_to_the_start_at_its_end(self):
+        timers, _ = self.timers()
         scene = LoopPoolLimit.scene(self)
         scene.show_room({'still': 'drive.jpg', 'loop': 'drive.mp4'}, True)
+        timers.clear()
         media = self.created[0]
-        media.tick(19_960_000)
-        self.assertEqual(media.seeks, [], 'not before the end')
+        media.tick(19_000_000)
+        self.assertEqual((media.seeks, timers), ([], []), 'not before the end')
         media.tick(20_000_000)
+        self.assertEqual([ms for ms, *_ in timers], [0])
+        self.assertFalse(self.fire(timers))
         self.assertEqual(media.seeks, [0])
         self.assertTrue(scene.playing_motion)
-        media.seeking = True
-        media.tick(20_000_000)
-        self.assertEqual(media.seeks, [0], 'one seek at a time')
         self.assertEqual(len(self.created), 1)
         self.assertNotIn('clear', media.calls)
+
+    def test_a_stream_that_stops_just_short_of_its_duration_still_wraps(self):
+        """The timestamp may stop at 3999 ms of a 4000 ms file with no further notify: the seek is
+        scheduled for when the remaining time has passed, once."""
+        timers, _ = self.timers()
+        scene = LoopPoolLimit.scene(self)
+        scene.show_room({'still': 'drive.jpg', 'loop': 'drive.mp4'}, True)
+        timers.clear()
+        media = self.created[0]
+        media.tick(19_900_000)
+        media.tick(19_999_000)
+        self.assertEqual([ms for ms, *_ in timers], [100], 'one seek scheduled, for the end of the stream')
+        self.fire(timers)
+        self.assertEqual(media.seeks, [0])
+        media.tick(19_950_000)
+        self.assertEqual(len(timers), 1, 'the next pass schedules again')
+
+    def test_one_seek_at_a_time(self):
+        timers, _ = self.timers()
+        scene = LoopPoolLimit.scene(self)
+        scene.show_room({'still': 'drive.jpg', 'loop': 'drive.mp4'}, True)
+        timers.clear()
+        media = self.created[0]
+        media.seeking = True
+        media.tick(20_000_000)
+        self.assertEqual((timers, media.seeks), ([], []))
+        media.seeking = False
+        media.tick(20_000_000)
+        media.seeking = True
+        self.fire(timers)
+        self.assertEqual(media.seeks, [], 'a seek already under way is not repeated')
+        self.assertEqual([ms for ms, *_ in timers], [50], 'but the wrap is retried, not dropped')
+        media.seeking = False
+        self.fire(timers)
+        self.assertEqual(media.seeks, [0])
+
+    def test_a_wrap_that_fires_after_the_loop_was_paused_does_not_seek(self):
+        timers, _ = self.timers()
+        scene = LoopPoolLimit.scene(self)
+        scene.show_room({'still': 'drive.jpg', 'loop': 'drive.mp4'}, True)
+        timers.clear()
+        media = self.created[0]
+        media.tick(19_999_000)
+        loop = next(iter(next_widgets._LOOPS.values()))
+        loop.wanted.clear()
+        self.fire(timers)
+        self.assertEqual((media.seeks, loop.wrap), ([], 0))
+
+    def test_a_shared_loop_keeps_its_wrap_while_another_scene_plays_it(self):
+        timers, _ = self.timers()
+        first, second = LoopPoolLimit.scene(self), LoopPoolLimit.scene(self)
+        for scene in (first, second):
+            scene.show_room({'still': 'drive.jpg', 'loop': 'drive.mp4'}, True)
+        self.assertEqual(len(self.created), 1)
+        loop = next(iter(next_widgets._LOOPS.values()))
+        self.created[0].tick(19_999_000)
+        self.assertTrue(loop.wrap)
+        first.close()
+        self.assertTrue(loop.wrap, 'the other scene still plays it')
+        second.close()
+        self.assertEqual(loop.wrap, 0)
+
+    def test_a_loop_paused_before_its_end_cancels_the_pending_seek(self):
+        timers, removed = self.timers()
+        scene = LoopPoolLimit.scene(self)
+        scene.show_room({'still': 'drive.jpg', 'loop': 'drive.mp4'}, True)
+        timers.clear()
+        media = self.created[0]
+        media.tick(19_900_000)
+        loop = next(iter(next_widgets._LOOPS.values()))
+        pending = loop.wrap
+        self.assertTrue(pending)
+        scene.close()
+        self.assertIn(pending, removed)
+        self.assertEqual((loop.wrap, media.seeks), (0, []))
 
     def test_a_paused_loop_holds_no_watch(self):
         scene = LoopPoolLimit.scene(self)

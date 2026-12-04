@@ -219,3 +219,14 @@ removed and no scene file written, not as a byte-identical data directory.
   to `## [2.8.0]`. Criterion 7 asks that the changelog record the feature, so the
   check now accepts the entry under `[Unreleased]` or under `[2.8.0]`, the release
   that shipped it. The required words and the README and runbook checks are unchanged.
+
+### 2026-12-04 (2.8.1), integration owner: the short-loop stall flagged in criterion 5
+
+The stall the acceptance author saw was an app defect, not a property of short loops. The
+loop player seeked back only when the timestamp reached the duration exactly; GStreamer
+can stop at 3999 ms of a 4000 ms file with no further notify, so the loop froze. Reproduced
+in the real player with 1 s and 4 s clips (both froze, 2 s happened to wrap). Fixed in
+`next_widgets._Loop`: within `END_SLACK_US` (250 ms) of the end it schedules the seek for
+when the remaining time has passed. The probe keeps its 10 s master; nothing in the
+criteria changes.
+

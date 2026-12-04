@@ -5,6 +5,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-04
+
+### Fixed
+- A room's scene loop could freeze on its last frame instead of starting over. The
+  stream sometimes stops a millisecond short of its length (3999 ms of 4000), and the
+  loop only restarted at exactly the length. It now restarts once the stream is within
+  a quarter second of its end, after the remaining time has played. Short loops (1 s,
+  4 s) froze every time; they now loop like the rest.
+
 ## [2.8.0] - 2026-12-04
 
 ### Added
