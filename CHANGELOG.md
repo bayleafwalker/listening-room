@@ -25,6 +25,13 @@ All notable changes are recorded here. The format follows
 - `docs/plans/listening-room-million.md`: what a studio with a large budget would build, ranked by wow per
   effort, and the software core of each idea.
 
+### Fixed
+- Scene-loop shedding no longer switches itself off when a hardware video decoder (NVDEC or VA-API) is in
+  use. Such a decoder keeps GL frames that hold the old video output's GL context, so the reference count
+  the workaround for GTK 4.24.0's leaked context expected was never there and `listening-roomctl inspect`
+  reported `scene_loop_shedding` as `refused`. The window now proves the leak once on a fresh video sink,
+  keeps each shed sink's context, and drops the leaked reference only once nothing else holds the context.
+
 ## [2.8.1] - 2026-12-04
 
 ### Fixed

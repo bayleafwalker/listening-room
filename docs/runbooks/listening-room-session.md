@@ -301,7 +301,10 @@ a small status file in its runtime directory (`listening-hub/scene-loops-PID.jso
 socket or action, and `unreported` means no open window has reported (it is closed, or no room
 loop has played). Only `active` means shedding is working; `gtk` and `no_libgstgl` are expected
 fallbacks, and `refused` means it switched itself off for that window (safe, but each off-screen loop
-keeps about 42-49 MB).
+keeps about 42-49 MB). The window proves GTK's GL context leak once, on a fresh video sink, before it
+sheds anything; a shed sink's context that a hardware decoder (nvh264dec, vah264dec) still uses is
+released only once the decoder lets it go (for example when the loop pauses), so with a hardware decoder an old
+GL context (and its thread) may stay alive per loop until then.
 
 The window (Rooms, Listen and Now with Mix, Timer and Output) is the only window:
 `listening-room` opens it, and `--ui=next` is accepted and ignored. The classic window and
