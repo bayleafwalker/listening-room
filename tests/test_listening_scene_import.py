@@ -472,6 +472,17 @@ class SceneImportTest(unittest.TestCase):
         self.assertTrue((self.bundled / 'winter-lake' / 'delivery.mp4').is_file(),
                         'the user import removed or changed the bundled files')
 
+        # A damaged user import no longer shadows the bundled loop; scene-list still names it.
+        imported = self.scenes() / 'winter-lake' / 'delivery.mp4'
+        intact = imported.read_bytes()
+        imported.write_bytes(intact + b'changed')
+        views = scene_import.scene_views()
+        self.assertEqual([(view['url'], view['bundled']) for view in views],
+                         [(str(self.bundled / 'winter-lake' / 'delivery.mp4'), True)])
+        entries = scene_import.list_scenes()
+        self.assertEqual((entries[0]['source'], entries[0]['verified']), ('imported', False))
+        imported.write_bytes(intact)
+
         scene_import.remove_scene('winter-lake')
         entries = scene_import.list_scenes()
         self.assertEqual((entries[0]['source'], entries[0]['bundled']), ('bundled', True))

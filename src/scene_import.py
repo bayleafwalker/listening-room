@@ -650,17 +650,20 @@ def list_scenes(fresh=True):
 
 
 def _verified_scenes():
-    """(directory, provenance, bundled) for each verified scene; a user import shadows a bundled one."""
+    """(directory, provenance, bundled) for each verified scene.
+
+    A usable user import shadows a bundled scene of the same name; a damaged one does not, so
+    the room keeps the bundled loop (scene-list still names the damaged import and its reason).
+    """
     seen = set()
     for root, source in _scene_roots():
         for directory in _directories(root):
             usable, _reason, provenance = _verify(directory)
             scene = _scene_name(provenance, directory)
-            if scene in seen:
+            if scene in seen or not usable or not isinstance(provenance, dict):
                 continue
             seen.add(scene)
-            if usable and isinstance(provenance, dict):
-                yield directory, provenance, source == 'bundled'
+            yield directory, provenance, source == 'bundled'
 
 
 def scene_views():
