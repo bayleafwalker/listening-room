@@ -102,9 +102,21 @@ class RoomsPage:
                                        margin_bottom=24)
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         self.first_run = label('Pick a room to begin', ['first-run-title'], wrap=True)
-        self.first_run.set_margin_top(18)
-        self.first_run.set_visible(False)
-        column.append(self.first_run)
+        self.first_run.set_hexpand(True)
+        # The hour in words ("Evening in Helsinki · sunset 15:12 · winter") sits beside the title, wrapping
+        # within the title's own height, so it never pushes the cards down. With the hero shown it is on the hero.
+        self.hour_line = label('', ['dim-label', 'rooms-hour'], wrap=True)
+        self.hour_line.set_halign(Gtk.Align.END)
+        self.hour_line.set_valign(Gtk.Align.CENTER)
+        self.hour_line.set_justify(Gtk.Justification.RIGHT)
+        self.hour_line.set_xalign(1)
+        self.hour_line.set_max_width_chars(26)
+        self.hour_line.set_visible(False)
+        self.hour_minute = None
+        self.title_row = Gtk.Box(spacing=16, margin_top=18, visible=False)
+        self.title_row.append(self.first_run)
+        self.title_row.append(self.hour_line)
+        column.append(self.title_row)
         self.hero = Gtk.Overlay()
         self.hero.add_css_class('hero')
         self.hero.set_overflow(Gtk.Overflow.HIDDEN)
@@ -127,14 +139,18 @@ class RoomsPage:
         for widget in (self.hero_when, self.hero_title, self.hero_detail, self.hero_button):
             text.append(widget)
         self.hero.add_overlay(text)
+        self.hero_hour = label('', ['hero-when'], wrap=True)
+        self.hero_hour.set_halign(Gtk.Align.END)
+        self.hero_hour.set_valign(Gtk.Align.START)
+        self.hero_hour.set_justify(Gtk.Justification.RIGHT)
+        self.hero_hour.set_xalign(1)
+        self.hero_hour.set_max_width_chars(30)
+        for side in ('top', 'end'):
+            getattr(self.hero_hour, 'set_margin_' + side)(18)
+        self.hero_hour.set_visible(False)
+        self.hero.add_overlay(self.hero_hour)
         self.hero_kind = 'first-run'
         column.append(self.hero)
-        # The hour in words ("Evening in Helsinki · sunset 15:12 · winter"), as Now's light follows it.
-        self.hour_line = label('', ['dim-label', 'rooms-hour'])
-        self.hour_line.set_halign(Gtk.Align.START)
-        self.hour_line.set_visible(False)
-        self.hour_minute = None
-        column.append(self.hour_line)
         column.append(self.build_filters())
         self.cards = Gtk.FlowBox(min_children_per_line=2, max_children_per_line=4, column_spacing=16, row_spacing=16,
                                  homogeneous=True, selection_mode=Gtk.SelectionMode.SINGLE, activate_on_single_click=False,
@@ -287,13 +303,15 @@ class RoomsPage:
     def render_hour(self, snapshot):
         follow = (snapshot.get('settings') or {}).get('follow_hours', True) is not False
         minute = int(time.time() // 60) if follow else None
-        if minute == self.hour_minute:
-            return
-        self.hour_minute = minute
-        if follow:
-            import room_hours
-            self.hour_line.set_text(room_hours.words(room_hours.state()))
+        if minute != self.hour_minute:
+            self.hour_minute = minute
+            if follow:
+                import room_hours
+                words = room_hours.words(room_hours.state())
+                self.hour_line.set_text(words)
+                self.hero_hour.set_text(words)
         self.hour_line.set_visible(follow)
+        self.hero_hour.set_visible(follow)
 
     def settle_save(self, snapshot):
         pending = self.pending_save
@@ -315,6 +333,7 @@ class RoomsPage:
         first = hero['kind'] == 'first-run'
         self.hero.set_visible(not first)
         self.first_run.set_visible(first)
+        self.title_row.set_visible(first)
         self.hero_title.set_text(hero['title'])
         self.hero_detail.set_text(hero['detail'])
         self.hero_when.set_text(model.when_words(hero.get('when'), snapshot.get('now', time.time())) if hero.get('when') else
