@@ -1,4 +1,5 @@
 1a launch dispatch: --ui=next, the default and --mini -> new window with their arguments; --ui=classic is refused
+# Revision 2026-12-04 (ninth room, Long chant): see docs/plans/listening-room-ux-redesign.md, "Acceptance revisions".
 1b launch with last room only: opens Rooms, single primary "Return to Midnight library"
 1c launch never autoplays (no command, no backend effect)
 1c launch leaves no room active
@@ -32,7 +33,7 @@
 4f Mix row menu 'Ambience options': no forbidden vocabulary
 # O11-SHELL phase 2 (acceptance author): the 4f instance for the Scene Change… popover embeds the popover's text in its name;
 # the thumbnail grid shows scene names without "· offline room" and marks the current one, so the same check now has this name.
-4f Mix row menu 'Change… Northern lake Moonlit lake Current Midnight Library Night Drive Northern Quiet Velvet Circuit After Hours Atomic Lounge Finnish Discoveries Wizarding Valley': no forbidden vocabulary
+4f Mix row menu 'Change… Northern lake Moonlit lake Current Midnight Library Night Drive Northern Quiet Velvet Circuit After Hours Atomic Lounge Finnish Discoveries Wizarding Valley Long chant ritual': no forbidden vocabulary
 4f Mix row menu 'Scene options': no forbidden vocabulary
 5a Pause sends the existing quiet (no minutes), nothing else
 5b Pause quiets the layers (music Paused, not stopped)
@@ -122,6 +123,7 @@
 13 contrast atomic-lounge @1200x800: room title and now-playing >= 4.5:1
 13 contrast finnish-discoveries @1200x800: room title and now-playing >= 4.5:1
 13 contrast wizard-valley @1200x800: room title and now-playing >= 4.5:1
+13 contrast long-chant @1200x800: room title and now-playing >= 4.5:1
 13 contrast midnight-library @800x700: room title and now-playing >= 4.5:1
 13 contrast night-drive @800x700: room title and now-playing >= 4.5:1
 13 contrast northern-quiet @800x700: room title and now-playing >= 4.5:1
@@ -130,4 +132,5 @@
 13 contrast atomic-lounge @800x700: room title and now-playing >= 4.5:1
 13 contrast finnish-discoveries @800x700: room title and now-playing >= 4.5:1
 13 contrast wizard-valley @800x700: room title and now-playing >= 4.5:1
+13 contrast long-chant @800x700: room title and now-playing >= 4.5:1
 14 (static) evidence directory holds the required screenshots

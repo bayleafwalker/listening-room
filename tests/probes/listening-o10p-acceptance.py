@@ -92,6 +92,22 @@ EXTRA_TOTAL_MB = 400 + 64   # the original 400 MB target plus 64 MB, as written 
 EXTRA_PER_CLIP_MB, EXTRA_PER_CLIP_THREADS, EXTRA_PER_CLIP_FDS = 4, 1, 2   # marginal, over the last 8 clips
 WIDEST_CARD = (334, 188)  # the widest Rooms card, measured on 3507ca3 (a 600 px window, two columns; 260 px at 1200)
 LOOP_FORMAT = (1440, 810)  # every catalogue room loop at e45d947: h264 1440x810, 24 fps, 480 frames
+# Revision R9 (acceptance author, 2026-12-04): the budgets above were written for the 8 catalogue loops of e45d947. 2.8.0
+# added a ninth built-in room, Long chant, whose bundled scene is a loop too, so G0/M0 failed on a literal 8 and the totals
+# judged 9 loops against an 8-loop budget. The count now follows the room catalogue; per-loop limits are unchanged and a
+# total grows only by the per-loop amount its revision states (M2r and U2r: 50 MB per loop beyond the 8).
+BUDGET_LOOPS = 8
+
+
+def catalogue_loop_rooms():
+    """The built-in rooms that open on a scene loop (a rendered room-* loop or a bundled scene-*), from the catalogue."""
+    import room_catalogue
+    return [r['id'] for r in room_catalogue.RECIPES if r['view_ids'][0].startswith(('room-', 'scene-'))]
+
+
+def per_loop_scaled(total, per_loop, loops):
+    """A total written for BUDGET_LOOPS loops, grown (or shrunk) by its stated per-loop amount for each loop more."""
+    return total + per_loop * (loops - BUDGET_LOOPS)
 DECODER_NAME = re.compile(r'^av:|avdec|dav1d|openh264|vaapi|v4l2|nvh264|vtdec|libde265')
 GL_NAME = re.compile(r'^(gldisplay-event|gstglcontext)')
 ART_FRAME = re.compile(r'textur|poster|artwork|pixbuf|thumbnail|decode|image|picture_for|scale', re.I)
@@ -915,8 +931,9 @@ def scene(env, step, check, info):
     rooms = Rooms(env, window)
     baseline = set(threads_cpu())
     loops = rooms.loop_cards()
-    check('G0 fixture: the Rooms grid shows the catalogue rooms with scene loops (8)', len(loops) == 8,
-          [rooms.entry(c).get('name') for c in card_children(window)])
+    expected_loops = len(catalogue_loop_rooms())
+    check('G0 fixture: the Rooms grid shows the catalogue rooms with scene loops (%d, as the room catalogue lists)'
+          % expected_loops, len(loops) == expected_loops, [rooms.entry(c).get('name') for c in card_children(window)])
     result = {}
 
     # ---------------------------------------------------------------- a preview plays its loop and is inert
@@ -1134,8 +1151,12 @@ def media(env, step, check, info, clips):
     catalogue = [c for c in rooms.loop_cards() if not rooms.entry(c).get('id', '').startswith('user-room-')]
     users = [c for c in rooms.loop_cards() if rooms.entry(c).get('id', '').startswith('user-room-')]
     files = {rooms.loop_of(c) for c in catalogue}
-    check('M0 fixture: 8 catalogue loop rooms (8 distinct loop files) and %d user-clip rooms' % len(clips),
-          len(catalogue) == 8 and len(files) == 8 and len(users) == len(clips), (len(catalogue), len(files), len(users)))
+    n_loops = len(catalogue_loop_rooms())
+    total_budget = per_loop_scaled(MEDIA_TOTAL_R_MB, MEDIA_PER_LOOP_R_MB, n_loops)
+    check('M0 fixture: %d catalogue loop rooms (%d distinct loop files), as the room catalogue lists, and %d user-clip '
+          'rooms' % (n_loops, n_loops, len(clips)),
+          len(catalogue) == n_loops and len(files) == n_loops and len(users) == len(clips),
+          (len(catalogue), len(files), len(users)))
     cold_point = measure('cold, before any preview')
     baseline = set(threads_cpu())
     result = {'uptime_start': uptime(), 'cold': cold_point}
@@ -1155,8 +1176,8 @@ def media(env, step, check, info, clips):
     cost = warm['rss_mb'] - cold_point['rss_mb']
     all_played = bool(played) and all(p[1] for p in played)   # a cost measured without playback proves nothing
     result.update(warm=warm, catalogue_played=played, media_cost_mb=round(cost, 1))
-    info('media cost for 8 loops: %.1f MB (%.1f MB per loop); threads +%d; decoder threads %d (peak %d)' % (
-        cost, cost / 8., warm['threads'] - cold_point['threads'], warm['decoder_threads'], peak['decoder_threads']))
+    info('media cost for %d loops: %.1f MB (%.1f MB per loop); threads +%d; decoder threads %d (peak %d)' % (
+        len(catalogue), cost, cost / max(1, len(catalogue)), warm['threads'] - cold_point['threads'], warm['decoder_threads'], peak['decoder_threads']))
     # M2 [ORIGINAL] still runs and prints as a SUPERSEDED line, not counted: on 3507ca3 it lands either side of 400 MB
     # (371 in one run, 421-493 in the implementer's), so it can be neither an expected pass nor a known failure.
     print('SUPERSEDED %s M2 [ORIGINAL, superseded by M2r] steady-state media cost with all 8 catalogue loops shown is '
@@ -1166,9 +1187,10 @@ def media(env, step, check, info, clips):
     info('media cost: first loop %.1f MB (one-time set-up included), then %.1f MB per loop' % (
         first['rss_mb'] - cold_point['rss_mb'], per_loop))
     result.update(first=first, per_loop_mb=round(per_loop, 1))
-    check('M2r media cost with all 8 catalogue loops shown is <= %d MB and each loop after the first adds <= %d MB '
-          '(process tree RSS, @@ MB total, @@ MB per loop)' % (MEDIA_TOTAL_R_MB, MEDIA_PER_LOOP_R_MB),
-          all_played and cost <= MEDIA_TOTAL_R_MB and per_loop <= MEDIA_PER_LOOP_R_MB,
+    check('M2r media cost with all %d catalogue loops shown is <= %d MB (%d MB for %d, plus %d MB per further loop) and '
+          'each loop after the first adds <= %d MB (process tree RSS, @@ MB total, @@ MB per loop)'
+          % (n_loops, total_budget, MEDIA_TOTAL_R_MB, BUDGET_LOOPS, MEDIA_PER_LOOP_R_MB, MEDIA_PER_LOOP_R_MB),
+          all_played and cost <= total_budget and per_loop <= MEDIA_PER_LOOP_R_MB,
           (cold_point['rss_mb'], first['rss_mb'], warm['rss_mb']), measured=(round(cost), float(round(per_loop, 1))))
     check('M3 decoder threads are bounded: at most %d in the whole process tree, warm and at peak (@@ warm, @@ peak)'
           % DECODER_THREADS_MAX, all_played and max(warm['decoder_threads'], peak['decoder_threads']) <= DECODER_THREADS_MAX,
@@ -1261,14 +1283,14 @@ def media(env, step, check, info, clips):
             played_users.append(user_preview(card))
         pump(3.)
         points.append(measure('after %d user clips (%d distinct loop files)' % (
-            len(played_users), 8 + len(played_users))))
+            len(played_users), len(catalogue) + len(played_users))))
     result.update(users_played=played_users, user_points=points, uptime_end=uptime())
     if len(points) == 2 and users:
         total = points[1]['rss_mb'] - cold_point['rss_mb']
         last = len(users) - len(users) // 2
         per = lambda key: (points[1][key] - points[0][key]) / float(last)
         info('user clips: total media cost %.1f MB for %d files; the last %d clips added %.1f MB, %.1f threads, '
-             '%.1f fds each' % (total, 8 + len(users), last, per('rss_mb'), per('threads'), per('fds')))
+             '%.1f fds each' % (total, len(catalogue) + len(users), last, per('rss_mb'), per('threads'), per('fds')))
         moving = [p[0] for p in played_users]
         check('U1 [ORIGINAL, superseded by U1r] every user clip visibly played in its preview', all(moving), played_users)
         # Revision U1r/U2r (acceptance author, phase 2; the coordinator asked to judge "bounded" against the
@@ -1294,9 +1316,9 @@ def media(env, step, check, info, clips):
         print('SUPERSEDED %s U2 [ORIGINAL, superseded by U2r] user clips are bounded: total media cost with 8 catalogue '
               'loops and %d user clips <= %d MB (%d MB)' % ('PASS' if all(moving) and total <= EXTRA_TOTAL_MB else 'FAIL',
                                                             len(users), EXTRA_TOTAL_MB, round(total)), flush=True)
-        cap = MEDIA_TOTAL_R_MB + MEDIA_PER_LOOP_R_MB * users_moved
-        check('U2r user clips are bounded: total media cost with 8 catalogue loops and %d user clips <= %d MB + %d MB '
-              'per user clip with a loop (@@ MB against @@ MB)' % (len(users), MEDIA_TOTAL_R_MB, MEDIA_PER_LOOP_R_MB),
+        cap = total_budget + MEDIA_PER_LOOP_R_MB * users_moved
+        check('U2r user clips are bounded: total media cost with %d catalogue loops and %d user clips <= %d MB + %d MB '
+              'per user clip with a loop (@@ MB against @@ MB)' % (n_loops, len(users), total_budget, MEDIA_PER_LOOP_R_MB),
               users_ok and total <= cap, (cold_point['rss_mb'], points[1]['rss_mb'], users_moved),
               measured=(round(total), cap))
         loops_shown = min(len(catalogue) + users_moved, LOOP_CAPACITY)

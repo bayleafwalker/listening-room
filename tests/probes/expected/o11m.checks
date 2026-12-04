@@ -1,4 +1,5 @@
 # O11-MEDIA acceptance (tests/probes/listening-o11m-acceptance.py), written by the independent acceptance author.
+# Revision 2026-12-04 (ninth room, released changelog entries): see docs/plans/listening-room-worldwindow-scenes.md, "older probes after the ninth room".
 # This is the TARGET: every check passes. On main 70db15e (2.5.0) it fails H1 (41-49 MB per loop), P1-P3 (paused loops
 # keep +66 threads, 56 streaming threads, 41-49 MB each), R0 and N1; H2 lands either side of 400 MB (373-412). R1 failed
 # on main at load 20+ (first return 193-297 ms) and passed at load ~10 (41 ms). For X3 the stress run gets nice-19 load
@@ -15,19 +16,19 @@ F8r switching to Now: median GTK-thread CPU recorded and no worse than 2.5.0's 1
 F8r opening Mix: median GTK-thread CPU recorded and no worse than 2.5.0's 12.9 ms + 25% = 16.1 ms (median of 10, @@ ms)
 pages: the child finished without a crash or hang
 pages: the child reported all its oracles and exited 0
-M0 fixture: 8 catalogue loop rooms with 8 distinct loop files
+M0 fixture: 9 catalogue loop rooms with 9 distinct loop files, as the room catalogue lists
 M1 every catalogue loop visibly played in its preview before its cost was measured
-H0 the cost was measured at load 20+ (1-minute load @@ at the first loop, @@ with all 8)
+H0 the cost was measured at load 20+ (1-minute load @@ at the first loop, @@ with all 9)
 H1 each catalogue loop after the first adds at most 40 MB, the O10 way and as a robust slope (@@ MB per loop, Theil-Sen @@ MB)
-H2 the 8 catalogue loops cost under 400 MB in total, at every sample after the first loop (@@ MB at the end, worst @@ MB)
+H2 the 9 catalogue loops cost under 440 MB in total (400 MB for 8, plus 40 MB per further loop), at every sample after the first loop (@@ MB at the end, worst @@ MB)
 # P1 [ORIGINAL, superseded by P1r] still runs and prints as a SUPERSEDED line, not counted: it counted GLib's worker
 # pool too, which idles out (3ac5e81: -14 pool threads), so it passed at +18 while the media held 32 threads.
-P1r with all 8 catalogue loops off screen the media holds at most 24 threads, GLib's worker pool aside (2.5.0: +80; @@)
+P1r with all 9 catalogue loops off screen the media holds at most 27 threads (24 for 8, plus 3 per further loop), GLib's worker pool aside (2.5.0: +80 for 8; @@)
 # P2, P3 and R0 [ORIGINAL, superseded by P2-R1, P3-R1 and R0-R1] still run and print as SUPERSEDED lines, not counted.
 # Coordinator rulings, phase 2 on dd4985e (O11-DECISIONS.md): the GstVideoDmabufPool watcher threads belong to the still
 # (P1r still bounds them); a paused loop may keep 20 MB, the still's frame and the dmabuf pool its buffer pins.
 P2-R1 ... and at most 7 GStreamer streaming threads, the still's dmabuf pool watchers aside (2.5.0: 48; @@)
-P3-R1 a paused loop keeps at most 20 MB, under half of 2.5.0's 42-49 MB (Theil-Sen @@ MB per loop over the 8 off-screen samples)
+P3-R1 a paused loop keeps at most 20 MB, under half of 2.5.0's 42-49 MB (Theil-Sen @@ MB per loop over the 9 off-screen samples)
 R0-R1 the entered room played, and with it off screen the media also let go (@@ streaming threads, the still's dmabuf pool watchers aside)
 R1 returning to a loop that let go never holds the GTK thread over 100 ms (4 previews and Now; worst @@ ms without run-queue wait)
 R2 returning to a loop that let go shows no black or blank frame (sampled at about 30 Hz)
@@ -37,20 +38,20 @@ L1 a resumed scene keeps looping past its 20 s clip, with no black or blank fram
 L2 reduced motion: returning to a loop shows its still and acquires nothing (no new streaming thread, no player built)
 F9 Python GObject wrappers stay flat across previews: at most 0.1 more per preview over 20 (@@ per preview)
 D1 no player is disposed while the window lives: no GstPlay thread went away (@@ lost of @@ seen)
-D2 no player pipeline is built twice for a loop file, after every loop was shown, let go and shown again (@@ built for 8 loop files)
+D2 no player pipeline is built twice for a loop file, after every loop was shown, let go and shown again (@@ built for 9 loop files)
 D3 no Gtk.MediaFile with an open file is cleared, re-opened or finalized while the window lives
 media: the child finished without a crash or hang
 media: the child reported all its oracles and exited 0
 # Coordinator ruling, phase 2 on dd4985e: the workaround that drops GTK 4.24.0's leaked GL context reference is a
 # memory-safety risk of the 2.3.2 class. C: release -> resume churn across loops, part of it at load > 15. B: the fallback
 # when the version gate (gate) or the reference-count check (refs, refused for real by an extra sink reference) does not match.
-C1 churn: at least 100 release-resume cycles of a shed loop ran across the 8 loop files (@@ cycles, @@ resumes of a shed loop)
-C3 churn: GL context and display threads never exceed one per loop file (peak @@ gstglcontext, @@ gldisplay-event, for 8 loop files; @@ and @@ once settled)
+C1 churn: at least 100 release-resume cycles of a shed loop ran across the 9 loop files (@@ cycles, @@ resumes of a shed loop)
+C3 churn: GL context and display threads never exceed one per loop file (peak @@ gstglcontext, @@ gldisplay-event, for 9 loop files; @@ and @@ once settled)
 # C4 [ORIGINAL, superseded by C4-R1] still runs and prints as a SUPERSEDED line, not counted: its 3 s settle ended
 # before the release and sweep bound, and dmabuf fds of the stills swing between samples (+17 right after the churn, +2 after one more pass, dd4985e o11m-run).
 # C4-R1 [superseded by C4-R2, coordinator ruling on dd4985e] also prints as a SUPERSEDED line: the stills' dmabuf fds
 # swing by up to +17 between settled samples without growing with the cycles. C4-R2 judges other fds and dmabuf apart.
-C4-R2 churn: open files other than dmabuf do not grow beyond one per loop file 12 s after the last release (@@ since the first pass), and the stills' dmabuf fds do not grow between the churn halves (median @@ then @@, for 8 loop files)
+C4-R2 churn: open files other than dmabuf do not grow beyond one per loop file 12 s after the last release (@@ since the first pass), and the stills' dmabuf fds do not grow between the churn halves (median @@ then @@, for 9 loop files)
 C5 churn: loops still move when shown, during the churn and after it (@@ of @@ sampled)
 churn: the child finished without a crash or hang
 churn: the child reported all its oracles and exited 0
@@ -60,13 +61,13 @@ churn: the child reported all its oracles and exited 0
 # 60 s budget, the load-16 cap and the limit (> 15) are unchanged.
 C6 churn: the host load was above 15 for part of the churn (peak @@)
 B1 gate: with the GTK version gate not matching, shedding is off for the process (@@ loops shed)
-B2 gate: with the GTK version gate not matching, GL context threads stay at one per loop and do not grow across resumes (@@ after release, @@ after 6 resumes, for 8 loops)
+B2 gate: with the GTK version gate not matching, GL context threads stay at one per loop and do not grow across resumes (@@ after release, @@ after 6 resumes, for 9 loops)
 B3 gate: with the GTK version gate not matching, loops still play, resume (6 resumes) and loop past their clip
 B4 gate: with the GTK version gate not matching, loops off screen stay paused: media threads use <= 50 ms CPU in 5 s on the grid (@@ ms)
 fallback-gate: the child finished without a crash or hang
 fallback-gate: the child reported all its oracles and exited 0
 B1 refs: with the reference-count check refusing (an extra sink reference), shedding is off for the process (@@ loops shed)
-B2 refs: with the reference-count check refusing (an extra sink reference), GL context threads stay at one per loop and do not grow across resumes (@@ after release, @@ after 6 resumes, for 8 loops)
+B2 refs: with the reference-count check refusing (an extra sink reference), GL context threads stay at one per loop and do not grow across resumes (@@ after release, @@ after 6 resumes, for 9 loops)
 B3 refs: with the reference-count check refusing (an extra sink reference), loops still play, resume (6 resumes) and loop past their clip
 B4 refs: with the reference-count check refusing (an extra sink reference), loops off screen stay paused: media threads use <= 50 ms CPU in 5 s on the grid (@@ ms)
 fallback-refs: the child finished without a crash or hang

@@ -77,6 +77,7 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import shlex
 import shutil
@@ -1039,13 +1040,18 @@ def main():
                 check('S2 after a room was entered, the stopped service\'s session.json names it as the last session '
                       '(%d stops)' % len(entered), entered and not wrong, 'wrong or missing: %s' % wrong[:6])
         if not only or 'notes' in only:
+            # Revision at release (acceptance author, 2026-12-04, as O13W's): 2.7.1 moved the entry from [Unreleased] to
+            # [2.7.1], the release that shipped it, and N3 failed. The entry is accepted in either section, not in any
+            # other (2.3.2 also mentions a crash on exit; it is not this fix).
             text = (repo / 'CHANGELOG.md').read_text()
-            head, _, rest = text.partition('## [Unreleased]')
-            section = rest.split('\n## [', 1)[0].lower()
-            check('N3 the CHANGELOG records the fix under [Unreleased]: users could hit it (Ctrl+C on the shipped '
-                  'window with a room playing crashed on main), so the section names the crash and the quit or exit',
-                  'crash' in section and any(w in section for w in ('quit', 'exit', 'ctrl+c', 'close')),
-                  '[Unreleased] section: %r' % section[:400])
+            sections = {m.group(1): m.group(2).lower()
+                        for m in re.finditer(r'## \[([^\]]+)\](.*?)(?=\n## \[|\Z)', text, re.S)}
+            found = [name for name in ('Unreleased', '2.7.1') if 'crash' in sections.get(name, '')
+                     and any(w in sections.get(name, '') for w in ('quit', 'exit', 'ctrl+c', 'close'))]
+            check('N3 the CHANGELOG records the fix under [Unreleased] or [2.7.1], the release that shipped it: users '
+                  'could hit it (Ctrl+C on the shipped window with a room playing crashed on main), so the section '
+                  'names the crash and the quit or exit', bool(found),
+                  found or {n: sections.get(n, '')[:400] for n in ('Unreleased', '2.7.1')})
         if controls:
             control = next((r for r in summary['runs'] if r.get('index') == 0 and r.get('control')), None)
             check('N1 negative control: a deliberate SIGSEGV in the window while its room plays is reported as a crash',

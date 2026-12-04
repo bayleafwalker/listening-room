@@ -230,3 +230,58 @@ in the real player with 1 s and 4 s clips (both froze, 2 s happened to wrap). Fi
 when the remaining time has passed. The probe keeps its 10 s master; nothing in the
 criteria changes.
 
+
+### 2026-12-04 (after 2.8.1), acceptance author: older probes after the ninth room and the 2.7.1 release
+
+O10-PERF (`o10p`), O11-MEDIA (`o11m`), O11F-OBSERVE (`o11fo`) and O11F-TEARDOWN (`o11ft`) have no plan in `docs/plans`;
+their acceptance records are the headers of `tests/probes/expected/<name>.checks`, which point here. The ninth room is
+this outcome's scope extension, so the consequences are recorded beside it. Every failure below was reproduced on the
+released 2.8.0 code before any revision. Per-loop limits and thresholds are unchanged; only the loop count follows the
+catalogue, and a total grows by the per-loop amount the original or its ruling stated for each loop beyond the 8 it was
+written for. Nothing that was checked is checked less.
+
+Ninth room (loop count from the room catalogue: `o10p.catalogue_loop_rooms()`, the `RECIPES` whose first view is a
+`room-*` loop or a bundled `scene-*`):
+
+- o10p G0 failed "G0 fixture: the Rooms grid shows the catalogue rooms with scene loops (8)" (the grid showed 9, Long
+  chant first); M0 failed "M0 fixture: 8 catalogue loop rooms (8 distinct loop files) and 16 user-clip rooms" with
+  (9, 9, 16). Both now expect the catalogue's count.
+- o10p M2r failed "<= 520 MB ... (537 MB total, 34.2 MB per loop)". 520 MB was ruled for 8 loops with 50 MB per loop
+  after the first, so the total is 520 + 50 per further loop (570 MB for 9); the 50 MB per-loop limit is unchanged.
+  U2r ("723 MB against 670 MB") is re-based the same way: that total plus 50 MB per user clip with a loop. M4-R1 already
+  used the measured count; only its name changes (108 for 9 loops; the 144 ceiling is unchanged).
+- o11m M0 failed "8 catalogue loop rooms with 8 distinct loop files" with (9, 9). H1 divided the cost after the first
+  loop by a literal 7 and placed the warm sample at loop 8, so 9 loops read as 42.8 MB per loop (the cost over 8 loops
+  is 37.5 MB) and the Theil-Sen slope ran over a misplaced point; both now use the measured count. H2 (400 MB for 8,
+  criterion 3's per-loop cost 40 MB) is 400 + 40 per further loop; P1r (24 threads for 8, the author's "<= 3 per loop")
+  is 24 + 3 per further loop; P3-R1's sample count and the finding-9 preview cycle (`cycle % 8`, which skipped the ninth
+  loop) follow the count. C1, C3, C4-R2, B2 and D2 already measured the count; only the number in their names changes.
+- o11fo K10's name carries the probe's own count of sheds and resumes ("through 4 sheds and 2 resumes"); the expected
+  entry now declares those as measured spans. The check still requires at least 2 sheds and 1 resume.
+- next (owned by the experience-redesign plan; recorded there): Long chant's two contrast checks are new and the Scene
+  "Change…" menu's 4f name lists the ninth view.
+
+Release of [Unreleased] entries (the "Revision at release" precedent above):
+
+- o11ft N3 failed "the CHANGELOG records the fix under [Unreleased] ... [Unreleased] section: '\n'", and o11fo C1 failed
+  "the CHANGELOG [Unreleased] section records the inspect addition: scene-loop shedding status". 2.7.1 moved both entries
+  to `## [2.7.1]`, the release that shipped them. Each check now accepts its entry under `[Unreleased]` or `[2.7.1]` and
+  no other section (2.3.2 also mentions a crash on exit and 2.5.0 mentions inspect and shedding; neither is this entry).
+  The required words are unchanged.
+
+Not revised: failures that follow from scene-loop shedding reporting `refused` ("a release found N GL context references
+where 2 were expected") are a separate investigation and stay failing.
+
+### 2026-12-04 (later), acceptance author: o11s D3 and Long chant's poster
+
+O11-SHELL (`o11s`) has no plan in `docs/plans`; its acceptance record is `tests/probes/expected/o11s.checks`. On 2.8.0
+and since, D3 failed with "D3 thumbnails are card-sized (at most 640 px wide), not full posters" and
+`[('scene-long-chant-ritual', 642)]`. Long chant's bundled poster is 720x404. The product scales a poster that has no
+card file down to the smallest size that covers 640x360 at the poster's own aspect ratio, which is 642x360 here: card-sized,
+not the full poster. The 640 px limit assumed exactly 16:9 posters, so the oracle, not the product, was wrong.
+
+D3-R1 (coordinator decision): a thumbnail is no larger than the smallest cover of 640x360 at its poster's own aspect
+ratio (never larger than the poster), with at most 1 px of rounding in each dimension. A rendered 1440x810 poster still
+has to fit 640x360 plus 1 px. "Not a full poster" is kept by a negative control: D3n requires every poster that is
+larger than its cover to fail D3-R1 at its own full size (720x404 for Long chant, 1440x810 for the rendered rooms).
+The original D3 still runs as an uncounted SUPERSEDED line.
