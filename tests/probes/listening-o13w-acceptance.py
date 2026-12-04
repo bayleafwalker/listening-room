@@ -19,6 +19,8 @@ XDG_DATA_HOME set before the application modules load. Children (each a subproce
           and the resume is counted. G7 with reduced motion on, the room shows the still: nothing moves.
           G8 the other built-in rooms are unchanged. G9 a damaged delivery is not offered (the room's view is
           the built-in's) after a restart of the room list, and the window does not crash.
+  bundled one window, no import: B1-B7, Long chant (the ninth built-in room) in the Rooms grid with its bundled poster,
+          its preview plays the bundled loop inertly, Enter plays it on Now, it is shed off screen and counted, and resumes.
   sigint  the real main loop (Gtk.Application.run, as `listening-room` runs it), the imported room entered and on Now
           with its loop moving, until Ctrl+C (SIGINT): the process must not end by SIGSEGV, SIGABRT, SIGBUS, SIGILL,
           SIGFPE or SIGTRAP, and must end within the limit (the 2.7.1 guarantee, now with an imported loop).
@@ -65,7 +67,8 @@ o11fo = load('o11fo_method', 'listening-o11fo-acceptance.py')
 oracles = load('o13w_oracles', '../test_listening_o13w_oracles.py')
 no_core_dumps, uptime = o10p.no_core_dumps, o10p.uptime
 
-MODES = ('gui', 'sigint')
+MODES = ('gui', 'bundled', 'sigint')
+BUNDLED_NAME, BUNDLED_SCENE = 'Long chant', 'long-chant-ritual'     # the ninth built-in room and its bundled scene
 SCENE, ROOM_NAME, SOURCE_ID = 'harbour-dusk', 'Harbour dusk', oracles.SOURCE_ID
 READY_S = 120        # author: set-up until the imported loop plays, generous for a loaded host
 EXIT_S = 60          # author: from Ctrl+C until the process is gone
@@ -145,8 +148,9 @@ def room_card(rooms):
 
 
 def loop_for(nw, imported):
-    """The loop player of the imported delivery (any loop whose file is inside the scene's folder), or None."""
-    folder = os.path.realpath(imported.folder) + os.sep
+    """The loop player of the delivery (any loop whose file is inside the scene's folder), or None.
+    `imported` is an Imported, or a Path to a scene folder."""
+    folder = os.path.realpath(getattr(imported, 'folder', imported)) + os.sep
     for key, loop in getattr(nw, '_LOOPS', {}).items():
         if os.path.realpath(str(key)).startswith(folder):
             return loop
@@ -227,8 +231,8 @@ def gui(env, step, check, info, imported):
         rooms = o10p.Rooms(env, window)
         names = [rooms.entry(c).get('name') for c in o10p.card_children(window)]
         import room_catalogue
-        check('G1b the Rooms grid shows nine rooms: the built-in eight and "%s" (order: room_catalogue.rooms(), see G8)' % ROOM_NAME,
-              len(names) == 9 and ROOM_NAME in names and room_catalogue.rooms()[-1]['name'] == ROOM_NAME, names)
+        check('G1b the Rooms grid shows ten rooms: the nine built-in rooms and "%s" (order: room_catalogue.rooms(), see G8)' % ROOM_NAME,
+              len(names) == 10 and ROOM_NAME in names and room_catalogue.rooms()[-1]['name'] == ROOM_NAME, names)
         truth.arm()
 
         # ---- preview: inert and silent
@@ -314,10 +318,10 @@ def gui(env, step, check, info, imported):
         step('others and damage')
         import room_catalogue
         listed = room_catalogue.rooms()
-        check('G8 the built-in eight rooms keep their own views while the imported room exists',
-              [r['id'] for r in listed[:8]] == oracles.BUILTIN_ROOMS and listed[8]['name'] == ROOM_NAME and
+        check('G8 the nine built-in rooms keep their own views while the imported room exists',
+              [r['id'] for r in listed[:9]] == oracles.BUILTIN_ROOMS and listed[9]['name'] == ROOM_NAME and
               not any(oracles.under(next((p['url'] for p in window.presets if p.get('id') == r['view_id']), ''),
-                                    imported.folder) for r in listed[:8]), [r['view_id'] for r in listed])
+                                    imported.folder) for r in listed[:9]), [r['view_id'] for r in listed])
         window.show_rooms()
         pump(.5)
         video = imported.delivery()
@@ -340,6 +344,70 @@ def gui(env, step, check, info, imported):
     finally:
         subprocess.Popen = real_popen
         imported.close()
+
+
+# ---------------------------------------------------------------------------------------------- child: bundled
+
+def bundled(env, step, check, info):
+    """Criterion 8 in the window: the ninth built-in room, Long chant, with its bundled scene and no import."""
+    import next_widgets as nw
+    pump = env.pump
+    root = Path(os.environ.get('LISTENING_HUB_BUNDLED_SCENES') or Path(env.args.source).resolve() / 'bundled_scenes')
+    folder = root / BUNDLED_SCENE
+    truth = o11fo.Truth(nw)
+    step('launch')
+    window = env.launch(page='rooms')
+    window.show_rooms()
+    pump(2.)
+    rooms = o10p.Rooms(env, window)
+    card = rooms.card_named(BUNDLED_NAME)
+    names = [rooms.entry(c).get('name') for c in o10p.card_children(window)]
+    check('B1 the Rooms grid lists "%s" among nine rooms, with no import' % BUNDLED_NAME,
+          card is not None and len(names) == 9, names)
+    if card is None:
+        return {}
+    poster = rooms.entry(card).get('poster') or rooms.entry(card).get('poster_path')
+    check('B2 its card has a poster, from the bundled scene', bool(poster) and Path(poster).is_file() and
+          oracles.under(poster, folder), poster)
+    env.log.clear()
+    rooms.click(card)
+    pump(2.)
+    moved, pct, _ = rooms.moves(8.)
+    check('B3 the preview plays the bundled loop (its loop player exists, pixels move) and sends no command',
+          loop_for(nw, folder) is not None and moved and not env.commands() and env.controller.active is None,
+          (loop_for(nw, folder), moved, env.commands()))
+    rooms.escape()
+    pump(.5)
+    rooms.click(rooms.card_named(BUNDLED_NAME))
+    pump(1.)
+    widgets = window.rooms.preview_widgets
+    if widgets and widgets.get('enter') is not None:
+        widgets['enter'].emit('clicked')
+    env.settle(1.5)
+    wait(env, lambda: not env.controller.transition, 6.)
+    pump(1.)
+    check('B4 Enter room sends exactly one `enter` and opens Now',
+          window.current_page() == 'now' and [a for a, _ in env.commands()] == ['enter'], (window.current_page(), env.commands()))
+    moved, pct, _ = rooms.moves(8.)
+    loop = loop_for(nw, folder)
+    check('B5 Now plays the bundled loop: its player is wanted and the pixels move',
+          loop is not None and bool(getattr(loop, 'wanted', False)) and moved, (loop, moved, pct))
+    truth.arm()
+    before = scene_report()
+    shed0, renew0 = truth.shed, truth.renew
+    window.show_rooms()
+    pump(1.)
+    shed = wait(env, lambda: truth.shed > shed0, SHED_WAIT_S, poll=truth.arm)
+    counted = wait(env, lambda: (scene_report().get('shed') or 0) > (before.get('shed') or 0), SETTLE_S + 2)
+    report = scene_report()
+    check('B6 the bundled loop is shed off screen and `scene_loop_shedding` is active and counts it',
+          bool(shed) and report.get('state') == 'active' and bool(counted), (before, report, truth.shed))
+    window.show_now()
+    pump(1.)
+    resumed = wait(env, lambda: truth.renew > renew0, 10., poll=truth.arm)
+    counted = wait(env, lambda: (scene_report().get('resumed') or 0) > (before.get('resumed') or 0), SETTLE_S + 2)
+    check('B7 back on Now it resumes and the resume is counted', bool(resumed) and bool(counted), (truth.renew, renew0, scene_report()))
+    return {}
 
 
 def o10p_audio_sinks(names):
@@ -444,7 +512,7 @@ def run_child(mode, args):
         print('INFO ' + text, flush=True)
 
     # The release is made, and XDG_DATA_HOME set, before the application modules load (o6_env imports them on entry).
-    imported = Imported(Path(env.args.source).resolve())
+    imported = Imported(Path(env.args.source).resolve()) if mode != 'bundled' else None
     if mode == 'sigint':
         # Python's default KeyboardInterrupt, as in a terminal (a background job would start with SIGINT ignored).
         signal.signal(signal.SIGINT, signal.default_int_handler)
@@ -455,7 +523,7 @@ def run_child(mode, args):
             finally:
                 imported.close()
     with env:
-        result = gui(env, step, check, info, imported)
+        result = bundled(env, step, check, info) if mode == 'bundled' else gui(env, step, check, info, imported)
         print('RESULT ' + json.dumps(result, default=str), flush=True)
         for window in list(env.app.get_windows()):
             window.close()
@@ -486,35 +554,37 @@ def run_parent(args):
         print(('PASS ' if ok else 'FAIL ') + name + ('' if ok else '  ' + str(detail)[:700]), flush=True)
 
     parts = set(filter(None, args.only.split(','))) or set(MODES)
-    if 'gui' in parts:
-        runtime = tempfile.mkdtemp(prefix='o13w-child-', dir=os.environ.get('XDG_RUNTIME_DIR'))
-        environment = dict(os.environ, PYTHONFAULTHANDLER='1', XDG_RUNTIME_DIR=runtime, GST_DEBUG='GST_ELEMENT_FACTORY:4',
-                           GST_DEBUG_NO_COLOR='1', GST_DEBUG_FILE=str(output / 'gst-gui.log'))
-        log = output / 'gui.log'
-        with open(log, 'w') as handle:
-            process = subprocess.Popen(['dbus-run-session', '--', sys.executable, str(HERE), '--child', 'gui', '--source',
-                                        args.source, '--output', str(output / 'gui')], stdout=handle,
-                                       stderr=subprocess.STDOUT, env=environment, preexec_fn=no_core_dumps)
-            try:
-                code = process.wait(timeout=900)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-                code = 'timeout'
-        shutil.rmtree(runtime, ignore_errors=True)
-        text = log.read_text(errors='replace')
-        seen = 0
-        for line in text.splitlines():
-            if line.startswith(('PASS ', 'FAIL ')):
-                name, _, detail = line[5:].partition('  ')
-                check(name, line.startswith('PASS '), detail)
-                seen += 1
-            elif line.startswith('INFO '):
-                print(line, flush=True)
-        crashed = not isinstance(code, int) or code < 0
-        check('C1 the gui child ran its checks and exited without crashing (exit %s)' % code,
-              seen > 0 and not crashed and 'CHECKS-DONE' in text, text[-800:])
-        summary['children']['gui'] = {'exit': code}
+    for gmode in ('gui', 'bundled'):
+      if gmode in parts:
+            runtime = tempfile.mkdtemp(prefix='o13w-child-', dir=os.environ.get('XDG_RUNTIME_DIR'))
+            environment = dict(os.environ, PYTHONFAULTHANDLER='1', XDG_RUNTIME_DIR=runtime, GST_DEBUG='GST_ELEMENT_FACTORY:4',
+                               GST_DEBUG_NO_COLOR='1', GST_DEBUG_FILE=str(output / ('gst-%s.log' % gmode)))
+            log = output / (gmode + '.log')
+            with open(log, 'w') as handle:
+                process = subprocess.Popen(['dbus-run-session', '--', sys.executable, str(HERE), '--child', gmode, '--source',
+                                            args.source, '--output', str(output / gmode)], stdout=handle,
+                                           stderr=subprocess.STDOUT, env=environment, preexec_fn=no_core_dumps)
+                try:
+                    code = process.wait(timeout=900)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                    code = 'timeout'
+            shutil.rmtree(runtime, ignore_errors=True)
+            text = log.read_text(errors='replace')
+            seen = 0
+            for line in text.splitlines():
+                if line.startswith(('PASS ', 'FAIL ')):
+                    name, _, detail = line[5:].partition('  ')
+                    check(name, line.startswith('PASS '), detail)
+                    seen += 1
+                elif line.startswith('INFO '):
+                    print(line, flush=True)
+            crashed = not isinstance(code, int) or code < 0
+            check('%s the %s child ran its checks and exited without crashing (exit %s)' % (
+                'C1' if gmode == 'gui' else 'C2', gmode, code),
+                  seen > 0 and not crashed and 'CHECKS-DONE' in text, text[-800:])
+            summary['children'][gmode] = {'exit': code}
     if 'sigint' in parts:
         runtime = tempfile.mkdtemp(prefix='o13w-sigint-', dir=os.environ.get('XDG_RUNTIME_DIR'))
         environment = dict(os.environ, PYTHONFAULTHANDLER='1', XDG_RUNTIME_DIR=runtime)

@@ -43,7 +43,7 @@ frame 0). Other keys may be present and must be ignored, not rejected.
    of the same scene replaces the old one atomically.
 3. **Use in a room.** `--room ROOM_ID` makes the scene that room's view, ahead of its
    built-in one. `--new-room NAME --source SOURCE_ID` instead adds a local room after
-   the built-in eight, with that name and existing source; it then behaves like any
+   the built-in rooms, with that name and existing source; it then behaves like any
    room: preview is silent and inert, Enter starts sound, Now shows the loop, Mix and
    timer work. Without either flag the scene is only offered in Views.
    `listening-roomctl scene-list` prints the imported scenes (JSON) with their
@@ -135,3 +135,38 @@ suite from the acceptance worktree, whose README and CHANGELOG predate the imple
    rectangle. Same fix; threshold unchanged.
 Negative controls on ffmpeg output with the fixed detector: product-style blurred fill gives aspect 2.32; a stretched delivery gives 1.78
 (fails the 6% aspect check); a cropped delivery has no marker set (fails); black padding is found and fails the black-band check.
+
+### 2026-12-04 (scope extension), acceptance author: Long chant and bundled scenes
+
+Criterion 3 is amended: `--new-room` "adds a local room after the built-in rooms" (it said "the built-in eight"). The
+coordinator extended the outcome: the app ships a ninth built-in room, Long chant (`long-chant`, source `radio-rivendell`,
+scene `long-chant-ritual`). The oracles' room list is now the nine ids, written out in the oracle and not read from the product;
+an imported `--new-room` room is the tenth, at index 9. Original failures: `UseTests.baseline` (BUILTIN_ROOMS of eight) failed
+11 tests, and the probe's G1b/G8 expected nine rooms with the import at index 8. This is a change of scope, not a weakening:
+nothing that was checked is checked less.
+
+## Criterion 8: bundled scenes
+
+Stated before the oracles that judge it. The app ships a read-only scene root beside the user's `$XDG_DATA_HOME` imports
+(`src/bundled_scenes/<scene>/` with `delivery.mp4`, `poster.png`, `still.png`, `provenance.json` in the scene-import format;
+`LISTENING_HUB_BUNDLED_SCENES` points it elsewhere).
+
+1. The bundled scene is offered with no import: in Views, once, and as Long chant's first view (fallback `moonlit-lake`); it
+   is listed by `scene-list` as verified; nothing is written to the user data.
+2. Its delivery's SHA-256 equals `provenance.json` `delivery.sha256`; its frame count equals `master.frames` (and
+   `delivery.frames`) and its frame rate equals `master.frame_rate`.
+3. A user import of the same scene name wins over the bundled scene (the bundled one is not offered beside it); `scene-remove`
+   of that import restores the bundled scene and leaves the bundled root unchanged.
+4. `scene-remove` of a bundled-only scene refuses (non-zero exit, one plain line) and deletes nothing: the bundled files are
+   unchanged, no user data is removed and no scene file is written.
+5. A damaged bundled delivery (a changed, truncated or missing delivery, or a missing still) is not offered; `scene-list` gives
+   a reason in plain words; Long chant falls back to `moonlit-lake`; other rooms are unchanged; nothing crashes. Judged on a
+   copy of the bundled root; the real one is never modified.
+6. `provenance.json` in the repository names no absolute local path (`/home`, `/projects`, `/tmp`, `/nix/store`, and similar).
+7. In the window: Long chant is in the Rooms grid with its bundled poster; its preview plays the loop inertly; Enter plays it on
+   Now; it is shed off screen and resumed, both counted in `scene_loop_shedding`.
+
+Judgement calls recorded with the oracles: the "falls back to moonlit-lake" check expects `moonlit-lake` when that rendered
+view is available and no view otherwise (a run without `LISTENING_HUB_ASSETS`; `scripts/listening-dev.sh` sets it). A refusal to
+remove a bundled scene may create the importer's empty lock file in the user data; "deletes nothing" is judged as nothing
+removed and no scene file written, not as a byte-identical data directory.

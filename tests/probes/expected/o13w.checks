@@ -5,8 +5,10 @@
 # there; the stand-in does not verify deliveries, so G9 is the one check never seen passing. G2c needs GStreamer element creation in
 # GST_DEBUG_FILE (the parent sets it). Author-set limits: 120 s ready, 60 s exit after Ctrl+C, 20 s shed wait, 3 s report lag.
 # C1 is the parent's health check on the gui child; S1/S2 are the Ctrl+C run.
+# 2026-12-04 scope extension (Long chant, the ninth built-in room): G1b/G8 expect ten rooms with the import last; B1-B7 and C2 cover the
+# bundled scene in the window. All 26 checks passed on feat/o13w-scenes 0afab23 with built assets.
 G1 scene-import --new-room "Harbour dusk" --source truckersfm succeeds in the probe's environment
-G1b the Rooms grid shows nine rooms: the built-in eight and "Harbour dusk" (order: room_catalogue.rooms(), see G8)
+G1b the Rooms grid shows ten rooms: the nine built-in rooms and "Harbour dusk" (order: room_catalogue.rooms(), see G8)
 G2a the preview plays the imported loop (its loop player exists and the pixels move)
 G2b the preview sent no controller command, started no process and no room is active
 G2c the preview is silent: GStreamer worked (elements created) but no audio sink was created
@@ -17,9 +19,17 @@ G5b inspect's `scene_loop_shedding` is active and counts that shed
 G6a back on Now the imported loop resumes (the wrapper saw it) and moves
 G6b the resume is counted in `scene_loop_shedding`
 G7 with reduced motion on, the room's preview shows the still: nothing on the scene moves
-G8 the built-in eight rooms keep their own views while the imported room exists
+G8 the nine built-in rooms keep their own views while the imported room exists
 G9 a delivery that no longer matches its recorded SHA-256 is not offered, and nothing crashes
 G9b the window is still alive and on the Rooms page
 C1 the gui child ran its checks and exited without crashing (exit 0)
+B1 the Rooms grid lists "Long chant" among nine rooms, with no import
+B2 its card has a poster, from the bundled scene
+B3 the preview plays the bundled loop (its loop player exists, pixels move) and sends no command
+B4 Enter room sends exactly one `enter` and opens Now
+B5 Now plays the bundled loop: its player is wanted and the pixels move
+B6 the bundled loop is shed off screen and `scene_loop_shedding` is active and counts it
+B7 back on Now it resumes and the resume is counted
+C2 the bundled child ran its checks and exited without crashing (exit 0)
 S1 the imported room is entered, on Now, with its loop playing, before Ctrl+C
 S2 Ctrl+C with the imported room on Now ends the process without a native crash or a hang (exit 130)
