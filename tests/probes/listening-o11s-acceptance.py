@@ -262,6 +262,21 @@ with env:
     def fingerprint_image(image):
         return image.convert('L').resize((16, 9), Image.BILINEAR)
 
+    def card_cover(poster):
+        """The largest texture that still counts as card-sized for ``poster``: the smallest size with the poster's own
+        aspect ratio that covers poster_cards.CARD_SIZE (never larger than the poster), plus 1 px of rounding."""
+        try:
+            with Image.open(poster) as image:
+                width, height = image.size
+        except (OSError, ValueError):
+            return None
+        card_w, card_h = poster_cards.CARD_SIZE
+        scale = min(1., max(card_w / width, card_h / height))
+        return width * scale + 1., height * scale + 1.
+
+    def card_sized(size, cover):
+        return cover is not None and size[0] <= cover[0] and size[1] <= cover[1]
+
     def fingerprint_file(path):
         try:
             with Image.open(path) as image:
@@ -887,7 +902,7 @@ with env:
         check('D1 Scene › Change… shows a tile for every room scene, the unavailable one included',
               bool(found) and all(p['id'] in found for p in offered),
               (sorted(found), [p['id'] for p in offered if p['id'] not in found], type(root).__name__ if root else None))
-        thumbs, wrong, big, loops = {}, [], [], []
+        thumbs, wrong, big, loops, controls = {}, [], [], [], []
         for preset in offered:
             tile = found.get(preset['id'])
             if tile is None:
@@ -900,16 +915,38 @@ with env:
             if isinstance(paintable, Gtk.MediaStream):
                 loops.append(preset['id'])
                 continue
-            if paintable.get_intrinsic_width() > poster_cards.CARD_SIZE[0]:
-                big.append((preset['id'], paintable.get_intrinsic_width()))
+            # Revision D3-R1 (acceptance author, 2026-12-04): D3 allowed at most 640 px wide, which assumed exactly 16:9
+            # posters. Long chant's bundled poster is 720x404, and covering the 640x360 card at that aspect needs 642x360.
+            # The limit is now the smallest cover of the card at the poster's own aspect ratio, with 1 px of rounding.
+            size = (paintable.get_intrinsic_width(), paintable.get_intrinsic_height())
+            cover = card_cover(preset['poster_path'])
+            if not card_sized(size, cover):
+                big.append((preset['id'], size, cover and tuple(round(v, 1) for v in cover)))
+            # Negative control: the poster at its own full size must be judged too big wherever it is larger than its
+            # cover (every rendered 1440x810 poster, and Long chant's 720x404), so "not a full poster" still bites.
+            try:
+                with Image.open(preset['poster_path']) as image:
+                    full = image.size
+            except (OSError, ValueError):
+                full = None
+            if full and cover and (full[0] > cover[0] or full[1] > cover[1]):
+                controls.append((preset['id'], full, card_sized(full, cover)))
             fp = fingerprint_paintable(paintable)
             poster = poster_cards.card_file(preset['poster_path']) or preset['poster_path']
             ref = fingerprint_file(str(poster))
             if fp is None or ref is None or difference(fp, ref) >= FINGERPRINT_LIMIT:
                 wrong.append((preset['id'], round(difference(fp, ref), 1) if fp and ref else None))
         check('D2 each tile shows its own scene\'s card poster as a thumbnail', bool(thumbs) and not wrong, wrong)
-        check('D3 thumbnails are card-sized (at most %d px wide), not full posters' % poster_cards.CARD_SIZE[0],
+        print('SUPERSEDED %s D3 [ORIGINAL, superseded by D3-R1] thumbnails are card-sized (at most %d px wide), not full '
+              'posters' % ('PASS' if any(p is not None for _w, p in thumbs.values()) and not any(
+                  p is not None and not isinstance(p, Gtk.MediaStream) and p.get_intrinsic_width() > poster_cards.CARD_SIZE[0]
+                  for _w, p in thumbs.values()) else 'FAIL', poster_cards.CARD_SIZE[0]), flush=True)
+        check('D3-R1 thumbnails are card-sized (no larger than the smallest cover of %dx%d at the poster\'s own aspect '
+              'ratio, 1 px of rounding), not full posters' % poster_cards.CARD_SIZE,
               any(p is not None for _w, p in thumbs.values()) and not big, big)
+        check('D3n negative control: each poster larger than its card cover, at its own full size (720x404 for Long chant, '
+              '1440x810 rendered), is judged not card-sized by D3-R1',
+              bool(controls) and not any(ok for _i, _f, ok in controls), controls)
         placed = sorted({round(bounds(w, window)[0]) for w, _p in thumbs.values() if w is not None and bounds(w, window)})
         rows_y = sorted({round(bounds(w, window)[1]) for w, _p in thumbs.values() if w is not None and bounds(w, window)})
         check('D4 the thumbnails form a grid (more than one per row, more than one row)', len(placed) >= 2 and len(rows_y) >= 2,

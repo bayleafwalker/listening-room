@@ -1,4 +1,5 @@
 # O11-SHELL acceptance (independent oracles, written from the brief before the implementation exists).
+# Revision D3-R1 2026-12-04 (Long chant's 720x404 poster, cover 642x360): see docs/plans/listening-room-worldwindow-scenes.md, "o11s D3 and Long chant's poster".
 # Every check below is expected to PASS on the finished outcome; there are no "!" known failures, so a failing line is a real gap.
 # On main 2.5.0 (70db15e) 29 of them fail on purpose: a text AlertDialog for shortcuts, the first Tab lands in the header,
 # Rooms covers 27% of a 1440x900 window on first run, Change… is a text list without the unavailable scene, Now with
@@ -49,7 +50,8 @@ C11-R2 the dialog has a Mix section listing M, A and Shift+Up/Down, taken from a
 D0 precondition: a room with its own scene is active, and one room scene is unavailable
 D1 Scene › Change… shows a tile for every room scene, the unavailable one included
 D2 each tile shows its own scene's card poster as a thumbnail
-D3 thumbnails are card-sized (at most 640 px wide), not full posters
+D3-R1 thumbnails are card-sized (no larger than the smallest cover of 640x360 at the poster's own aspect ratio, 1 px of rounding), not full posters
+D3n negative control: each poster larger than its card cover, at its own full size (720x404 for Long chant, 1440x810 rendered), is judged not card-sized by D3-R1
 D4 the thumbnails form a grid (more than one per row, more than one row)
 D5 the current scene's tile is marked: it differs from every other available tile (not by focus)
 D6 the unavailable scene's tile is visibly unavailable (insensitive, dimmed or saying so)

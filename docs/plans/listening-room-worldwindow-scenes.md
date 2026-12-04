@@ -271,3 +271,17 @@ Release of [Unreleased] entries (the "Revision at release" precedent above):
 
 Not revised: failures that follow from scene-loop shedding reporting `refused` ("a release found N GL context references
 where 2 were expected") are a separate investigation and stay failing.
+
+### 2026-12-04 (later), acceptance author: o11s D3 and Long chant's poster
+
+O11-SHELL (`o11s`) has no plan in `docs/plans`; its acceptance record is `tests/probes/expected/o11s.checks`. On 2.8.0
+and since, D3 failed with "D3 thumbnails are card-sized (at most 640 px wide), not full posters" and
+`[('scene-long-chant-ritual', 642)]`. Long chant's bundled poster is 720x404. The product scales a poster that has no
+card file down to the smallest size that covers 640x360 at the poster's own aspect ratio, which is 642x360 here: card-sized,
+not the full poster. The 640 px limit assumed exactly 16:9 posters, so the oracle, not the product, was wrong.
+
+D3-R1 (coordinator decision): a thumbnail is no larger than the smallest cover of 640x360 at its poster's own aspect
+ratio (never larger than the poster), with at most 1 px of rounding in each dimension. A rendered 1440x810 poster still
+has to fit 640x360 plus 1 px. "Not a full poster" is kept by a negative control: D3n requires every poster that is
+larger than its cover to fail D3-R1 at its own full size (720x404 for Long chant, 1440x810 for the rendered rooms).
+The original D3 still runs as an uncounted SUPERSEDED line.
