@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -112,15 +113,15 @@ class SceneImportTest(unittest.TestCase):
         provenance = json.loads((directory / 'provenance.json').read_text(encoding='utf-8'))
         self.assertEqual(provenance['scene'], 'winter-lake')
         self.assertEqual(provenance['scene_digest'], 'sha256:digest')
-        self.assertEqual(provenance['master_sha256'], case['sha'])
-        self.assertEqual(provenance['record'], 'reviews/winter-lake.yaml')
-        self.assertEqual(provenance['record_decision'], 'promote')
+        self.assertEqual(provenance['master']['sha256'], case['sha'])
+        self.assertEqual(provenance['record'], {'path': 'reviews/winter-lake.yaml', 'decision': 'promote'})
+        self.assertEqual(provenance['promoted'], '2026-12-01')
         self.assertEqual(provenance['release']['title'], 'A winter lake')
         self.assertEqual(provenance['review']['decision'], 'promote')
-        self.assertEqual(provenance['delivery_sha256'],
+        self.assertEqual(provenance['delivery']['sha256'],
                          scene_import._sha256_file(directory / 'delivery.mp4'))
-        self.assertTrue(provenance['transcode_command'])
-        self.assertIn('ffmpeg version', provenance['ffmpeg_version'])
+        self.assertTrue(provenance['transcode']['command'])
+        self.assertIn('ffmpeg version', provenance['transcode']['ffmpeg_version'])
 
         master_frames = probe_count(master)
         delivery_frames = probe_count(directory / 'delivery.mp4')
@@ -133,7 +134,7 @@ class SceneImportTest(unittest.TestCase):
         self.assertEqual(len(listing), 1)
         self.assertTrue(listing[0]['verified'])
         self.assertIsNone(listing[0]['reason'])
-        self.assertEqual(listing[0]['provenance']['master_sha256'], case['sha'])
+        self.assertEqual(listing[0]['provenance']['master']['sha256'], case['sha'])
         self.assertEqual([view['id'] for view in scene_import.scene_views()], ['scene-winter-lake'])
         self.assertIn('scene-winter-lake', [view['id'] for view in ambience.presets()])
         self.assertFalse(any(path.name.startswith('.scene-import-')
@@ -160,7 +161,7 @@ class SceneImportTest(unittest.TestCase):
         new_sha = scene_import._sha256_file(self.scenes() / 'winter-lake' / 'delivery.mp4')
         self.assertNotEqual(new_sha, old_sha)
         provenance = json.loads((self.scenes() / 'winter-lake' / 'provenance.json').read_text())
-        self.assertEqual(provenance['master_sha256'], second['sha'])
+        self.assertEqual(provenance['master']['sha256'], second['sha'])
         self.assertEqual(provenance['room_id'], 'midnight-library')
         self.assertEqual(room_catalogue.rooms()[0]['view_id'], 'scene-winter-lake')
 
@@ -228,6 +229,188 @@ class SceneImportTest(unittest.TestCase):
         self.assertFalse((self.scenes() / 'winter-lake').exists())
         self.assertFalse(any(path.name.startswith('.scene-import-')
                              for path in (self.data / 'listening-hub').iterdir()))
+
+    def test_still_is_master_frame_zero_with_the_delivery_composition(self):
+        master = self.master('tall.mkv', frames=3, pattern='color=c=0x206020:size=36x64:rate=12')
+        case = self.release(master=master)
+        original = scene_import._transcode
+
+        def red_delivery(ffmpeg, _master, destination, _width, _height):
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i',
+                            'color=c=red:size=64x36:rate=12', '-frames:v', '3',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(destination)], check=True)
+            return [ffmpeg, '-i', str(_master), str(destination)]
+
+        with mock.patch.object(scene_import, '_transcode', side_effect=red_delivery):
+            self.assertEqual(scene_import.import_scene(case['release'], case['master'])['status'], 'imported')
+        still = self.scenes() / 'winter-lake' / 'still.png'
+        raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(still), '-frames:v', '1',
+                                       '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+        self.assertEqual(len(raw), 1440 * 810 * 3)
+        for x, y in ((720, 405), (8, 8), (1431, 8), (8, 801), (1431, 801)):
+            red, green, blue = raw[(y * 1440 + x) * 3:(y * 1440 + x) * 3 + 3]
+            self.assertGreater(green, red + 20, (x, y))     # the master's green frame, not the red delivery
+            self.assertGreater(max(red, green, blue), 24, (x, y))
+
+    def test_a_master_swapped_after_hashing_is_refused(self):
+        master = self.master()
+        replacement = self.master('swapped.mkv', frames=6, pattern='testsrc2=size=64x36:rate=12')
+        case = self.release(master=master)
+        original = scene_import._transcode
+
+        def transcode_then_swap(ffmpeg, source, destination, width, height):
+            command = original(ffmpeg, source, destination, width, height)
+            os.replace(replacement, source)
+            return command
+
+        with mock.patch.object(scene_import, '_transcode', side_effect=transcode_then_swap):
+            with self.assertRaisesRegex(scene_import.SceneImportError, 'master changed'):
+                scene_import.import_scene(case['release'], case['master'])
+        self.assertFalse((self.scenes() / 'winter-lake').exists())
+        self.assertFalse(any(path.name.startswith('.scene-import-')
+                             for path in (self.data / 'listening-hub').iterdir()))
+
+    def test_yaml_duplicate_keys_are_refused_and_dates_stay_text(self):
+        case = self.release(master=self.master())
+        review = case['checkout'] / 'reviews' / 'winter-lake.yaml'
+        review.write_text(review.read_text().replace('decision: promote\n',
+                                                     'decision: reject\ndecision: promote\n'))
+        with self.assertRaisesRegex(scene_import.SceneImportError, 'duplicate'):
+            scene_import.import_scene(case['release'], case['master'])
+        self.assertFalse((self.scenes() / 'winter-lake').exists())
+
+        dated = self.release(scene='spring-lake', master=self.master(), checkout='dates',
+                             promoted='2026-12-01')
+        scene_import.import_scene(dated['release'], dated['master'])
+        provenance = json.loads((self.scenes() / 'spring-lake' / 'provenance.json').read_text())
+        self.assertEqual(provenance['promoted'], '2026-12-01')
+        self.assertIsInstance(provenance['promoted'], str)
+
+    def test_stale_staging_and_old_copies_are_reaped_by_import_and_remove(self):
+        hub = self.data / 'listening-hub'
+        stale_staging = hub / '.scene-import-crashed'
+        stale_staging.mkdir(parents=True)
+        scenes = self.scenes()
+        scenes.mkdir(parents=True)
+        stale_old = scenes / '.winter-lake.old-crashed'
+        stale_old.mkdir()
+        fresh_staging = hub / '.scene-import-fresh'
+        fresh_staging.mkdir()
+        old = time.time() - 2 * scene_import.STALE_SECONDS
+        for path in (stale_staging, stale_old):
+            os.utime(path, (old, old))
+        case = self.release(master=self.master())
+        scene_import.import_scene(case['release'], case['master'])
+        self.assertFalse(stale_staging.exists())
+        self.assertFalse(stale_old.exists())
+        self.assertTrue(fresh_staging.exists())
+
+        stale_after = scenes / '.winter-lake.old-again'
+        stale_after.mkdir()
+        os.utime(stale_after, (old, old))
+        scene_import.remove_scene('winter-lake')
+        self.assertFalse(stale_after.exists())
+        self.assertTrue(fresh_staging.exists())
+
+    def test_imports_are_serialized_by_the_lock(self):
+        master = self.master()
+        first = self.release(scene='winter-lake', master=master, checkout='first')
+        second = self.release(scene='spring-lake', master=master, checkout='second')
+        original = scene_import._transcode
+        active = peak = 0
+        guard = threading.Lock()
+
+        def slow(ffmpeg, source, destination, width, height):
+            nonlocal active, peak
+            with guard:
+                active += 1
+                peak = max(peak, active)
+            try:
+                time.sleep(.3)
+                return original(ffmpeg, source, destination, width, height)
+            finally:
+                with guard:
+                    active -= 1
+
+        errors = []
+
+        def run(case):
+            try:
+                scene_import.import_scene(case['release'], case['master'])
+            except BaseException as error:
+                errors.append(error)
+
+        with mock.patch.object(scene_import, '_transcode', side_effect=slow):
+            threads = [threading.Thread(target=run, args=(case,)) for case in (first, second)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30)
+        self.assertFalse(errors, errors)
+        self.assertEqual(peak, 1)
+        self.assertEqual({entry['scene'] for entry in scene_import.list_scenes()},
+                         {'winter-lake', 'spring-lake'})
+
+    def test_a_hash_error_marks_one_scene_and_does_not_stop_listing_or_repair(self):
+        first = self.release(scene='winter-lake', master=self.master('first.mkv'))
+        second = self.release(scene='spring-lake', checkout='second',
+                              master=self.master('second.mkv', pattern='testsrc2=size=64x36:rate=12'))
+        scene_import.import_scene(first['release'], first['master'])
+        scene_import.import_scene(second['release'], second['master'])
+        broken = (self.scenes() / 'winter-lake' / 'delivery.mp4').resolve()
+        original = scene_import._sha256_file
+
+        def flaky(path):
+            if Path(path).resolve() == broken:
+                raise OSError('simulated mid-read failure')
+            return original(path)
+
+        with mock.patch.object(scene_import, '_sha256_file', side_effect=flaky):
+            entries = {entry['scene']: entry for entry in scene_import.list_scenes()}
+            self.assertTrue(entries['spring-lake']['verified'])
+            self.assertFalse(entries['winter-lake']['verified'])
+            self.assertIn('read', entries['winter-lake']['reason'])
+            self.assertEqual(scene_import.import_scene(first['release'], first['master'])['status'],
+                             'imported')
+        self.assertTrue({entry['scene']: entry for entry in scene_import.list_scenes()}['winter-lake']['verified'])
+
+    def test_a_master_named_like_an_ffmpeg_option_is_read_as_a_file(self):
+        master = self.master('-master.mkv')
+        case = self.release(master=master)
+        previous = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, previous)
+        self.assertEqual(scene_import.import_scene(case['release'], '-master.mkv')['status'], 'imported')
+        self.assertTrue(scene_import.list_scenes()[0]['verified'])
+
+    def test_an_interrupt_after_the_swap_is_not_reported_as_cancelled(self):
+        case = self.release(master=self.master())
+        original = scene_import._move_into_place
+
+        def move_then_interrupt(staging, final):
+            original(staging, final)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(scene_import, '_move_into_place', side_effect=move_then_interrupt):
+            result = scene_import.import_scene(case['release'], case['master'])
+        self.assertEqual(result['status'], 'imported')
+        self.assertTrue(scene_import.list_scenes()[0]['verified'])
+
+    def test_a_second_signal_does_not_abort_cleanup(self):
+        path = self.root / 'leftover'
+        path.mkdir()
+        (path / 'file').write_text('x')
+        previous = signal.signal(signal.SIGTERM, scene_import._interrupt)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        original = scene_import._discard
+
+        def signal_then_discard(target):
+            os.kill(os.getpid(), signal.SIGTERM)
+            return original(target)
+
+        with mock.patch.object(scene_import, '_discard', side_effect=signal_then_discard):
+            scene_import._shielded_cleanup([path])
+        self.assertFalse(path.exists())
 
     def test_a_missing_or_changed_delivery_is_not_offered_and_reimport_repairs_it(self):
         case = self.release(master=self.master())
@@ -312,7 +495,7 @@ class SceneImportTest(unittest.TestCase):
             self.assertEqual(roomctl.main(), 0)
         listing = json.loads(out.getvalue())
         self.assertTrue(listing[0]['verified'])
-        self.assertEqual(listing[0]['provenance']['record_decision'], 'promote')
+        self.assertEqual(listing[0]['provenance']['record']['decision'], 'promote')
 
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(roomctl.sys, 'argv', ['listening-roomctl', 'inspect']), \
