@@ -69,3 +69,46 @@ frame 0). Other keys may be present and must be ignored, not rejected.
   recorded here with their reason, never weakened to pass.
 - Integration owner and real-release verification on the owner's machine:
   the coordinator, on `integrate/o13w`.
+
+## Acceptance revisions
+
+### 2026-12-04, acceptance author (oracles `tests/test_listening_o13w_oracles.py`, probe `tests/probes/listening-o13w-acceptance.py`)
+
+Each entry sharpens a criterion where the original wording could be met by an implementation that defeats its
+purpose. None weakens a criterion; the original sentences above stand.
+
+1. **Criterion 1, the refusal line.** "one plain-language line" means exactly one non-empty line on stderr and stdout
+   together (no usage text, no traceback), naming the disagreeing item (schema, decision, scene, scene_digest,
+   master_sha256, record path or master bytes). Why: an argparse usage dump or a traceback is not a line a listener can
+   act on, and a one-word "error" does not name what disagreed.
+2. **Criterion 1, the scene name.** `scene` becomes a directory name, so it must be a single safe path component. A
+   release whose `scene` is `../x`, `a/b`, an absolute path, `..` or empty is refused before anything is written, as any
+   other disagreement. Why: otherwise the "no `..` escape" guarantee for `record` is bypassed through `scene`.
+3. **Criterion 1, the flags.** An unknown `--room` id, an unknown `--source` id, or `--new-room` without `--source` is
+   refused before anything is written. Why: "verifies, before writing anything" must cover every input, not only the
+   release.
+4. **Criterion 1, interruption.** "No partial scene behind" is read on the filesystem: after a failed or interrupted (SIGINT
+   or SIGTERM) first import there is no file under `scenes/` at all (staging included). After a failed or interrupted
+   replacement the earlier scene is byte-identical and still verified.
+5. **Criterion 2, frames.** "exactly as many frames, at the master's frame rate" is measured with
+   `ffprobe -count_frames` (count equal; average and nominal rate equal). "Without a repeated or dropped frame at the
+   seam" is measured on pixels: every delivered frame k is nearest to master frame k within one frame, the first is
+   close to master frame 0, and the last is closer to the master's last frame than to frame 0.
+6. **Criterion 2, the painting.** "Whole painting in frame, no hard black bar" is measured with edge markers (red left,
+   green right, blue top, yellow bottom) on a 2.33:1 master: all four are present and sharp, the painting's aspect is
+   preserved within 6%, and no band outside the painting (at least 3 px thick) is more than 80% near-black.
+7. **Criterion 2, the still.** At least one image beside the delivery is master frame 0 with the whole painting (not
+   only a poster that is a crop).
+8. **Criterion 2, re-import.** A no-op exits 0, says so in words (already, unchanged, up to date, nothing to do) and
+   rewrites no file (hashes, mtimes and inodes unchanged).
+9. **Criterion 2, atomic replacement.** While a newer release replaces an old one, a reader polling the scene directory
+   never finds it absent or with a `provenance.json` that does not match the delivery beside it, and no staging or old
+   copy remains afterwards.
+10. **Criterion 3, scene-list.** Each entry carries the scene name, the master SHA-256, a verification-state field, and,
+    when the scene is not verified, a reason in plain words. `scene-list` exits 0 even when a scene is damaged, and a
+    damaged scene does not hide a good one.
+11. **Criterion 4, what counts as damage.** A delivery whose bytes changed (one appended byte, one flipped byte,
+    truncation), a missing delivery, or a missing still or poster is not offered; the room returns to its built-in view,
+    other rooms are unchanged, `ambience.presets()` no longer lists the scene.
+12. **Criterion 5, the probe.** The probe's loop is a 10 s master, because a 2 s loop stalled at its last frame in the author's
+    probe stand-in. Whether the app restarts very short loops is not part of this outcome, but is flagged for the integration owner.
