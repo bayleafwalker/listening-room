@@ -323,7 +323,7 @@ class Backend:
     def start_music(self, source, cancel):
         if source.get('kind') == 'local':
             import atmosphere_catalogue
-            local = atmosphere_catalogue.source(source.get('source_id') or source.get('id'))
+            local = atmosphere_catalogue.source(source.get('source_id') or source.get('id'), cancel)
             source = dict(source, url=local['url'], kind='radio', mpv_options=['--loop-file=inf'])
         reference = source.get('reference') or {}
         if reference.get('provider') == 'music_assistant':

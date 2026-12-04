@@ -316,7 +316,7 @@ def start_local(preset_id, volume=None, timeout=12, cancel_event=None, window_op
     if cancel_event is not None and cancel_event.is_set():
         raise LayerError('Audio layer start cancelled')
     try:
-        item = atmosphere_catalogue.source(preset_id)
+        item = atmosphere_catalogue.source(preset_id, cancel_event)
     except ValueError as error:
         raise LayerError(str(error)) from error
     previous = _source()

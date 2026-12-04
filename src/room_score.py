@@ -11,14 +11,17 @@ $XDG_CACHE_HOME/listening-hub/scores/. Usage for a one-off render:
     python3 room_score.py ROOM_ID OUTPUT.(ogg|wav) [--seconds N]
 """
 import argparse
+import functools
 import hashlib
 import os
+import re
+import time
 from pathlib import Path
 import tempfile
 
 import numpy as np
 
-VERSION = 1
+VERSION = 2
 RATE = 32000
 SECONDS = 150
 TARGET_DBFS = -23.0
@@ -253,7 +256,10 @@ def render(room_id, seconds=SECONDS, rate=RATE):
                    _pan(float(rng.uniform(-.6, .6))))
     t = np.arange(n) / rate
     drone_level = value.get('drone', .25)
-    drone = (np.sin(2 * np.pi * _hz(root - 12) * t) + .3 * np.sin(2 * np.pi * _hz(root - 5) * t))
+    # Each partial is rounded to a whole number of cycles in the loop, so its phase meets itself at
+    # the wrap (an unrounded drone jumps in phase there: a click every loop). At most 1/seconds Hz off.
+    low, fifth = (round(_hz(note) * seconds) / seconds for note in (root - 12, root - 5))
+    drone = np.sin(2 * np.pi * low * t) + .3 * np.sin(2 * np.pi * fifth * t)
     drone *= drone_level * (0.75 + 0.25 * np.sin(2 * np.pi * t / seconds * 3))   # whole cycles: seamless
     mix = 0.55 * pad / max(1e-9, np.sqrt(np.mean(pad ** 2))) + 0.45 * lead / max(1e-9, np.sqrt(np.mean(lead ** 2)))
     mix += (drone / max(1e-9, np.sqrt(np.mean(drone ** 2))) * .3 * drone_level)[:, None]
@@ -280,6 +286,7 @@ def cache_directory():
     return Path(root) / 'listening-hub' / 'scores'
 
 
+@functools.lru_cache(maxsize=1)
 def _extension():
     try:
         import soundfile
@@ -314,32 +321,72 @@ def write(samples, path, rate=RATE):
     return path
 
 
-def path_for(room_id):
-    room_id = (room_id or '').removeprefix('room-')
-    return cache_directory() / ('%s-v%d.%s' % (room_id, VERSION, _extension()))
+ROOM_ID = re.compile(r'[a-z0-9][a-z0-9-]*')
+RENDER_TIMEOUT = 120
+ORPHAN_AGE = 300        # seconds: a temporary file this old belongs to a render that died
 
 
-def ensure(room_id):
-    """The cached score file for a room, rendering it first if needed."""
+def room_identity(room_id):
+    """The room id a score is cached under (lower-case letters, digits and dashes), or ValueError."""
     room_id = (room_id or '').removeprefix('room-')
-    if not room_id or '/' in room_id or room_id.startswith('.'):
+    if not ROOM_ID.fullmatch(room_id):
         raise ValueError('Choose a room for its score')
-    path = path_for(room_id)
-    if not path.is_file() or path.stat().st_size == 0:
-        for stale in cache_directory().glob(room_id + '-v*'):
-            if stale != path:
-                stale.unlink(missing_ok=True)
-        # A separate process: the render briefly needs several hundred MB, which a long-lived
-        # session service should not keep. No network is involved either way.
-        import subprocess
-        import sys
+    return room_id
+
+
+def path_for(room_id):
+    return cache_directory() / ('%s-v%d.%s' % (room_identity(room_id), VERSION, _extension()))
+
+
+def _tidy(room_id, keep):
+    """Remove this room's other score versions, and any render's temporary file left by a crash."""
+    directory = cache_directory()
+    if not directory.is_dir():
+        return
+    mine = re.compile(re.escape(room_id) + r'-v\d+\.(ogg|wav)')
+    orphan = re.compile(r'\.[a-z0-9][a-z0-9-]*-v\d+.*\.(ogg|wav)')
+    for path in directory.iterdir():
         try:
-            subprocess.run([sys.executable, str(Path(__file__).resolve()), room_id, str(path)],
-                           check=True, capture_output=True, timeout=120)
-        except (OSError, subprocess.SubprocessError) as error:
-            raise ValueError('The room score could not be made on this computer') from error
-        if not path.is_file():
-            raise ValueError('The room score could not be made on this computer')
+            if path != keep and mine.fullmatch(path.name):
+                path.unlink(missing_ok=True)
+            elif orphan.fullmatch(path.name) and time.time() - path.stat().st_mtime > ORPHAN_AGE:
+                path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def ensure(room_id, cancel_event=None):
+    """The cached score file for a room, rendering it first if needed.
+
+    The render runs in a separate process: it briefly needs several hundred MB, which a long-lived
+    session service should not keep. Setting cancel_event stops it within a tenth of a second.
+    No network is involved either way."""
+    room_id = room_identity(room_id)
+    path = path_for(room_id)
+    if path.is_file() and path.stat().st_size > 0:
+        return path
+    _tidy(room_id, path)
+    import subprocess
+    import sys
+    try:
+        process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), room_id, str(path)],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as error:
+        raise ValueError('The room score could not be made on this computer') from error
+    deadline = time.monotonic() + RENDER_TIMEOUT
+    try:
+        while process.poll() is None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise ValueError('Room score cancelled')
+            if time.monotonic() > deadline:
+                raise ValueError('The room score could not be made on this computer')
+            time.sleep(.1)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    if process.returncode or not path.is_file():
+        raise ValueError('The room score could not be made on this computer')
     return path
 
 
