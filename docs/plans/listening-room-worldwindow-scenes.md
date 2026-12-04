@@ -76,15 +76,19 @@ Implemented on `feat/o13w-scenes`.
 
 - `src/scene_import.py` owns verification, the delivery transcode, poster/still,
   provenance, `scene-list`/`scene-remove`, and the small amount of room data an
-  import records. It uses a flat YAML reader for the release and record (unknown
-  and nested keys are ignored), hashes the master before any write, and stages a
-  complete scene in a hidden sibling folder before moving it into
-  `$XDG_DATA_HOME/listening-hub/scenes/<scene>/`. A replacement swaps the
+  import records. It reads the release and record with PyYAML's safe loader
+  (unknown and nested keys are ignored, duplicate keys are refused and dates stay
+  text), hashes the master before any write and refuses it if its identity changes
+  before the transcode finishes, and stages a complete scene in a hidden sibling
+  folder before moving it into `$XDG_DATA_HOME/listening-hub/scenes/<scene>/`.
+  Imports and removals serialize through a lock file; stale staging and old-copy
+  folders from a crashed attempt are reaped after an hour. A replacement swaps the
   directories atomically with `renameat2(RENAME_EXCHANGE)` where available.
 - The delivery is 1440×810 H.264 at the master's exact frame count and frame
   rate. The whole painting is scaled to fit; a different aspect is filled with a
-  blurred enlargement. `poster.png` and `still.png` are made from the delivery's
-  first frame, which is the master's frame 0.
+  blurred enlargement. `poster.png` and `still.png` are made from the master's
+  frame 0 with the same composition, so the still does not inherit the delivery's
+  loss.
 - `provenance.json` keeps the release and record fields plus the master/delivery
   digests, dimensions, frame counts and rates, the transcode command and the
   ffmpeg version. A scene's room choice (`room_id`) and optional local room
