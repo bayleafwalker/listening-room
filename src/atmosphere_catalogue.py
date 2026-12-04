@@ -33,7 +33,30 @@ def presets():
             for item in SOUNDS]
 
 
+def scores():
+    """Every built-in room's own generative score (room_score.py), made on first use.
+
+    Listed without rendering: `url` is where the score will be cached."""
+    import room_catalogue
+    import room_score
+    items = room_score.presets([(recipe['id'], recipe['name']) for recipe in room_catalogue.RECIPES])
+    return [dict(item, url=str(room_score.path_for(item['id'].removeprefix(room_score.SOURCE_PREFIX)))) for item in items]
+
+
+def find(identity):
+    """A preset or room score by id, without rendering anything."""
+    item = next((item for item in presets() if item['id'] == identity), None)
+    if item is None and isinstance(identity, str) and identity.startswith('score-'):
+        item = next((item for item in scores() if item['id'] == identity), None)
+    return item
+
+
 def source(identity):
+    if isinstance(identity, str) and identity.startswith('score-'):
+        import room_score
+        room = identity.removeprefix('score-')
+        item = find(identity) or dict(room_score.presets([(room, 'this room')])[0])
+        return dict(item, url=str(room_score.ensure(room)))
     item = next((item for item in presets() if item['id'] == identity), None)
     if item is None:
         raise ValueError('Choose an atmosphere from the offline collection')

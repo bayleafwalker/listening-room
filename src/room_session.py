@@ -1229,8 +1229,10 @@ class Controller:
         music = recipe['music']
         if music.get('kind') == 'local':
             import atmosphere_catalogue
-            atmosphere_catalogue.source(music.get('source_id') or music.get('id'))
-            return dict(music, id=music.get('source_id') or music.get('id'))
+            identity = music.get('source_id') or music.get('id')
+            if not str(identity).startswith('score-'):     # a room score is made later, on the worker
+                atmosphere_catalogue.source(identity)
+            return dict(music, id=identity)
         if music.get('reference'):
             return dict(music, id=music.get('source_id', 'library'), kind='radio')
         source = next((s for s in hub.sources() if s['id'] == music.get('source_id')), None)

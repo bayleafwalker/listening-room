@@ -161,7 +161,7 @@ def _source():
         if not isinstance(value, dict):
             return {}
         if value.get('kind') == 'local':
-            item = next((x for x in atmosphere_catalogue.presets() if x['id'] == value.get('source_id')), None)
+            item = atmosphere_catalogue.find(value.get('source_id'))
             if item:
                 return {key: item[key] for key in ('kind', 'source_id', 'name', 'url', 'outdoor')} | {
                     'window_open': _volume(value.get('window_open', 100))}
