@@ -123,6 +123,8 @@ stdenvNoCC.mkDerivation {
       ../src
       ../tests
       ../CHANGELOG.md   # the CHANGELOG oracles (o11h C1/C2) read it
+      ../README.md      # the O13W documentation oracle reads it, and the scene runbook
+      ../docs/runbooks
     ];
   };
   nativeBuildInputs = [
