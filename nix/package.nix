@@ -38,11 +38,13 @@ let
     ps.pygobject3
     ps.pycairo
     ps.pillow
+    ps.pyyaml
   ]);
   python = python3.withPackages (ps: [
     ps.pygobject3
     ps.pycairo
     ps.pillow
+    ps.pyyaml
     ps.numpy
     ps.onnxruntime
     ps.librosa
