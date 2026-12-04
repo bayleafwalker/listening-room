@@ -128,6 +128,12 @@ def presets():
             'description': scene['description'], 'motion': scene['motion'],
             'audio_tone': scene['audio_tone'], 'accent': scene['accent'],
         })
+    # Imported WorldWindow loops are ordinary offline views once their delivery verifies.
+    try:
+        import scene_import
+        result.extend(scene_import.scene_views())
+    except Exception:
+        pass
     candidates = []
     wizard = os.environ.get('LISTENING_HUB_WIZARD_VIDEO')
     if wizard:

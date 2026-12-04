@@ -63,25 +63,44 @@ def _poster(view):
     return str(fallback) if fallback.is_file() else None
 
 
+def _room_item(recipe, view_ids, sources, views, last):
+    source = sources.get(recipe['source_id'])
+    view = next((views[key] for key in view_ids
+                 if key in views and views[key].get('available', True)), None)
+    item = {key: value for key, value in recipe.items() if key != 'view_ids'}
+    item.update(source_name=source['name'] if source else 'Source unavailable',
+                source_kind=source.get('kind') if source else None,
+                view_id=view['id'] if view else None,
+                view_name=view['name'] if view else 'View unavailable',
+                still_available=bool(view and view.get('still_url') and Path(view['still_url']).is_file()),
+                motion=view.get('motion', '') if view else '',
+                audio_tone=view.get('audio_tone', '') if view else '',
+                accent=view.get('accent', '') if view else '',
+                poster_path=_poster(view), available=source is not None,
+                last_entered=last == recipe['id'])
+    return item
+
+
+def _scene_rooms():
+    """Room choices and extra local rooms from imported scenes; never breaks the catalogue."""
+    try:
+        import scene_import
+        return scene_import.room_overrides(), scene_import.local_rooms()
+    except Exception:
+        return {}, []
+
+
 def rooms():
     sources = {item['id']: item for item in hub.sources()}
     views = {item['id']: item for item in ambience.presets()}
     last = hub.state().get('last_room')
+    overrides, extra = _scene_rooms()
     result = []
     for recipe in RECIPES:
-        source = sources.get(recipe['source_id'])
-        view = next((views[key] for key in recipe['view_ids']
-                     if key in views and views[key].get('available', True)), None)
-        item = {key: value for key, value in recipe.items() if key != 'view_ids'}
-        item.update(source_name=source['name'] if source else 'Source unavailable',
-                    source_kind=source.get('kind') if source else None,
-                    view_id=view['id'] if view else None,
-                    view_name=view['name'] if view else 'View unavailable',
-                    still_available=bool(view and view.get('still_url') and Path(view['still_url']).is_file()),
-                    motion=view.get('motion', '') if view else '',
-                    audio_tone=view.get('audio_tone', '') if view else '',
-                    accent=view.get('accent', '') if view else '',
-                    poster_path=_poster(view), available=source is not None,
-                    last_entered=last == recipe['id'])
-        result.append(item)
+        view_ids = recipe['view_ids']
+        if overrides.get(recipe['id']):
+            view_ids = (overrides[recipe['id']],) + tuple(view_ids)
+        result.append(_room_item(recipe, view_ids, sources, views, last))
+    for recipe in extra:
+        result.append(_room_item(recipe, recipe.get('view_ids', ()), sources, views, last))
     return result
