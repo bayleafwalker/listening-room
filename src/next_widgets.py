@@ -384,6 +384,8 @@ TRIM_MS = 500             # after a release: close old sources' files and trim t
 WARM_MS = 1000            # after the first shed: GDK's download set-up waits for this long without input, repaint
                           # or a change to which loops play
 WARM_POLL_MS = 250
+SETTLE_MS = 1000          # a shed sink's GL context still held by others (frames, a hardware decoder) is looked at
+                          # again this often until only the leaked reference and ours are left (_load_shed)
 SWEEP_TRIES = 20          # ... at most this many times (10 s)
 _LOOPS = {}               # loop path -> _Loop
 END_SLACK_US = 250_000    # a loop's timestamp this close to its duration is at the end of the stream
@@ -675,6 +677,68 @@ def _load_play(ctypes):
                  sources=[], stopping=[], tries=0)
 
 
+class _Leaked:
+    """The GL context references GTK 4.24.0's video sink leaks (see _load_shed), dropped only when proven.
+
+    `refs(context)` reads a context's reference count, `unref` drops one, `refused(refs, sink_finalized)`
+    reports a refusal (and stops shedding), `later(callback)` calls back once after SETTLE_MS. Each context
+    handed in carries one reference of ours, which is always dropped exactly once; the leaked one is dropped
+    only while the leak is proven and nothing else holds the context."""
+
+    def __init__(self, refs, unref, refused, later):
+        self.refs, self.unref, self.refused, self.later = refs, unref, refused, later
+        self.proof = None         # True once a fresh sink showed the leak, False when it did not (refused)
+        self.kept = []            # contexts of finalized sinks still held by something else (one ref ours)
+        self.waiting = False
+
+    def prove(self, context, sink_finalized):
+        """A fresh sink nothing else has seen was dropped: its context (reffed), or None when it had none.
+        Proven when the sink is finalized and exactly ours and the leaked reference are left: both go."""
+        if context and sink_finalized and self.refs(context) == 2:
+            self.unref(context)                                    # GTK 4.24.0's leaked reference
+            self.unref(context)
+            self.proof = True
+        else:
+            self.disproved(context, sink_finalized)
+        return self.proof
+
+    def keep(self, context, sink_finalized):
+        """A shed sink's context (reffed). Its leaked reference goes once nothing else holds it."""
+        if not sink_finalized or not self.proof:      # the sink may still use it: never drop its reference
+            self.refused(self.refs(context), sink_finalized)
+            self.unref(context)
+            return
+        self.kept.append(context)
+        self.settle()
+
+    def settle(self):
+        for context in list(self.kept):
+            count = self.refs(context)
+            if count == 2:                            # ours and the leaked one: no one else holds it
+                self.kept.remove(context)
+                self.unref(context)                                # GTK 4.24.0's leaked reference
+                self.unref(context)
+            elif count < 2:                           # no leaked reference after all
+                self.kept.remove(context)
+                self.disproved(context, True)
+        if self.kept and not self.waiting:
+            self.waiting = True
+            self.later(self._again)
+
+    def _again(self):
+        self.waiting = False
+        self.settle()
+        return False
+
+    def disproved(self, context, sink_finalized):
+        """Not the known leak: report, stop dropping anything but our own references, for good."""
+        self.proof = False
+        self.refused(self.refs(context) if context else None, sink_finalized)
+        for held in ([context] if context else []) + self.kept:
+            self.unref(held)
+        self.kept = []
+
+
 def _load_shed(ctypes, gobject, gst, play, pointer, pointers):
     """Dropping a stopped loop's video sink, and giving its player a new one (GTK 4.24.0 only).
 
@@ -686,13 +750,24 @@ def _load_shed(ctypes, gobject, gst, play, pointer, pointers):
     the player gets a new sink from the same GtkGstPaintable through GstPlay's public video-renderer
     property, as GstPlay did when GTK created it.
 
-    GtkGstSink in GTK 4.24.0 does not unref the GstGLContext it created when it is finalized (verified
-    with GStreamer's leaks tracer: after the sink is gone, only that creation reference is left, and
-    the context keeps its thread and the GL display alive). Left so, every resume would leak one. So
-    the context is looked up from the sink (its own context query, reffed) before the sink goes, and
-    after the sink is confirmed finalized, the one leaked reference is dropped only when exactly ours
-    and that one are left. Anything else (a GL frame still holding the context, a sink something else
-    still holds) leaves the context alone and stops shedding for the rest of the process."""
+    GtkGstSink in GTK 4.24.0 does not unref the GstGLContext it created when it is finalized (its dispose
+    clears every other object it holds; verified with GStreamer's leaks tracer: after the sink is gone, its
+    creation reference is left, and the context keeps its thread and the GL display alive). Left so, every
+    resume would leak one. That reference belongs to no one, so it is ours to drop, once the sink is gone.
+
+    How many other references the context has is no evidence either way: GL frames hold it, and so does a
+    hardware decoder (nvh264dec, vah264dec) that writes into GL memory, for as long as it keeps those
+    buffers (it may go on using them after the sink is renewed). So the leak is proven once per process on
+    a sink nothing else has seen: the first time a loop is shed, its renderer makes a fresh sink as GstPlay
+    does, that sink's context is looked up (its own context query, reffed) and the sink dropped; with the
+    sink finalized, exactly two references (ours and the leaked one) prove that this GTK leaks it, and both
+    are dropped. Anything else refuses before any sink is taken out, and shedding stays off.
+
+    With the leak proven, each shed sink's context is looked up before the sink goes, and kept (reffed)
+    once the sink is confirmed finalized. While anything else holds it, it is left alone and looked at again
+    (SETTLE_MS); once only ours and the leaked reference are left (two), both are dropped. Fewer than two
+    (the leak did not happen) or a sink that is not finalized refuses and stops shedding for the rest of the
+    process. So a reference is only ever dropped when no one else holds the context."""
     gl = ctypes.CDLL('libgstgl-1.0.so.0')
     gl.gst_gl_context_get_type.restype = ctypes.c_size_t
     play.gst_play_video_renderer_get_type.restype = ctypes.c_size_t
@@ -705,6 +780,8 @@ def _load_shed(ctypes, gobject, gst, play, pointer, pointers):
     gst.gst_query_parse_context.argtypes = [pointer, pointer]
     gst.gst_context_get_structure.argtypes, gst.gst_context_get_structure.restype = pointers, pointer
     gst.gst_mini_object_unref.argtypes = pointers
+    gst.gst_object_ref_sink.argtypes, gst.gst_object_ref_sink.restype = pointers, pointer
+    gobject.g_type_interface_peek.argtypes, gobject.g_type_interface_peek.restype = [pointer, ctypes.c_size_t], pointer
     finalized, tokens = set(), iter(range(1, 1 << 62))   # weak-ref tokens of finalized sinks; one new token per shed
     gone = ctypes.CFUNCTYPE(None, pointer, pointer)(lambda data, _where: finalized.add(data))
     gobject.g_object_weak_ref.argtypes = [pointer, type(gone), pointer]
@@ -717,6 +794,12 @@ def _load_shed(ctypes, gobject, gst, play, pointer, pointers):
 
     def refs(instance):
         return ctypes.c_uint.from_address(instance + ctypes.sizeof(pointer)).value
+
+    def refused(refs_observed, sink_finalized):
+        _PLAY['shed'] = None                                   # not the known case: stop shedding
+        scene_shedding.refused(refs_observed, sink_finalized)
+
+    leaked = _Leaked(refs, gst.gst_object_unref, refused, lambda again: GLib.timeout_add(SETTLE_MS, again))
 
     def own_context(sink):
         """The GstGLContext a GtkGstSink answers its context query with, reffed, or None."""
@@ -734,23 +817,57 @@ def _load_shed(ctypes, gobject, gst, play, pointer, pointers):
         gst.gst_object_unref(pad)
         return found.value
 
-    def shed(player):
-        """Drop the sink of a player whose pipeline is at READY; its renderer (reffed), or None when the
-        sink is not GTK's and nothing was done."""
-        pipeline = play.gst_play_get_pipeline(player)
-        if not pipeline:
-            return None
-        outer = child(pipeline, b'video-sink')
+    def gtk_sink(outer):
+        """The GtkGstSink in a video sink (itself or the sink of a GstGLSinkBin), reffed, or None."""
         sink = None
         if outer:
             sink = child(outer, b'sink') if gobject.g_type_name_from_instance(outer) == b'GstGLSinkBin' else \
                 gobject.g_object_ref(outer)
-        renderer = child(sink, b'paintable') if sink and gobject.g_type_name_from_instance(sink) == b'GtkGstSink' \
-            else None
+        if sink and gobject.g_type_name_from_instance(sink) != b'GtkGstSink':
+            gobject.g_object_unref(sink)
+            sink = None
+        return sink
+
+    def proven(renderer, player):
+        """Whether this GTK leaks its sink's context, shown on a fresh sink made by the renderer (once)."""
+        if leaked.proof is not None:
+            return leaked.proof
+        iface = gobject.g_type_interface_peek(pointer.from_address(renderer).value,   # the instance's class
+                                              play.gst_play_video_renderer_get_type())
+        create = ctypes.CFUNCTYPE(pointer, pointer, pointer).from_address(     # the interface's create_video_sink,
+            iface + 2 * ctypes.sizeof(ctypes.c_size_t)) if iface else None    # after its GTypeInterface
+        outer = create(renderer, player) if create else None
+        if outer:
+            gst.gst_object_ref_sink(outer)
+        sink = gtk_sink(outer)
+        context = own_context(sink) if sink else None
+        token = next(tokens)
+        if context:
+            gobject.g_object_weak_ref(sink, gone, token)
+        for instance in (sink, outer):
+            if instance:
+                gst.gst_object_unref(instance)
+        proof = leaked.prove(context, token in finalized)
+        finalized.discard(token)
+        return proof
+
+    def shed(player):
+        """Drop the sink of a player whose pipeline is at READY; its renderer (reffed), or None when the
+        sink is not GTK's (or shedding is refused) and nothing was done."""
+        pipeline = play.gst_play_get_pipeline(player)
+        if not pipeline:
+            return None
+        outer = child(pipeline, b'video-sink')
+        sink = gtk_sink(outer)
+        renderer = child(sink, b'paintable') if sink else None
         if renderer and not gobject.g_type_check_instance_is_a(renderer, play.gst_play_video_renderer_get_type()):
             gobject.g_object_unref(renderer)
             renderer = None
         context = own_context(sink) if renderer else None
+        if context and not proven(renderer, player):
+            gst.gst_object_unref(context)
+            gobject.g_object_unref(renderer)
+            renderer = context = None
         if renderer:
             token = next(tokens)     # never an address: a late notify for an old sink cannot vouch for a new one
             gobject.g_object_weak_ref(sink, gone, token)
@@ -761,12 +878,7 @@ def _load_shed(ctypes, gobject, gst, play, pointer, pointers):
             gobject.g_object_set(pointer(pipeline), b'video-sink', pointer(None), None)
             gst.gst_element_set_state(pipeline, 1)                         # GST_STATE_NULL
             if context:
-                if token in finalized and refs(context) == 2:
-                    gst.gst_object_unref(context)                          # GTK 4.24.0's leaked reference
-                else:
-                    _PLAY['shed'] = None                                   # not the known case: stop shedding
-                    scene_shedding.refused(refs(context), token in finalized)
-                gst.gst_object_unref(context)
+                leaked.keep(context, token in finalized)
             finalized.discard(token)
         gst.gst_object_unref(pipeline)
         return renderer

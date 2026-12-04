@@ -10,9 +10,10 @@ The reader never imports GTK, so any tool can use it. State names are stable:
   active       shedding is on: an off-screen loop gives up its video sink and takes a new one when shown
   gtk          this GTK version is not the one whose sink leaks (loops keep their sink; nothing is wrong)
   no_libgstgl  GStreamer's GL library is missing (loops keep their sink)
-  refused      a sink release found other than the expected state (`refs_observed` GL context references,
-               2 expected; `sink_finalized` false when the sink was still held) and shedding switched
-               itself off for the rest of this process (safe; loops keep their sink from now on)
+  refused      a sink release (or the once-per-process proof of GTK's leak on a fresh sink) found other than
+               the expected state (`refs_observed` GL context references, 2 expected; `sink_finalized` false
+               when the sink was still held) and shedding switched itself off for the rest of this process
+               (safe; loops keep their sink from now on)
   no_player    the loops' players cannot be reached, so off-screen loops are only paused
   unreported   no running window has reported (the window is closed, or no scene loop has played yet)
 """

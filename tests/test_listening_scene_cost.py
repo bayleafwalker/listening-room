@@ -539,6 +539,89 @@ class StoppedLoopsDropTheirSink(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
 
+class LeakedContextReferences(unittest.TestCase):
+    """GTK 4.24.0's video sink leaks its GL context's creation reference. It is dropped only once a fresh sink has
+    proven the leak, only for a finalized sink, and only when ours and the leaked one are all that is left:
+    a hardware decoder's GL frames may hold the context long after its sink is gone. Never one more unref."""
+
+    class Context:
+        def __init__(self, held):
+            self.held = held            # ours, the leaked one and anything else's
+
+    def setUp(self):
+        self.refusals, self.pending = [], []
+        self.leaked = next_widgets._Leaked(lambda c: c.held, self.unref, lambda *why: self.refusals.append(why),
+                                           self.pending.append)
+
+    def unref(self, context):
+        self.assertGreater(context.held, 0, 'a reference that does not exist')
+        context.held -= 1
+
+    def tick(self):
+        callbacks, self.pending[:] = list(self.pending), []
+        for callback in callbacks:
+            self.assertFalse(callback(), 'one call per wait')
+
+    def proven(self):
+        fresh = self.Context(2)
+        self.assertTrue(self.leaked.prove(fresh, True))
+        self.assertEqual(fresh.held, 0, 'the fresh sink\'s context goes: ours and the leaked one')
+        return fresh
+
+    def test_a_shed_context_held_by_a_decoder_is_kept_until_only_the_leak_is_left(self):
+        self.proven()
+        context = self.Context(15)                  # ours, the leaked one and 13 of the decoder's frames
+        self.leaked.keep(context, True)
+        self.assertEqual((context.held, len(self.pending)), (15, 1), 'left alone while anything else holds it')
+        self.tick()
+        self.assertEqual((context.held, len(self.pending)), (15, 1), 'looked at again')
+        context.held = 2                            # the decoder let its frames go
+        self.tick()
+        self.assertEqual((context.held, self.pending, self.refusals), (0, [], []))
+
+    def test_with_nothing_else_holding_it_the_leak_goes_at_once(self):
+        self.proven()
+        context = self.Context(2)
+        self.leaked.keep(context, True)
+        self.assertEqual((context.held, self.pending, self.refusals), (0, [], []))
+
+    def test_no_leak_on_the_fresh_sink_refuses_and_drops_only_ours(self):
+        for held, finalized in ((1, True), (3, True), (2, False)):
+            with self.subTest(held=held, finalized=finalized):
+                self.setUp()
+                fresh = self.Context(held)
+                self.assertFalse(self.leaked.prove(fresh, finalized))
+                self.assertEqual(fresh.held, held - 1)
+                self.assertEqual(self.refusals, [(held, finalized)])
+                context = self.Context(2)
+                self.leaked.keep(context, True)
+                self.assertEqual(context.held, 1, 'never trusted afterwards')
+
+    def test_without_a_gl_sink_nothing_is_proven(self):
+        self.assertFalse(self.leaked.prove(None, True))
+        self.assertEqual(self.refusals, [(None, True)])
+
+    def test_a_sink_still_alive_keeps_its_reference(self):
+        self.proven()
+        context = self.Context(3)
+        self.leaked.keep(context, False)
+        self.assertEqual((context.held, self.refusals, self.pending), (2, [(3, False)], []))
+
+    def test_a_kept_context_that_turns_out_not_leaked_refuses_and_lets_every_kept_one_go(self):
+        self.proven()
+        first, second = self.Context(1 + 1 + 5), self.Context(1 + 1 + 3)
+        self.leaked.keep(first, True)
+        self.leaked.keep(second, True)
+        first.held = 1                              # only ours: whatever held it took the "leaked" one along
+        self.tick()
+        self.assertEqual(self.refusals, [(1, True)])
+        self.assertEqual((first.held, second.held), (0, 4), 'ours only, for each')
+        second.held = 2
+        self.tick()
+        self.assertEqual(second.held, 2, 'nothing more is dropped')
+        self.assertEqual(self.pending, [])
+
+
 class DownloadSetUpWaitsForQuiet(unittest.TestCase):
     """GDK's dmabuf download set-up is paid once after the first shed, only after WARM_MS without input,
     repaint or a change to which loops play; it is never armed twice."""
