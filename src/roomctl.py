@@ -160,9 +160,13 @@ metadata-enrich accepts {"reference": {"provider": "jellyfin", "type": "Audio", 
 metadata-cancel accepts {"job_id": "JOB_ID"}; metadata-revoke accepts {"origin": "ORIGIN", "item_id": "TRACK_ID"}.
 metadata-review accepts those IDs plus classification (instrumental, vocal, spoken, unknown), reviewer, and acknowledged=true after listening to the whole exact recording. Enrich and review run as jobs. metadata-match and metadata-analyze take the same reference; match accepts method=musicbrainz or acoustid; metadata-confirm-identity takes job_id and provider_id.
 metadata-export writes all provenance pages as one JSON document to stdout. metadata-import takes a JSON file path; imported reviews and audio hashes are never trusted. Both allow up to 10,000 records and 32 MiB.''', formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('action', choices=['inspect','status','enter','return','quiet','resume','toggle','pause','play','music','ambience','leave','stop','save','menu','popover','remote-commands','link','volume','stations','tune','replay','station-save','station-update','play-next','video','cancel','metadata-list','metadata-jobs','metadata-enrich','metadata-match','metadata-analyze','metadata-confirm-identity','metadata-cancel','metadata-review','metadata-revoke','metadata-export','metadata-import'])
+    parser.add_argument('action', choices=['inspect','status','enter','return','quiet','resume','toggle','pause','play','music','ambience','leave','stop','save','menu','popover','remote-commands','link','volume','stations','tune','replay','station-save','station-update','play-next','video','cancel','metadata-list','metadata-jobs','metadata-enrich','metadata-match','metadata-analyze','metadata-confirm-identity','metadata-cancel','metadata-review','metadata-revoke','metadata-export','metadata-import','scene-import','scene-list','scene-remove'])
     parser.add_argument('value', nargs='?', help='ID or JSON object for the chosen action; metadata-review requires origin, item_id, classification, reviewer, and acknowledged=true')
     parser.add_argument('--follow', action='store_true', help='with status: print a new line whenever the status changes')
+    parser.add_argument('--master', help='with scene-import: the WorldWindow master FFV1 Matroska file')
+    parser.add_argument('--room', help='with scene-import: use the scene as this built-in room\'s view')
+    parser.add_argument('--new-room', dest='new_room', help='with scene-import: add a local room with this name')
+    parser.add_argument('--source', help='with scene-import --new-room: the local room\'s existing source id')
     args = parser.parse_args()
     if args.follow and args.action != 'status':
         parser.error('--follow works with status only')
@@ -185,6 +189,24 @@ metadata-export writes all provenance pages as one JSON document to stdout. meta
             return 0
         if args.action == 'remote-commands':
             print(json.dumps(remote_commands(), indent=2)); return 0
+        if args.action.startswith('scene-'):
+            import scene_import
+            if args.action == 'scene-import':
+                if not args.value:
+                    raise ValueError('Give the path to a WorldWindow release YAML')
+                if not args.master:
+                    raise ValueError('Give the master video with --master')
+                result = scene_import.import_scene(args.value, args.master, room=args.room,
+                                                   new_room=args.new_room, source=args.source)
+                print(result['message']); return 0
+            if args.action == 'scene-list':
+                if args.value:
+                    raise ValueError('scene-list takes no value')
+                print(json.dumps(scene_import.list_scenes(), ensure_ascii=False)); return 0
+            if not args.value:
+                raise ValueError('Choose a scene to remove')
+            result = scene_import.remove_scene(args.value)
+            print(result['message']); return 0
         if args.action == 'menu': menu(); return 0
         if args.action == 'popover': return popover()
         if args.action == 'link':
@@ -214,12 +236,16 @@ metadata-export writes all provenance pages as one JSON document to stdout. meta
             print(json.dumps(session_client.request(action, params), ensure_ascii=False))
             return 0
         if args.action == 'inspect':
+            import scene_import
             import scene_shedding
             # The window's own process reports scene-loop shedding through a runtime status file.
-            print(json.dumps(dict(session_client.request('inspect', {}), scene_loop_shedding=scene_shedding.status()), ensure_ascii=False))
+            print(json.dumps(dict(session_client.request('inspect', {}), scene_loop_shedding=scene_shedding.status(),
+                                  scenes=scene_import.list_scenes()), ensure_ascii=False))
             return 0
         params = {'room_id': args.value} if args.action == 'enter' else {'name': args.value} if args.action == 'save' else {'minutes': float(args.value)} if args.action == 'quiet' and args.value else {}
         print(json.dumps(session_client.request(args.action, params), ensure_ascii=False))
+    except KeyboardInterrupt:
+        print('listening-roomctl: scene import cancelled', file=sys.stderr); return 130
     except (ValueError, OSError) as error:
         print('listening-roomctl: ' + str(error), file=sys.stderr); return 1
     return 0
