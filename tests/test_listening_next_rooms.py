@@ -59,9 +59,9 @@ class FilterTests(unittest.TestCase):
                          ['All', 'Yours', 'Focus', 'Reading', 'Late night', 'Lively', 'Something new'])
 
     def test_all_shows_every_available_room(self):
-        self.assertEqual(len(rooms.filtered(self.entries, 'all')), 8)
+        self.assertEqual(len(rooms.filtered(self.entries, 'all')), 9)
         gone = [dict(room, available=False) if room['id'] == 'night-drive' else room for room in self.catalogue]
-        self.assertEqual(len(rooms.entries(snapshot(), gone)), 7)
+        self.assertEqual(len(rooms.entries(snapshot(), gone)), 8)
 
     def test_mood_chips_use_authored_traits_and_tags(self):
         late = names(rooms.filtered(self.entries, 'late'))
