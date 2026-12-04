@@ -20,7 +20,9 @@ import tempfile
 import threading
 import time
 
-CROSSFADE_SECONDS = .65        # room-to-room dissolve and music crossover share this length
+CROSSFADE_SECONDS = .65        # the music crossover between two rooms' players
+DISSOLVE_SECONDS = 1.          # the scene dissolve: a little longer, so the first drawn frames of a busy
+                               # room change still leave a visible 0.6 s or more (within the fade's tolerance)
 SAMPLE_HZ = 20                 # level reads per second; the acceptance floor is 10
 MAX_GAIN = .25                 # a zone's mean luminance rises at most 25%
 GLOW_GAIN = .25                # target zone-mean gain at full opacity (the plan's ceiling)
@@ -492,19 +494,27 @@ _FILTER_LOCK = threading.Lock()
 _FILTER_USERS = {}
 
 
+def _ipc_errors():
+    import mpv_ipc
+    return (OSError, ValueError, mpv_ipc.Rejected, mpv_ipc.Closed)
+
+
 def _acquire_filter(socket_path):
+    """Add the level filter to the player unless another sampler already holds it.
+
+    The lock is held across the IPC call, so a sampler stopping on one thread
+    can never remove the filter a sampler starting on another has just counted on.
+    """
     import mpv_ipc
     key = str(socket_path)
     with _FILTER_LOCK:
-        users = _FILTER_USERS.get(key, 0)
-    if not users:
-        try:
-            mpv_ipc.call(socket_path,
-                         ['af', 'add', '@%s:lavfi=[asetnsamples=n=2048,astats=metadata=1:reset=1]'
-                          % FILTER_LABEL], timeout=1)
-        except (OSError, ValueError, mpv_ipc.Rejected, mpv_ipc.Closed):
-            return False
-    with _FILTER_LOCK:
+        if not _FILTER_USERS.get(key):
+            try:
+                mpv_ipc.call(socket_path,
+                             ['af', 'add', '@%s:lavfi=[asetnsamples=n=2048,astats=metadata=1:reset=1]'
+                              % FILTER_LABEL], timeout=1)
+            except _ipc_errors():
+                return False
         _FILTER_USERS[key] = _FILTER_USERS.get(key, 0) + 1
     return True
 
@@ -514,34 +524,59 @@ def _release_filter(socket_path):
     key = str(socket_path)
     with _FILTER_LOCK:
         users = _FILTER_USERS.get(key, 0)
-        if users <= 1:
-            _FILTER_USERS.pop(key, None)
-            last = True
-        else:
+        if users > 1:
             _FILTER_USERS[key] = users - 1
-            last = False
-    if last:
+            return
+        _FILTER_USERS.pop(key, None)
         try:
             mpv_ipc.call(socket_path, ['af', 'remove', '@' + FILTER_LABEL], timeout=1)
-        except (OSError, ValueError, mpv_ipc.Rejected, mpv_ipc.Closed):
+        except _ipc_errors():
             pass
 
 
-class LevelSampler:
-    """Read the music player's momentary level off the GTK thread.
+LEVELS = 32                    # the overlay is drawn at one of these opacities (a 0.8 % zone-gain step)
+STATUS_SECONDS = 1.            # the sampler's heartbeat for inspect while active (stale after 3 s)
 
-    ``latest()`` is a plain copy for the window's tick: the worker never calls
-    into GTK. A sampler stops itself when the player is paused, idle or closed.
+
+def quantize(opacity):
+    """The drawn opacity level (0..LEVELS) for an envelope opacity."""
+    return int(round(_clamp(opacity) * LEVELS))
+
+
+def scaled_rgba(rgba, level):
+    """Premultiplied RGBA bytes at `level`/LEVELS opacity (every channel scales the same)."""
+    factor = _clamp(level / LEVELS)
+    table = bytes(int(round(value * factor)) for value in range(256))
+    return bytes(rgba).translate(table)
+
+
+class LevelSampler:
+    """Read the music player's level and run the light envelope, off the GTK thread.
+
+    The worker reads ``af-metadata`` from the existing socket, advances the
+    envelope, and calls ``on_level(level)`` only when the drawn opacity level
+    changes, so the GTK thread does work only for a visible change. When the
+    player pauses, goes idle or goes away, the light first settles to zero
+    (``on_level(0)``), then the worker ends and calls ``on_end(reason)``.
+    ``socket_path`` may be a callable that resolves the music socket: it is
+    resolved on the worker, again after an IPC error (the music player changes
+    on every room change). While running, the worker refreshes the inspect
+    report set with ``report()`` once a second.
     """
 
-    def __init__(self, socket_path, rate=SAMPLE_HZ):
-        self.socket = Path(socket_path)
+    def __init__(self, socket_path, rate=SAMPLE_HZ, on_level=None, on_end=None):
+        self.resolve = socket_path if callable(socket_path) else (lambda: socket_path)
+        self.socket = None
         self.interval = 1. / max(1, rate)
+        self.on_level, self.on_end = on_level, on_end
         self.stop_event = threading.Event()
         self.thread = None
         self.lock = threading.Lock()
+        self.envelope = Envelope(time.monotonic())
+        self.drawn = 0
         self._latest = {'level': 0., 'playing': False, 'ok': False, 'at': 0.}
         self._times = collections.deque()
+        self._report = None
         self.error = ''
 
     def start(self):
@@ -552,7 +587,16 @@ class LevelSampler:
         self.thread.start()
 
     def stop(self):
-        self.stop_event.set()
+        """Stop at once; after this returns the worker writes no further report."""
+        with self.lock:
+            self.stop_event.set()
+            self._report = None
+
+    def report(self, value):
+        """The inspect record the worker refreshes while it runs (None: none)."""
+        with self.lock:
+            if not self.stop_event.is_set():
+                self._report = dict(value) if value else None
 
     def latest(self):
         with self.lock:
@@ -569,53 +613,114 @@ class LevelSampler:
             return (len(self._times) - 1) / span if span > 0 else 0.
 
     def _publish(self, level, playing, ok):
+        now = time.monotonic()
         with self.lock:
-            self._latest = {'level': level, 'playing': playing, 'ok': ok, 'at': time.monotonic()}
-            if ok:
-                self._times.append(time.monotonic())
+            self._latest = {'level': level, 'playing': playing, 'ok': ok, 'at': now}
+            if ok and playing:
+                self._times.append(now)
+
+    def _advance(self, level, playing):
+        drawn = quantize(self.envelope.update(time.monotonic(), level, playing))
+        if drawn != self.drawn and not self.stop_event.is_set():
+            self.drawn = drawn
+            if self.on_level is not None:
+                self.on_level(drawn)
+
+    def _heartbeat(self, last):
+        now = time.monotonic()
+        if now - last < STATUS_SECONDS:
+            return last
+        rate = round(self.rate(), 1)
+        with self.lock:
+            if self._report is not None and not self.stop_event.is_set():
+                value = dict(self._report, rate=rate, sample_rate=rate)
+                write_status(value)
+        return now
+
+    def _settle(self):
+        """Ramp the light down to zero, reading nothing from the player: a smooth ramp at the
+        release limits (under half a second from full), not the envelope's slower tail."""
+        opacity = self.envelope.opacity
+        while self.drawn and not self.stop_event.wait(self.interval):
+            opacity = max(0., opacity - min(MAX_RELEASE_STEP, MAX_RELEASE_OPACITY_RATE * self.interval))
+            drawn = quantize(opacity)
+            if drawn != self.drawn and not self.stop_event.is_set():
+                self.drawn = drawn
+                if self.on_level is not None:
+                    self.on_level(drawn)
+        self.envelope.reset(time.monotonic())
+
+    def _attach(self):
+        """Resolve the music socket and take the level filter there; False when that fails."""
+        try:
+            path = self.resolve()
+        except _ipc_errors():
+            path = None
+        if path is None:
+            self.error = 'no music player'
+            return False
+        self.socket = Path(path)
+        if not _acquire_filter(self.socket):
+            self.error = 'the music player did not accept the level filter'
+            self.socket = None
+            return False
+        return True
+
+    def _detach(self):
+        if self.socket is not None:
+            _release_filter(self.socket)
+            self.socket = None
 
     def _run(self):
         import mpv_ipc
-        acquired = False
+        reason = 'stopped'
         try:
-            acquired = _acquire_filter(self.socket)
-            if not acquired:
-                self.error = 'the music player did not accept the level filter'
+            if not self._attach():
                 self._publish(0., False, False)
+                reason = 'error'
                 return
             with mpv_ipc.shared():
-                playing = False
-                checked = float('-inf')
+                checked = beat = float('-inf')
+                retried = False
                 while not self.stop_event.is_set():
                     now = time.monotonic()
-                    # Pause and idle change slowly; the level is the hot path.
-                    # Reading them four times a second keeps a pause prompt
-                    # while leaving one IPC round trip per sample.
-                    if now - checked >= .25:
-                        try:
+                    try:
+                        # Pause and idle change slowly; the level is the hot path.
+                        if now - checked >= .25:
                             pause = bool(mpv_ipc.call(self.socket, ['get_property', 'pause'], timeout=.3))
                             idle = bool(mpv_ipc.call(self.socket, ['get_property', 'idle-active'], timeout=.3))
-                        except (OSError, ValueError, mpv_ipc.Rejected, mpv_ipc.Closed) as error:
-                            self.error = str(error) or type(error).__name__
-                            self._publish(0., False, False)
-                            return
-                        checked = now
-                        playing = not pause and not idle
-                        if not playing:
-                            self._publish(0., False, True)
-                            return
-                    try:
+                            checked = now
+                            if pause or idle:
+                                self._publish(0., False, True)
+                                reason = 'paused'
+                                break
                         metadata = mpv_ipc.call(
                             self.socket, ['get_property', 'af-metadata/' + FILTER_LABEL], timeout=.3)
-                    except (OSError, ValueError, mpv_ipc.Rejected, mpv_ipc.Closed) as error:
+                    except _ipc_errors() as error:
+                        # The music player may just have been replaced (a room change):
+                        # follow it once, then give up.
                         self.error = str(error) or type(error).__name__
+                        previous = self.socket
+                        self._detach()
+                        if not retried and self._attach() and self.socket != previous:
+                            retried, checked = True, float('-inf')
+                            continue
+                        self._detach()
                         self._publish(0., False, False)
-                        return
-                    self._publish(metadata_level(metadata), True, True)
+                        reason = 'error'
+                        break
+                    retried = False
+                    level = metadata_level(metadata)
+                    self._publish(level, True, True)
+                    self._advance(level, True)
+                    beat = self._heartbeat(beat)
                     self.stop_event.wait(self.interval)
+                self._detach()
+            self._settle()
         finally:
-            if acquired:
-                _release_filter(self.socket)
+            self._detach()
+            if not self.stop_event.is_set() and self.on_end is not None:
+                self.on_end(reason)
 
 
 # ---- inspect snapshot -------------------------------------------------------

@@ -28,7 +28,7 @@ from next_mini import MINI_CSS, MiniPlayer, MiniWindow
 from next_mix import MIX_SHORTCUTS, MixSheet
 from next_rooms import RoomsPage
 from next_watching import Watching
-from next_widgets import (FocalPicture, choose_renderer, hold_main_context, show_texture, OutputPopover, Scene, TimerPopover, accent_css, icon_button,
+from next_widgets import (FocalPicture, choose_renderer, hold_main_context, show_texture, OutputPopover, Scene, TimerPopover, TitleDissolve, accent_css, icon_button,
                           install_css, label, menu_item, name_it, pop_button)
 
 APP_ID = 'app.kotona.ListeningRoom'
@@ -410,7 +410,9 @@ class NextWindow(Adw.ApplicationWindow):
         self.choose_scene.connect('clicked', lambda *_: self.choose_other('picture'))
         for widget in (chips, self.room_name, line, self.choose_scene):
             text.append(widget)
-        column.append(text)
+        self.title_dissolve = TitleDissolve(text)
+        self.scene.dissolve_listener = self.title_dissolve
+        column.append(self.title_dissolve.overlay)
         self.now_overlay, self.now_column, self.now_text = overlay, column, text
         self.controls = Gtk.CenterBox()
         self.mix_button = Gtk.Button(halign=Gtk.Align.START)
@@ -718,6 +720,12 @@ class NextWindow(Adw.ApplicationWindow):
         if info is None:
             return
         ad_hoc = model.ad_hoc(snapshot, self.catalogue)
+        assets = model.scene_assets(snapshot.get('active'), self.presets)
+        own_scene = bool(assets.get('still') or assets.get('loop'))
+        # The scene first: a room change starts its dissolve while the title still names the old room,
+        # so the title block dissolves along with it (TitleDissolve).
+        self.scene.show_room(assets if own_scene else model.fallback_scene(snapshot, self.presets, self.catalogue),
+                             model.motion_allowed(snapshot, self.system_animations))
         self.chip.set_text('Not connected' if self.offline else info['chip'])
         self.chip.set_visible(True)
         # A room started from Listen, or saved under a generic name, is named after what plays; the line
@@ -725,8 +733,6 @@ class NextWindow(Adw.ApplicationWindow):
         name, line, detail = model.now_text(snapshot, self.catalogue)
         self.room_name.set_text(name)
         self.changed_chip.set_visible(model.room_changed(snapshot, self.catalogue))
-        assets = model.scene_assets(snapshot.get('active'), self.presets)
-        own_scene = bool(assets.get('still') or assets.get('loop'))
         self.choose_scene.set_visible((ad_hoc or self.listen_first or not own_scene) and any(scene['available'] for scene in self.layer_options('picture')))
         self.now_line.set_text(line)
         self.now_detail.set_text('· ' + detail if detail else '')
@@ -754,10 +760,6 @@ class NextWindow(Adw.ApplicationWindow):
         if shown != getattr(self, 'shown', None):
             self.shown = shown
             self.kick_idle()  # a change worth seeing brings the controls back
-        motion = model.motion_allowed(snapshot, self.system_animations)
-        if not own_scene:   # never a black room, saved or ad hoc
-            assets = model.fallback_scene(snapshot, self.presets, self.catalogue)
-        self.scene.show_room(assets, motion)
         self.update_living_light()
         self.mix.update(snapshot)
         self.toast_key = None           # the Mix's rows may have changed: place toasts again
@@ -1312,7 +1314,7 @@ class NextWindow(Adw.ApplicationWindow):
         for other in (self.pending_card, self.banner):
             if other is not card:
                 other.set_margin_top(top)
-        self.now_text.set_visible(True)       # measured as shown: a hidden box measures as nothing
+        self.title_dissolve.overlay.set_visible(True)       # measured as shown: a hidden box measures as nothing
         if card is None:
             return
         width, height = overlay.get_width(), overlay.get_height()
@@ -1325,7 +1327,7 @@ class NextWindow(Adw.ApplicationWindow):
         margin = min(top, text_top - CARD_GAP - card_height)
         fits = margin >= 8
         card.set_margin_top(margin if fits else top)
-        self.now_text.set_visible(fits)
+        self.title_dissolve.overlay.set_visible(fits)
 
     def fit_controls(self, width):
         """Now's control row at medium widths: drop the Mix summary, then shorten the volume slider, so the
@@ -1349,7 +1351,7 @@ class NextWindow(Adw.ApplicationWindow):
         sheet = page == 'now' and self.sheet.get_open()
         listen_bar = (page == 'browse' and self.browse.get_visible_child_name() == 'listen'
                       and self.listen.bar.get_visible())
-        text = self.now_text.compute_bounds(self.toasts) if page == 'now' and self.now_text.get_visible() else (False, None)
+        text = self.now_text.compute_bounds(self.toasts) if page == 'now' and self.title_dissolve.overlay.get_visible() else (False, None)
         text_top = round(text[1].get_y()) if text[0] else None
         key = (page, sheet, listen_bar and self.listen.bar.get_height(), self.get_width(), self.get_height(), text_top)
         if key == self.toast_key:

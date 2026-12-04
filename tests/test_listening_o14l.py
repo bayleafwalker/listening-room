@@ -111,6 +111,16 @@ class AudibilityTests(unittest.TestCase):
         self.assertFalse(living_light.music_audible(None))
 
 
+class LevelTests(unittest.TestCase):
+    def test_baked_levels_scale_the_premultiplied_glow(self):
+        self.assertEqual(living_light.quantize(0.), 0)
+        self.assertEqual(living_light.quantize(1.), living_light.LEVELS)
+        self.assertEqual(living_light.scaled_rgba(bytes([200, 200, 200, 200]), living_light.LEVELS), bytes([200] * 4))
+        half = living_light.scaled_rgba(bytes([200, 200, 200, 200]), living_light.LEVELS // 2)
+        self.assertEqual(half, bytes([100] * 4))
+        self.assertEqual(living_light.scaled_rgba(bytes([255] * 4), 0), bytes(4))
+
+
 class ZoneTests(unittest.TestCase):
     def test_light_zone_counts_follow_the_tuning(self):
         self.assertEqual(living_light.zone_count_for_preset('room-midnight-library'), 3)
@@ -226,13 +236,33 @@ class ZoneTests(unittest.TestCase):
 class DissolveTests(unittest.TestCase):
     class Picture:
         def __init__(self):
-            self.paintable, self.opacity = None, 1.
+            self.paintable, self.opacity, self.fallback = None, 1., None
+            self.source_size, self.tiles, self.level = (0, 0), [], 0
 
         def set_paintable(self, paintable):
             self.paintable = paintable
 
         def set_opacity(self, value):
             self.opacity = value
+
+        def set_tiles(self, size, tiles):
+            self.source_size, self.tiles = size or (0, 0), list(tiles or [])
+
+        def set_light_level(self, level):
+            self.level = level
+
+    class Listener:
+        def __init__(self):
+            self.calls = []
+
+        def started(self):
+            self.calls.append('started')
+
+        def progress(self, fraction):
+            self.calls.append(fraction)
+
+        def finished(self):
+            self.calls.append('finished')
 
     class Media:
         def __init__(self, path):
@@ -261,7 +291,7 @@ class DissolveTests(unittest.TestCase):
         import next_widgets
         scene = next_widgets.Scene.__new__(next_widgets.Scene)
         scene.picture, scene.base = self.Picture(), self.Picture()
-        scene.light = None
+        scene.light = scene.picture
         scene.media = scene.loop = scene.still = scene.key = None
         scene.error_handler, scene.want_motion = 0, False
         scene.mapped, scene.minimized = True, False
@@ -269,12 +299,11 @@ class DissolveTests(unittest.TestCase):
         scene.closed, scene.delayed = False, 0
         scene.on_now, scene.living_enabled, scene.living_reduced, scene.living_music = True, True, False, False
         scene._living_assets = None
-        scene._living_zones = scene._living_zones_key = scene._living_request = None
+        scene._living_zones = scene._living_zones_key = scene._living_request = scene._living_applied = None
         scene._living_sampler = None
-        scene._living_tick = 0
-        scene._living_envelope = living_light.Envelope()
+        scene._living_retry = 0
         scene._living_last_status = None
-        scene._living_last_publish = 0.
+        scene.dissolve_listener = self.Listener()
         scene._dissolve_id = 0
         scene._dissolve_start = 0
         scene._outgoing = None
@@ -296,14 +325,22 @@ class DissolveTests(unittest.TestCase):
             scene.show_room({'still': 'old.jpg', 'loop': 'old.mp4'}, True)
             old = scene.loop
             self.assertEqual(scene.picture.paintable.path, 'old.mp4')
+            scene.light.set_tiles((16, 9), [(b'\xff' * 4, (1, 1), (0, 0, 1, 1))])
+            scene.light.set_light_level(7)
             scene.show_room({'still': 'new.jpg', 'loop': 'new.mp4'}, True)
             self.assertIs(scene.base.paintable, old.media, 'the outgoing frame stays as the backdrop')
+            self.assertEqual((scene.base.level, len(scene.base.tiles)), (7, 1), 'with its light as it was')
+            self.assertEqual(scene.picture.level, 0)
+            self.assertEqual(scene.picture.fallback, 'still:new.jpg', 'the still shows until the loop has a frame')
+            self.assertEqual(scene.dissolve_listener.calls, ['started'])
             self.assertEqual(scene.picture.opacity, 0.)
             self.assertEqual(scene.picture.paintable.path, 'new.mp4')
             self.assertEqual(old.wanted, {id(scene)}, 'the outgoing loop keeps playing during the fade')
             self.assertTrue(scene._dissolve_id)
             scene._finish_dissolve()
-            self.assertEqual(scene.base.paintable, 'still:new.jpg')
+            self.assertIsNone(scene.base.paintable, 'no second full-frame layer outside a change')
+            self.assertEqual((scene.base.level, scene.base.tiles), (0, []))
+            self.assertEqual(scene.dissolve_listener.calls, ['started', 'finished'])
             self.assertEqual(scene.picture.opacity, 1.)
             self.assertEqual(old.wanted, set(), 'the old loop is released after the fade')
             self.assertEqual(scene.loop.wanted, {id(scene)})
@@ -317,6 +354,7 @@ class FakeMusicPlayer:
         self.momentary, self.pause, self.idle = momentary, pause, idle
         self.reject_filter = reject_filter
         self.commands = []
+        self.connections = []
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.server.bind(str(self.path))
         self.server.listen(8)
@@ -331,6 +369,7 @@ class FakeMusicPlayer:
                 connection, _ = self.server.accept()
             except OSError:
                 continue
+            self.connections.append(connection)
             threading.Thread(target=self._serve, args=(connection,), daemon=True).start()
 
     def _serve(self, connection):
@@ -361,8 +400,14 @@ class FakeMusicPlayer:
                                                     'data': None}) + '\n').encode())
 
     def close(self):
+        """The player exits: its socket and every open connection close."""
         self.running = False
         self.server.close()
+        for connection in self.connections:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 class SamplerTests(unittest.TestCase):
@@ -397,6 +442,43 @@ class SamplerTests(unittest.TestCase):
         sampler.start()
         self.assertTrue(self.wait(lambda: sampler.latest()['at'] and not sampler.latest()['playing']))
         self.assertTrue(self.wait(lambda: not sampler.thread.is_alive()))
+
+    def test_only_visible_level_changes_reach_the_window_and_a_pause_settles_first(self):
+        levels, ended = [], []
+        sampler = living_light.LevelSampler(self.player.path, on_level=levels.append, on_end=ended.append)
+        sampler.start()
+        self.assertTrue(self.wait(lambda: levels and levels[-1] >= living_light.LEVELS // 4))
+        self.assertTrue(all(a != b for a, b in zip(levels, levels[1:])), 'one call per change of drawn level')
+        self.player.pause = True
+        self.assertTrue(self.wait(lambda: ended == ['paused']))
+        self.assertEqual(levels[-1], 0, 'the light is back at rest before the sampler ends')
+        self.assertIn(['af', 'remove', '@living'], self.player.commands)
+
+    def test_a_replaced_music_player_is_followed(self):
+        (Path(self.tmp.name) / 'next').mkdir()
+        other = FakeMusicPlayer(Path(self.tmp.name) / 'next')
+        self.addCleanup(other.close)
+        current = {'path': self.player.path}
+        sampler = living_light.LevelSampler(lambda: current['path'])
+        sampler.start()
+        self.assertTrue(self.wait(lambda: sampler.latest()['ok']))
+        current['path'] = other.path
+        self.player.close()
+        Path(self.player.path).unlink()
+        self.assertTrue(self.wait(lambda: any(c[:2] == ['get_property', 'af-metadata/living'] for c in other.commands)))
+        self.assertTrue(sampler.thread.is_alive())
+        sampler.stop()
+
+    def test_a_stopped_sampler_writes_no_further_report(self):
+        with mock.patch.object(living_light, 'write_status') as write:
+            sampler = living_light.LevelSampler(self.player.path)
+            sampler.start()
+            sampler.report({'state': 'active', 'zones': 2})
+            self.assertTrue(self.wait(lambda: write.call_count >= 1))
+            sampler.stop()
+            count = write.call_count
+            time.sleep(.3)
+            self.assertEqual(write.call_count, count)
 
     def test_no_filter_means_no_level(self):
         self.player.reject_filter = True
