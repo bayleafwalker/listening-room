@@ -282,6 +282,10 @@ nix build                                   # the full package and its checks
 scripts/showcase.sh                         # regenerate the images in this README
 ```
 
+Probes see a fixed hour (a summer afternoon in Helsinki), so their screenshots
+do not depend on when they run; `LISTENING_HOURS_AT="2026-12-04T17:30:00+02:00 Europe/Helsinki"`
+shows another hour, and an empty value the real clock.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## FAQ

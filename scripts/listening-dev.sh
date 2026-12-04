@@ -28,6 +28,11 @@ export LISTENING_AMBIENCE_SOURCE="$src/ambience.py"
 export LISTENING_HUB_ASSETS="$assets"
 export PYTHONPATH="$src:$repo/tests"
 export PYTHONDONTWRITEBYTECODE=1
+# GUI probes see a fixed hour (a summer afternoon in Helsinki: day light, no weather), so their screenshots
+# never depend on when they run. Set LISTENING_HOURS_AT yourself to see another hour; empty means the real clock.
+case "${1:-}" in
+  probe|acceptance) export LISTENING_HOURS_AT="${LISTENING_HOURS_AT-2026-06-21T13:00:00+03:00 Europe/Helsinki}" ;;
+esac
 
 # Low CPU priority for GUI children. A transient user scope with a low CPU weight is what keeps the desktop responsive (plain
 # nice only orders processes within one session group); without a user manager fall back to nice alone.
