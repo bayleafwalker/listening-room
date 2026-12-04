@@ -1,0 +1,4 @@
+The scenes in this directory are WorldWindow loops of AI-generated paintings,
+released under CC0-1.0 like the room artwork in ../artwork. See
+../../LICENSES/CC0-1.0.txt. Each scene's provenance.json names the promoted
+WorldWindow release, the master's SHA-256 and the transcode that produced it.

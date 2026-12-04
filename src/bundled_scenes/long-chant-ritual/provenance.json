@@ -1,0 +1,87 @@
+{
+ "schema": "listening-hub.scene/v1",
+ "scene": "long-chant-ritual",
+ "scene_digest": "6e0a1ac7400d158f907c23e087c0525d3e7d832f4f2c063d4a450ae7ba3afbad",
+ "promoted": "2026-11-24",
+ "release": {
+  "schema": "worldwindow.release/v1",
+  "scene": "long-chant-ritual",
+  "scene_path": "scenes/long-chant-ritual/scene.yaml",
+  "output": "review",
+  "scene_digest": "6e0a1ac7400d158f907c23e087c0525d3e7d832f4f2c063d4a450ae7ba3afbad",
+  "code_digest": "247fecfb4c2f88a4a0625fcf052699d41277cd6068d608ab30cee5faaae8d50f",
+  "master_sha256": "12c7593dc2c55c3377ff97b18cfefa797bdbd958ef14d504fa3efb47d3702c3c",
+  "record": "reviews/long-chant-ritual/2026-11-24-6e0a1ac7-2.yaml",
+  "promoted": "2026-11-24"
+ },
+ "review": {
+  "schema": "worldwindow.review/v1",
+  "kind": "promotion",
+  "scene": "long-chant-ritual",
+  "output": "review",
+  "scene_digest": "6e0a1ac7400d158f907c23e087c0525d3e7d832f4f2c063d4a450ae7ba3afbad",
+  "code_digest": "247fecfb4c2f88a4a0625fcf052699d41277cd6068d608ab30cee5faaae8d50f",
+  "master_sha256": "12c7593dc2c55c3377ff97b18cfefa797bdbd958ef14d504fa3efb47d3702c3c",
+  "gates": {
+   "passed": true,
+   "failed": []
+  },
+  "decision": "promote",
+  "date": "2026-11-24"
+ },
+ "record": {
+  "path": "reviews/long-chant-ritual/2026-11-24-6e0a1ac7-2.yaml",
+  "decision": "promote"
+ },
+ "master": {
+  "sha256": "12c7593dc2c55c3377ff97b18cfefa797bdbd958ef14d504fa3efb47d3702c3c",
+  "width": 960,
+  "height": 412,
+  "frames": 1152,
+  "frame_rate": "24/1"
+ },
+ "delivery": {
+  "file": "delivery.mp4",
+  "sha256": "e40a23185e2df9d5ab5b93dceacb8729305ae877258af7688e3c71259ce46441",
+  "width": 1440,
+  "height": 810,
+  "frames": 1152,
+  "frame_rate": "24/1"
+ },
+ "transcode": {
+  "command": [
+   "ffmpeg",
+   "-nostdin",
+   "-hide_banner",
+   "-loglevel",
+   "error",
+   "-y",
+   "-i",
+   "master.mkv",
+   "-filter_complex",
+   "[0:v:0]split=2[bg][fg];[bg]scale=1440:810:force_original_aspect_ratio=increase:flags=lanczos,crop=1440:810,setsar=1,boxblur=24:2[bg2];[fg]scale=1440:810:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1[fg2];[bg2][fg2]overlay=(W-w)/2:(H-h)/2,format=yuv420p[out]",
+   "-map",
+   "[out]",
+   "-an",
+   "-sn",
+   "-dn",
+   "-c:v",
+   "libx264",
+   "-preset",
+   "medium",
+   "-crf",
+   "18",
+   "-pix_fmt",
+   "yuv420p",
+   "-movflags",
+   "+faststart",
+   "-fps_mode",
+   "passthrough",
+   "delivery.mp4"
+  ],
+  "ffmpeg_version": "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers"
+ },
+ "bundled": {
+  "note": "Imported with listening-roomctl scene-import on 2026-12-04 from the promoted WorldWindow release; the review record is trimmed to its identity and decision."
+ }
+}

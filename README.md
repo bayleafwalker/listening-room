@@ -7,7 +7,7 @@ Enter, and settle in. Nothing plays until you say so.
 
 Listening Room is a small GTK4 / libadwaita app for Linux desktops. It
 gathers internet radio, your music library and long ambient sounds into
-eight rooms, each with its own art, a slow muted scene loop and a sound bed.
+nine rooms, each with its own art, a slow muted scene loop and a sound bed.
 It keeps one session behind the window, so the mini player, a Waybar module,
 media keys (MPRIS) and the command line all agree.
 
@@ -60,13 +60,17 @@ The window adapts down to narrow widths:
 
 <img src="docs/screenshots/10-narrow.png" alt="A narrow layout" width="320">
 
-## The eight rooms
+## The nine rooms
 
 | | | |
 |---|---|---|
 | ![Midnight library](docs/rooms/midnight-library.jpg)<br>Midnight library | ![Night drive](docs/rooms/night-drive.jpg)<br>Night drive | ![Northern quiet](docs/rooms/northern-quiet.jpg)<br>Northern quiet |
 | ![Velvet circuit](docs/rooms/velvet-circuit.jpg)<br>Velvet circuit | ![After hours](docs/rooms/after-hours.jpg)<br>After hours | ![Atomic lounge](docs/rooms/atomic-lounge.jpg)<br>Atomic lounge |
-| ![Finnish discoveries](docs/rooms/finnish-discoveries.jpg)<br>Finnish discoveries | ![Wizarding Valley](docs/rooms/wizard-valley.jpg)<br>Wizarding Valley | |
+| ![Finnish discoveries](docs/rooms/finnish-discoveries.jpg)<br>Finnish discoveries | ![Wizarding Valley](docs/rooms/wizard-valley.jpg)<br>Wizarding Valley | ![Long chant](src/bundled_scenes/long-chant-ritual/poster.png)<br>Long chant |
+
+**Long chant.** A ritual circle of scholars under a stormy sky, with arcs of
+light between the towers and glowing sigils in the dark. Radio Rivendell leans
+to its dramatic side.
 
 The room art and scene inputs are **AI-generated** and released under
 [CC0-1.0](LICENSES/CC0-1.0.txt) (see `src/artwork/LICENSE`); the prompts are in `src/artwork/`.
@@ -85,7 +89,7 @@ listening-roomctl scene-import ~/worldwindow/releases/winter-lake.yaml \
 # Use it as an existing room's view, ahead of that room's built-in scene:
 listening-roomctl scene-import RELEASE --master MASTER --room midnight-library
 
-# Or add a local room after the eight built-in rooms, with an existing source:
+# Or add a local room after the nine built-in rooms, with an existing source:
 listening-roomctl scene-import RELEASE --master MASTER \
   --new-room "Winter lake" --source somafm-drone-zone
 ```

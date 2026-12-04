@@ -76,15 +76,19 @@ Implemented on `feat/o13w-scenes`.
 
 - `src/scene_import.py` owns verification, the delivery transcode, poster/still,
   provenance, `scene-list`/`scene-remove`, and the small amount of room data an
-  import records. It uses a flat YAML reader for the release and record (unknown
-  and nested keys are ignored), hashes the master before any write, and stages a
-  complete scene in a hidden sibling folder before moving it into
-  `$XDG_DATA_HOME/listening-hub/scenes/<scene>/`. A replacement swaps the
+  import records. It reads the release and record with PyYAML's safe loader
+  (unknown and nested keys are ignored, duplicate keys are refused and dates stay
+  text), hashes the master before any write and refuses it if its identity changes
+  before the transcode finishes, and stages a complete scene in a hidden sibling
+  folder before moving it into `$XDG_DATA_HOME/listening-hub/scenes/<scene>/`.
+  Imports and removals serialize through a lock file; stale staging and old-copy
+  folders from a crashed attempt are reaped after an hour. A replacement swaps the
   directories atomically with `renameat2(RENAME_EXCHANGE)` where available.
 - The delivery is 1440×810 H.264 at the master's exact frame count and frame
   rate. The whole painting is scaled to fit; a different aspect is filled with a
-  blurred enlargement. `poster.png` and `still.png` are made from the delivery's
-  first frame, which is the master's frame 0.
+  blurred enlargement. `poster.png` and `still.png` are made from the master's
+  frame 0 with the same composition, so the still does not inherit the delivery's
+  loss.
 - `provenance.json` keeps the release and record fields plus the master/delivery
   digests, dimensions, frame counts and rates, the transcode command and the
   ffmpeg version. A scene's room choice (`room_id`) and optional local room
@@ -149,3 +153,26 @@ purpose. None weakens a criterion; the original sentences above stand.
     other rooms are unchanged, `ambience.presets()` no longer lists the scene.
 12. **Criterion 5, the probe.** The probe's loop is a 10 s master, because a 2 s loop stalled at its last frame in the author's
     probe stand-in. Whether the app restarts very short loops is not part of this outcome, but is flagged for the integration owner.
+
+### 2026-12-04 (later), acceptance author: oracle defects found on integrate/o13w
+
+Five of the six oracle failures seen on the merged branch were oracle defects (the sixth was an artefact of running the
+suite from the acceptance worktree, whose README and CHANGELOG predate the implementation). Fixed in
+`tests/test_listening_o13w_oracles.py`; no criterion is weakened.
+
+1. `test_scene_list_states_provenance_and_verification`, `test_interrupt_leaves_no_scene_and_keeps_the_old_one` (SIGINT, SIGTERM),
+   `test_damaged_scene_does_not_hide_a_good_one`. Original failure: "a verified scene must show a verified state: {... 'verified': True,
+   'state': 'ready', 'reason': None ...}". The oracle's vocabulary for string states did not include `ready`. Now a boolean state
+   field (`verified`) is authoritative and must be true; string states are only judged when there is no boolean, and `ready` counts.
+   A damaged scene is still required to show `verified: false` (or a non-verified string) and a reason; the damage tests, which
+   passed unchanged, prove the two are distinguishable.
+2. `test_whole_painting_in_frame_without_bars_and_frames_are_the_masters`. Original failure: "the painting is stretched or squeezed:
+   320x159 in a 320x180 frame". The delivery lays the sharp, contain-scaled painting over a blurred cover-scaled copy; for a 2.33:1
+   master the cover crop is horizontal, so the copy's top and bottom markers are larger than the painting's and the detector, which
+   took the largest region per colour, bounded the wrong rectangle. The detector now keeps the three largest regions per colour and
+   takes the smallest set of one per colour that is geometrically a painting (left/right markers span the rectangle's full height,
+   top/bottom markers most of its width). Aspect, marker-span, black-band and frame-accuracy assertions are unchanged.
+3. `test_still_is_master_frame_zero_and_poster_is_an_image`. Original failure: distances 21.6 and 19.0, from the same wrong
+   rectangle. Same fix; threshold unchanged.
+Negative controls on ffmpeg output with the fixed detector: product-style blurred fill gives aspect 2.32; a stretched delivery gives 1.78
+(fails the 6% aspect check); a cropped delivery has no marker set (fails); black padding is found and fails the black-band check.

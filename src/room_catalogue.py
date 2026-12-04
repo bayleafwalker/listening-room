@@ -46,6 +46,11 @@ RECIPES = (
      'view_ids': ('room-wizard-valley', 'wizard-artwork', 'moonlit-lake'),
      'description': 'Your original valley artwork, with a warm lantern in the sheltered study. Radio Rivendell supplies a fantasy soundtrack that can range from gentle to dramatic.',
      'tags': ['fantasy', 'wizarding', 'instrumental', 'reading']},
+    {'id': 'long-chant', 'name': 'Long chant',
+     'subtitle': 'Dramatic fantasy radio', 'source_id': 'radio-rivendell',
+     'view_ids': ('scene-long-chant-ritual', 'moonlit-lake'),
+     'description': 'A ritual circle of scholars under a stormy sky, arcs of light between the towers and glowing sigils in the dark. Radio Rivendell leans to its dramatic side.',
+     'tags': ['fantasy', 'dramatic', 'instrumental']},
 )
 
 
