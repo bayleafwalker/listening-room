@@ -59,6 +59,19 @@ def scenes_root():
     return data_home() / 'listening-hub' / 'scenes'
 
 
+def bundled_scenes_root():
+    """The read-only scenes installed with the app, or the dev tree's src/bundled_scenes."""
+    override = os.environ.get('LISTENING_HUB_BUNDLED_SCENES')
+    if override:
+        return Path(override).expanduser()
+    return Path(__file__).resolve().parent / 'bundled_scenes'
+
+
+def _scene_roots():
+    """(root, source) pairs; imported scenes come first so they win over a bundled scene of the same name."""
+    return ((scenes_root(), 'imported'), (bundled_scenes_root(), 'bundled'))
+
+
 def _scene_dir(scene):
     return scenes_root() / scene
 
@@ -573,7 +586,7 @@ def _display_name(scene):
     return (words[:1].upper() + words[1:]) if words else scene
 
 
-def _view(directory, scene):
+def _view(directory, scene, bundled=False):
     return {
         'id': 'scene-' + scene,
         'name': _display_name(scene) + ' · WorldWindow loop',
@@ -581,12 +594,14 @@ def _view(directory, scene):
         'poster_path': str(directory / POSTER),
         'still_url': str(directory / STILL),
         'kind': 'local',
-        'description': 'An imported WorldWindow loop for your listening room.',
-        'motion': 'The imported scene loop.',
+        'description': ('A WorldWindow loop bundled with Listening Room.' if bundled
+                        else 'An imported WorldWindow loop for your listening room.'),
+        'motion': 'The bundled scene loop.' if bundled else 'The imported scene loop.',
         'audio_tone': '',
         'accent': '#c79b68',
         'available': True,
-        'imported': True,
+        'imported': not bundled,
+        'bundled': bundled,
         'scene': scene,
     }
 
@@ -605,9 +620,9 @@ def _entry(directory, fresh=False):
     }
 
 
-def _directories():
+def _directories(root):
     try:
-        found = sorted(path for path in scenes_root().iterdir()
+        found = sorted(path for path in root.iterdir()
                        if path.is_dir() and not path.is_symlink() and not path.name.startswith('.'))
     except OSError:
         return []
@@ -615,31 +630,52 @@ def _directories():
 
 
 def list_scenes(fresh=True):
-    """Imported scenes with provenance and verification state, for `scene-list` and `inspect`."""
-    return [_entry(directory, fresh=fresh) for directory in _directories()]
+    """Scene folders from both roots with provenance and verification state.
+
+    A user import wins over a bundled scene of the same name; the bundled entry is then
+    not repeated. A damaged bundled scene is still listed, with its reason, so `scene-list`
+    can say why it is not offered.
+    """
+    entries, seen = [], set()
+    for root, source in _scene_roots():
+        for directory in _directories(root):
+            entry = _entry(directory, fresh=fresh)
+            if entry['scene'] in seen:
+                continue
+            seen.add(entry['scene'])
+            entry['source'] = source
+            entry['bundled'] = source == 'bundled'
+            entries.append(entry)
+    return entries
 
 
 def _verified_scenes():
-    """(directory, provenance) for each verified scene, in folder order."""
-    for directory in _directories():
-        usable, _reason, provenance = _verify(directory)
-        if usable and isinstance(provenance, dict):
-            yield directory, provenance
+    """(directory, provenance, bundled) for each verified scene; a user import shadows a bundled one."""
+    seen = set()
+    for root, source in _scene_roots():
+        for directory in _directories(root):
+            usable, _reason, provenance = _verify(directory)
+            scene = _scene_name(provenance, directory)
+            if scene in seen:
+                continue
+            seen.add(scene)
+            if usable and isinstance(provenance, dict):
+                yield directory, provenance, source == 'bundled'
 
 
 def scene_views():
-    """View presets for usable imported scenes, appended to `ambience.presets()`."""
+    """View presets for usable scenes from both roots, appended to `ambience.presets()`."""
     result = []
-    for directory, provenance in _verified_scenes():
-        result.append(_view(directory, _scene_name(provenance, directory)))
+    for directory, provenance, bundled in _verified_scenes():
+        result.append(_view(directory, _scene_name(provenance, directory), bundled=bundled))
     return result
 
 
 def room_overrides():
     """{built-in room id: imported view id} for rooms asked to use a scene."""
     chosen = {}
-    for directory, provenance in _verified_scenes():
-        if not isinstance(provenance.get('room_id'), str):
+    for directory, provenance, bundled in _verified_scenes():
+        if bundled or not isinstance(provenance.get('room_id'), str):
             continue
         scene = _scene_name(provenance, directory)
         stamp = provenance.get('imported_at')
@@ -651,9 +687,11 @@ def room_overrides():
 
 
 def local_rooms():
-    """Room recipes added by imports that asked for a new room, after the built-in eight."""
+    """Room recipes added by imports that asked for a new room, after the built-in rooms."""
     result = []
-    for directory, provenance in _verified_scenes():
+    for directory, provenance, bundled in _verified_scenes():
+        if bundled:
+            continue
         local = provenance.get('local_room')
         if not isinstance(local, dict) or not isinstance(local.get('name'), str) or not isinstance(local.get('source_id'), str):
             continue
@@ -833,13 +871,20 @@ def import_scene(release_path, master_path, room=None, new_room=None, source=Non
 
 
 def remove_scene(scene):
-    """Remove one imported scene (and therefore its local room and room choice)."""
+    """Remove one imported scene (and therefore its local room and room choice).
+
+    A bundled scene is read-only: it is never deleted, and removing only a user import of
+    the same name leaves the bundled scene in place.
+    """
     if not isinstance(scene, str) or not _SAFE_SCENE.fullmatch(scene):
         raise SceneImportError('Scene name %r is not a safe folder name' % scene)
     directory = _scene_dir(scene)
     with _import_lock():
         _reap_stale()
-        if not directory.is_dir() or directory.is_symlink():
-            raise SceneImportError('Scene %r is not imported' % scene)
-        shutil.rmtree(directory)
-    return {'scene': scene, 'removed': True, 'message': 'Removed scene %s.' % scene}
+        if directory.is_dir() and not directory.is_symlink():
+            shutil.rmtree(directory)
+            return {'scene': scene, 'removed': True, 'message': 'Removed scene %s.' % scene}
+        bundled = bundled_scenes_root() / scene
+        if bundled.is_dir() and not bundled.is_symlink():
+            raise SceneImportError('Scene %r is bundled with Listening Room and cannot be removed' % scene)
+        raise SceneImportError('Scene %r is not imported' % scene)

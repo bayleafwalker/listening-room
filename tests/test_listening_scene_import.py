@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -49,11 +50,14 @@ class SceneImportTest(unittest.TestCase):
         self.home = self.root / 'home'
         self.assets = self.root / 'assets'
         self.assets.mkdir()
+        self.bundled = self.root / 'bundled'
+        self.bundled.mkdir()
         for identity in list(visual_scenes.SCENES) + ['northern-lake', 'moonlit-lake']:
             for suffix in ('.mp4', '.png', '-still.jpg'):
                 (self.assets / (identity + suffix)).write_bytes(b'')
         environment = mock.patch.dict(os.environ, {
             'XDG_DATA_HOME': str(self.data), 'HOME': str(self.home),
+            'LISTENING_HUB_BUNDLED_SCENES': str(self.bundled),
             'LISTENING_HUB_CATALOG': str(ROOT / 'src' / 'catalogue.json')})
         environment.start()
         self.addCleanup(environment.stop)
@@ -97,6 +101,10 @@ class SceneImportTest(unittest.TestCase):
 
     def scenes(self):
         return self.data / 'listening-hub' / 'scenes'
+
+    def bundle(self, scene='winter-lake'):
+        """Make the imported scene a read-only bundled scene, as the installed app ships one."""
+        shutil.copytree(self.scenes() / scene, self.bundled / scene)
 
     def test_import_writes_a_complete_playable_scene_with_provenance(self):
         master = self.master()
@@ -433,6 +441,72 @@ class SceneImportTest(unittest.TestCase):
         self.assertIn('missing', entry['reason'])
         self.assertEqual(scene_import.scene_views(), [])
 
+    def test_a_bundled_scene_is_offered_and_a_user_import_of_the_same_name_wins(self):
+        first = self.release(master=self.master())
+        scene_import.import_scene(first['release'], first['master'])
+        self.bundle()
+        scene_import.remove_scene('winter-lake')
+
+        entries = scene_import.list_scenes()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual((entries[0]['scene'], entries[0]['source'], entries[0]['bundled']),
+                         ('winter-lake', 'bundled', True))
+        self.assertTrue(entries[0]['verified'])
+        self.assertEqual(entries[0]['path'], str(self.bundled / 'winter-lake'))
+        views = scene_import.scene_views()
+        self.assertEqual([view['id'] for view in views], ['scene-winter-lake'])
+        self.assertTrue(views[0]['bundled'])
+        self.assertEqual(views[0]['url'], str(self.bundled / 'winter-lake' / 'delivery.mp4'))
+
+        newer_master = self.master('newer.mkv', frames=5, pattern='testsrc2=size=64x36:rate=12')
+        second = self.release(master=newer_master, checkout='second')
+        scene_import.import_scene(second['release'], second['master'])
+        entries = scene_import.list_scenes()
+        self.assertEqual(len(entries), 1, 'the bundled scene is repeated beside the user import')
+        self.assertEqual((entries[0]['source'], entries[0]['bundled']), ('imported', False))
+        self.assertEqual(entries[0]['path'], str(self.scenes() / 'winter-lake'))
+        views = scene_import.scene_views()
+        self.assertEqual(len(views), 1)
+        self.assertEqual(views[0]['url'], str(self.scenes() / 'winter-lake' / 'delivery.mp4'))
+        self.assertFalse(views[0]['bundled'])
+        self.assertTrue((self.bundled / 'winter-lake' / 'delivery.mp4').is_file(),
+                        'the user import removed or changed the bundled files')
+
+        scene_import.remove_scene('winter-lake')
+        entries = scene_import.list_scenes()
+        self.assertEqual((entries[0]['source'], entries[0]['bundled']), ('bundled', True))
+
+    def test_remove_refuses_a_bundled_scene_and_leaves_its_files(self):
+        case = self.release(master=self.master())
+        scene_import.import_scene(case['release'], case['master'])
+        self.bundle()
+        scene_import.remove_scene('winter-lake')
+
+        with self.assertRaisesRegex(scene_import.SceneImportError, 'bundled.*cannot be removed'):
+            scene_import.remove_scene('winter-lake')
+        for name in ('delivery.mp4', 'poster.png', 'still.png', 'provenance.json'):
+            self.assertTrue((self.bundled / 'winter-lake' / name).is_file(), name)
+        self.assertTrue(scene_import.scene_views()[0]['bundled'])
+
+    def test_a_damaged_or_missing_bundled_scene_is_not_offered_and_scene_list_says_why(self):
+        case = self.release(master=self.master())
+        scene_import.import_scene(case['release'], case['master'])
+        self.bundle()
+        scene_import.remove_scene('winter-lake')
+        delivery = self.bundled / 'winter-lake' / 'delivery.mp4'
+
+        delivery.write_bytes(delivery.read_bytes() + b'changed')
+        entry = scene_import.list_scenes()[0]
+        self.assertEqual((entry['source'], entry['verified']), ('bundled', False))
+        self.assertIn('SHA-256', entry['reason'])
+        self.assertEqual(scene_import.scene_views(), [])
+
+        delivery.unlink()
+        entry = scene_import.list_scenes()[0]
+        self.assertFalse(entry['verified'])
+        self.assertIn('missing', entry['reason'])
+        self.assertEqual(scene_import.scene_views(), [])
+
     def test_a_tall_painting_is_filled_without_a_black_bar(self):
         tall = self.master('tall.mkv', frames=3, pattern='color=c=0x206020:size=36x64:rate=12')
         case = self.release(master=tall)
@@ -461,7 +535,7 @@ class SceneImportTest(unittest.TestCase):
         room = room_catalogue.rooms()[0]
         self.assertEqual(room['view_id'], 'room-midnight-library')
 
-    def test_a_new_room_is_added_after_the_built_in_eight_and_removed_with_its_scene(self):
+    def test_a_new_room_is_added_after_the_built_in_rooms_and_removed_with_its_scene(self):
         case = self.release(master=self.master())
         with mock.patch.object(scene_import, '_sources',
                                return_value={'somafm-drone-zone': {'id': 'somafm-drone-zone', 'kind': 'radio'}}):
