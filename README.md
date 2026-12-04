@@ -45,6 +45,25 @@ Try again or Back and the previous state is kept.
 
 ![The Mix sheet](docs/screenshots/06-mix.png)
 
+**The hour and the season.** A room keeps the time outside. Night deepens it,
+the blue hour cools it, golden hour warms it, and by day it is left as painted.
+The season drifts in the painting's own windows and skies: snow in winter,
+falling leaves in autumn, petals in spring, fireflies on summer nights. The sun
+is worked out on your computer from the clock and the time zone's reference
+place, so nothing asks where you are or looks anything up; Rooms says it in
+words ("Evening in Helsinki · sunset 15:19 · winter"). Reduced motion keeps
+the light and stills the weather; Preferences → Scene and motion → Follow the
+hour and season turns it off.
+
+**A score for every room.** Each room has its own original music, composed by
+code from a seed: its key, mode, tempo and instruments (felt piano in the
+Midnight library, temple bells and chant in Long chant, kantele-like plucks at
+the Finnish lakeside). It is made on your computer the first time you ask for
+it, a few seconds, and kept in `~/.cache/listening-hub/scores/`. With no
+ambience playing, the Mix offers **Room score**; Listen lists every room's score
+with the offline sounds; and when a station cannot be reached, the card offers
+**Play the room's score**, so a room still sounds like itself offline.
+
 **Preferences.** Connections, sound and output, scene and motion, phone and desktop, and recordings, in the same window.
 
 ![Preferences](docs/screenshots/07-preferences.png)
@@ -247,6 +266,9 @@ station plays music only and says so quietly.
   track's tags (title, artist, album) and any identifiers or features recorded for it go
   to your writing endpoint, and the written line goes to your speech endpoint. Prepared speech is kept in your runtime directory and
   deleted when its slot ends; stations never store it.
+- **The hour stays here.** The hour and season come from your clock and time
+  zone setting; no location is requested and nothing is sent. Room scores are
+  synthesised locally.
 - Your listening state lives in `~/.local/state/listening-hub/`. Delete it to
   start over.
 
@@ -259,6 +281,10 @@ scripts/listening-dev.sh shell              # the dev shell
 nix build                                   # the full package and its checks
 scripts/showcase.sh                         # regenerate the images in this README
 ```
+
+Probes see a fixed hour (a summer afternoon in Helsinki), so their screenshots
+do not depend on when they run; `LISTENING_HOURS_AT="2026-12-04T17:30:00+02:00 Europe/Helsinki"`
+shows another hour, and an empty value the real clock.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 

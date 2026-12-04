@@ -161,7 +161,7 @@ def _source():
         if not isinstance(value, dict):
             return {}
         if value.get('kind') == 'local':
-            item = next((x for x in atmosphere_catalogue.presets() if x['id'] == value.get('source_id')), None)
+            item = atmosphere_catalogue.find(value.get('source_id'))
             if item:
                 return {key: item[key] for key in ('kind', 'source_id', 'name', 'url', 'outdoor')} | {
                     'window_open': _volume(value.get('window_open', 100))}
@@ -316,7 +316,7 @@ def start_local(preset_id, volume=None, timeout=12, cancel_event=None, window_op
     if cancel_event is not None and cancel_event.is_set():
         raise LayerError('Audio layer start cancelled')
     try:
-        item = atmosphere_catalogue.source(preset_id)
+        item = atmosphere_catalogue.source(preset_id, cancel_event)
     except ValueError as error:
         raise LayerError(str(error)) from error
     previous = _source()

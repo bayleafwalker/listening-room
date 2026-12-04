@@ -24,6 +24,7 @@ import next_model as model
 from next_actions import RoomActions, Ticket
 from next_async import call_on_main, error_text, pool, run_async
 from next_mini import MINI_CSS, MiniPlayer, MiniWindow
+from next_hours import HoursLayer
 from next_mix import MIX_SHORTCUTS, MixSheet
 from next_rooms import RoomsPage
 from next_watching import Watching
@@ -369,6 +370,8 @@ class NextWindow(Adw.ApplicationWindow):
         overlay = Gtk.Overlay()
         self.scene = Scene()
         overlay.set_child(self.scene)
+        self.hours = HoursLayer(self.scene)     # the hour and season, over the scene and under the controls
+        overlay.add_overlay(self.hours)
         top = Gtk.Box(valign=Gtk.Align.START)
         top.add_css_class('scrim-top')
         top.set_size_request(-1, 140)
@@ -505,7 +508,11 @@ class NextWindow(Adw.ApplicationWindow):
         self.pending_retry.connect('clicked', lambda *_: self.retry_pending())
         self.pending_back = Gtk.Button(label='Back', valign=Gtk.Align.CENTER)
         self.pending_back.connect('clicked', lambda *_: self.dismiss_pending())
+        # Offline or the station is down: every room still has its own score (room_score.py).
+        self.pending_score = Gtk.Button(label="Play the room's score", valign=Gtk.Align.CENTER, visible=False)
+        self.pending_score.connect('clicked', lambda *_: self.score_pending())
         card.append(self.pending_retry)
+        card.append(self.pending_score)
         card.append(self.pending_back)
         return card
 
@@ -629,6 +636,26 @@ class NextWindow(Adw.ApplicationWindow):
             self.pending = None
             self.start(pending['action'], pending['args'], pending['name'], pending['art'])
 
+    @staticmethod
+    def score_room(pending):
+        """The room a failed room entry was for, when its own score can stand in for the music."""
+        if not pending or pending['action'] != 'enter' or not isinstance(pending.get('args'), dict):
+            return None
+        args = pending['args']
+        music = args.get('music') or {}
+        if not args.get('room_id') or str(music.get('source_id', '')).startswith('score-'):
+            return None
+        return args['room_id']
+
+    def score_pending(self):
+        pending = self.pending
+        room = self.score_room(pending)
+        if room and pending['state'] == 'failed' and not pending['inflight']:
+            self.pending = None
+            args = dict(pending['args'], music={'kind': 'local', 'source_id': 'score-' + room,
+                                                'name': 'Room score · ' + pending['name']})
+            self.start('enter', args, pending['name'], pending['art'])
+
     def dismiss_pending(self):
         pending = self.pending
         self.clear_pending()
@@ -660,6 +687,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.pending_spinner.set_visible(connecting)
         self.pending_retry.set_visible(failed)
         self.pending_back.set_visible(failed)
+        self.pending_score.set_visible(failed and not pending['inflight'] and self.score_room(pending) is not None)
         # Try again waits for the first answer: a start the controller is still working on is never sent twice.
         self.pending_retry.set_sensitive(failed and not pending['inflight'])
         self.pending_retry.set_tooltip_text('Still waiting for an answer' if failed and pending['inflight'] else None)
@@ -756,6 +784,8 @@ class NextWindow(Adw.ApplicationWindow):
         if not own_scene:   # never a black room, saved or ad hoc
             assets = model.fallback_scene(snapshot, self.presets, self.catalogue)
         self.scene.show_room(assets, motion)
+        self.hours.update(((snapshot.get('active') or {}).get('picture') or {}).get('preset_id') if own_scene else None,
+                          (snapshot.get('settings') or {}).get('follow_hours', True) is not False, motion)
         self.mix.update(snapshot)
         self.toast_key = None           # the Mix's rows may have changed: place toasts again
         self.render_timers(info['timers'])
@@ -1612,6 +1642,7 @@ class NextWindow(Adw.ApplicationWindow):
     def surface_state(self, surface, *_):
         hidden = Gdk.ToplevelState.MINIMIZED | Gdk.ToplevelState.SUSPENDED
         self.scene._visibility(minimized=bool(surface.get_state() & hidden))
+        self.hours.set_hidden(bool(surface.get_state() & hidden))
 
     def on_close(self, *_):
         if self.mini_window is not None and not self.closed:
@@ -1624,6 +1655,7 @@ class NextWindow(Adw.ApplicationWindow):
                 GLib.source_remove(source)
         self.listen.close()
         self.scene.close()
+        self.hours.close()
         if self.stream is not None:
             self.stream.close()
         for workers in (self.executor, self.urgent, self.poll_pool):

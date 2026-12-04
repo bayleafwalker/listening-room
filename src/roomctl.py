@@ -150,6 +150,14 @@ def popover():
     return next_mini.run_popover([sys.argv[0]])
 
 
+def score_report():
+    """Which room scores are made (cached) on this computer; listing never renders one."""
+    import room_score
+    directory = room_score.cache_directory()
+    made = sorted(path.name for path in directory.glob('*-v%d.*' % room_score.VERSION)) if directory.is_dir() else []
+    return {'version': room_score.VERSION, 'cache': str(directory), 'made': made}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog='''Transport: toggle, pause and play act on the whole room, as the window's Play/Pause, MPRIS and the media keys do (pause is quiet; play resumes exactly what room pause paused, or every paused layer, or enters the room again).
 music and ambience take pause, play, toggle, stop or next and act on that layer alone; a layer paused on its own stays paused when the room resumes.
@@ -236,11 +244,15 @@ metadata-export writes all provenance pages as one JSON document to stdout. meta
             print(json.dumps(session_client.request(action, params), ensure_ascii=False))
             return 0
         if args.action == 'inspect':
+            import room_hours
             import scene_import
             import scene_shedding
             # The window's own process reports scene-loop shedding through a runtime status file.
-            print(json.dumps(dict(session_client.request('inspect', {}), scene_loop_shedding=scene_shedding.status(),
-                                  scenes=scene_import.list_scenes()), ensure_ascii=False))
+            report = dict(session_client.request('inspect', {}), scene_loop_shedding=scene_shedding.status(),
+                          scenes=scene_import.list_scenes())
+            report['room_hours'] = room_hours.inspect()       # worked out here: clock and time zone only
+            report['room_scores'] = score_report()
+            print(json.dumps(report, ensure_ascii=False))
             return 0
         params = {'room_id': args.value} if args.action == 'enter' else {'name': args.value} if args.action == 'save' else {'minutes': float(args.value)} if args.action == 'quiet' and args.value else {}
         print(json.dumps(session_client.request(args.action, params), ensure_ascii=False))

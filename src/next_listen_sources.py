@@ -130,7 +130,8 @@ class SourcesMixin:
 
         def read():
             import atmosphere_catalogue
-            return [sound for sound in atmosphere_catalogue.presets() if sound.get('available')]
+            return ([sound for sound in atmosphere_catalogue.presets() if sound.get('available')]
+                    + atmosphere_catalogue.scores())
 
         run_async(read, self.sounds_loaded, lambda _error: self.sounds_loaded([]), self.executor)
 
@@ -145,8 +146,9 @@ class SourcesMixin:
         for sound in self.sounds or []:
             args = {'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': sound['id'],
                     'name': sound['name']}
-            entries.append({'kind': 'sound', 'name': sound['name'], 'detail': 'Offline sound · loops · ' + (
-                'outdoor, with a window' if sound.get('outdoor') else 'indoor'),
+            detail = ('Original score · made on this computer the first time' if sound.get('score') else
+                      'Offline sound · loops · ' + ('outdoor, with a window' if sound.get('outdoor') else 'indoor'))
+            entries.append({'kind': 'sound', 'name': sound['name'], 'detail': detail,
                 'keywords': sound.get('description') or '',
                 'ambience': lambda args=args, name=sound['name']: self.choose_sound(args, name)})
         return entries

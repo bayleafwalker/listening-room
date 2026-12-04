@@ -1,0 +1,24 @@
+# Million acceptance (docs/plans/listening-room-million.md): rooms keep the hour, every room has its own score. Every check must pass; none is a known failure.
+H7 Rooms names the hour ("Night in Helsinki · sunrise/sunset · winter" form)
+H3a the hour layer sits over the scene and under the text and controls
+H3b the hour layer never takes input
+H6a with the switch off the layer draws nothing
+H3c night lowers the scene's mean luminance by 10-35 %
+H3d day changes it by under 3 %
+H3e golden hour warms the scene (red rises against blue)
+H6b turning it back on restores the layer at once
+H5a with the still painting (no motion) no frame clock runs
+H4e no snow in windows that already show rain (Midnight library)
+H4a winter brings snow while motion is allowed: the frame clock runs and frames are drawn
+H4b at most 60 particles
+H4c snow changes pixels only inside the painting's sky
+H4d autumn, spring and summer nights bring leaves, petals and fireflies
+H5b leaving Now stops the frame clock
+H5c returning to Now starts it again
+H5d reduced motion: grade kept, no weather and no frame clock
+S12a the Mix's Ambience row offers "Room score" when no ambience plays
+S12b ... and it selects score-after-hours as a local ambience through the existing layer command
+S12c Listen's offline sounds list the room scores
+S12d a failed room entry offers "Play the room's score"
+S12e ... which enters the same room with its score as the music
+S12f the room is then on, playing its score

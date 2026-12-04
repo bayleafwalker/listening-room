@@ -323,7 +323,7 @@ class Backend:
     def start_music(self, source, cancel):
         if source.get('kind') == 'local':
             import atmosphere_catalogue
-            local = atmosphere_catalogue.source(source.get('source_id') or source.get('id'))
+            local = atmosphere_catalogue.source(source.get('source_id') or source.get('id'), cancel)
             source = dict(source, url=local['url'], kind='radio', mpv_options=['--loop-file=inf'])
         reference = source.get('reference') or {}
         if reference.get('provider') == 'music_assistant':
@@ -570,7 +570,7 @@ class Controller:
         # The scene opens where you are ("here"). Workspace 9 stays only when it was chosen explicitly:
         # older state stored the default without the placement_chosen mark, so that default is moved.
         self.settings = dict(placement='here', still=False, reduced_motion=False,
-                             pause_on_disconnect=True, duck_on_call=False, keep_controls=False)
+                             pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True)
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
         # Placement bookkeeping lives beside the settings, not in them (the snapshot shows settings).
         marks = stored.get('placement') if isinstance(stored, dict) and isinstance(stored.get('placement'), dict) else {}
@@ -1229,8 +1229,10 @@ class Controller:
         music = recipe['music']
         if music.get('kind') == 'local':
             import atmosphere_catalogue
-            atmosphere_catalogue.source(music.get('source_id') or music.get('id'))
-            return dict(music, id=music.get('source_id') or music.get('id'))
+            identity = music.get('source_id') or music.get('id')
+            if not str(identity).startswith('score-'):     # a room score is made later, on the worker
+                atmosphere_catalogue.source(identity)
+            return dict(music, id=identity)
         if music.get('reference'):
             return dict(music, id=music.get('source_id', 'library'), kind='radio')
         source = next((s for s in hub.sources() if s['id'] == music.get('source_id')), None)
@@ -2539,7 +2541,7 @@ class Controller:
             values = dict(values)
             restore = values.pop('undo') is True
         allowed = {'placement', 'still', 'reduced_motion', 'preferred_output', 'pause_on_disconnect',
-                   'duck_on_call', 'preferred_display', 'display', 'lighting_sequence', 'keep_controls'}
+                   'duck_on_call', 'preferred_display', 'display', 'lighting_sequence', 'keep_controls', 'follow_hours'}
         if not isinstance(values, dict) or set(values) - allowed:
             raise SessionError('Unknown room setting')
         if values.get('placement', self.settings['placement']) not in ('9', 'here', 'pin', 'pip'):

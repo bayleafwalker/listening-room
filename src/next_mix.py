@@ -107,6 +107,14 @@ class LayerRow(Gtk.Box):
             popover.connect('show', lambda *_: self.fill_choices(popover))
             self.change = Gtk.MenuButton(label='Change…', popover=popover)
         top.append(self.change)
+        self.score = None
+        self.score_room = None              # (room id, name) of the room on Now, for its score
+        if layer == 'atmosphere':
+            # Every room has its own generative score (room_score.py): one click with nothing playing.
+            self.score = Gtk.Button(label='Room score', valign=Gtk.Align.CENTER, visible=False)
+            self.score.set_tooltip_text("Play this room's own score, made on this computer")
+            self.score.connect('clicked', lambda *_: self.play_score())
+            top.append(self.score)
         self.retry = Gtk.Button(label='Try again', valign=Gtk.Align.CENTER, visible=False)
         self.retry.connect('clicked', lambda *_: self.send(*self.args('retry')))
         top.append(self.retry)
@@ -309,6 +317,7 @@ class LayerRow(Gtk.Box):
             (self.change.add_css_class if empty else self.change.remove_css_class)('suggested-action')
             for widget in (self.controls, self.mute, self.menu):
                 widget.set_visible(not empty)
+            self.score.set_visible(empty and self.score_room is not None)
         self.subtitle.remove_css_class('accent')
         if row['failed']:
             self.subtitle.add_css_class('error')
@@ -346,6 +355,13 @@ class LayerRow(Gtk.Box):
             self.close.set_visible(not row['closed'])
             self.set_change_label('Open scene' if row['closed'] else 'Change…')
         self.updating = False
+
+    def play_score(self):
+        if self.score_room is None:
+            return
+        room_id, name = self.score_room
+        self.send('layer', {'layer': 'atmosphere', 'action': 'select', 'kind': 'local',
+                            'source_id': 'score-' + room_id, 'name': 'Room score · ' + name})
 
     def toggle(self):
         """M or A: what the row's play/pause button shows, when it shows."""
@@ -426,6 +442,9 @@ class MixSheet(Gtk.Box):
         if not self.connecting.get_visible():
             self.room.set_text((snapshot.get('active') or {}).get('name', ''))
         self.rows['picture'].current_scene = ((snapshot.get('active') or {}).get('picture') or {}).get('preset_id')
+        active = snapshot.get('active') or {}
+        room_id = active.get('room_id') or active.get('id')
+        self.rows['atmosphere'].score_room = (room_id, active.get('name') or 'this room') if room_id else None
         for row in next_model.mix_rows(snapshot):
             self.rows[row['layer']].update(row)
         self.presenter.update(snapshot.get('presenter') or {})

@@ -909,6 +909,15 @@ class PreferencesDialog(Adw.PreferencesDialog):
             'keep_controls', self.visible_switch.get_active(), 'Keep controls visible'))
         controls.add(self.visible_switch)
         page.add(controls)
+        hours = Adw.PreferencesGroup(title='Hour and season', description=(
+            'Worked out on this computer from the clock and the time zone; nothing is looked up.'))
+        self.hours_switch = Adw.SwitchRow(title='Follow the hour and season', subtitle=(
+            'Night deepens the room and golden hour warms it; snow, leaves, petals or fireflies '
+            'drift in its windows. Reduced motion keeps the light and stills the weather.'))
+        self.hours_switch.connect('notify::active', lambda *_: self.switch_changed(
+            'follow_hours', self.hours_switch.get_active(), 'Follow the hour and season'))
+        hours.add(self.hours_switch)
+        page.add(hours)
         return page
 
     def refresh_from_snapshot(self):
@@ -921,6 +930,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.moving_switch.set_active(not settings.get('still', False))
             self.reduced_switch.set_active(bool(settings.get('reduced_motion')))
             self.visible_switch.set_active(bool(settings.get('keep_controls')))
+            self.hours_switch.set_active(settings.get('follow_hours', True) is not False)
             self.pause_switch.set_active(bool(settings.get('pause_on_disconnect')))
             self.duck_switch.set_active(bool(settings.get('duck_on_call')))
             self.others_switch.set_active(bool(hub.state().get('pause_others_on_radio_start', False)))
