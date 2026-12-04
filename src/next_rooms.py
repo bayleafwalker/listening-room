@@ -129,6 +129,12 @@ class RoomsPage:
         self.hero.add_overlay(text)
         self.hero_kind = 'first-run'
         column.append(self.hero)
+        # The hour in words ("Evening in Helsinki · sunset 15:12 · winter"), as Now's light follows it.
+        self.hour_line = label('', ['dim-label', 'rooms-hour'])
+        self.hour_line.set_halign(Gtk.Align.START)
+        self.hour_line.set_visible(False)
+        self.hour_minute = None
+        column.append(self.hour_line)
         column.append(self.build_filters())
         self.cards = Gtk.FlowBox(min_children_per_line=2, max_children_per_line=4, column_spacing=16, row_spacing=16,
                                  homogeneous=True, selection_mode=Gtk.SelectionMode.SINGLE, activate_on_single_click=False,
@@ -275,7 +281,19 @@ class RoomsPage:
                 self.rebuilds['cards'] += 1
         if model.touches(changed):
             self.refresh_preview(snapshot)
+        self.render_hour(snapshot)
         self.settle_save(snapshot)
+
+    def render_hour(self, snapshot):
+        follow = (snapshot.get('settings') or {}).get('follow_hours', True) is not False
+        minute = int(time.time() // 60) if follow else None
+        if minute == self.hour_minute:
+            return
+        self.hour_minute = minute
+        if follow:
+            import room_hours
+            self.hour_line.set_text(room_hours.words(room_hours.state()))
+        self.hour_line.set_visible(follow)
 
     def settle_save(self, snapshot):
         pending = self.pending_save

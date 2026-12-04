@@ -24,6 +24,7 @@ import next_model as model
 from next_actions import RoomActions, Ticket
 from next_async import call_on_main, error_text, pool, run_async
 from next_mini import MINI_CSS, MiniPlayer, MiniWindow
+from next_hours import HoursLayer
 from next_mix import MIX_SHORTCUTS, MixSheet
 from next_rooms import RoomsPage
 from next_watching import Watching
@@ -369,6 +370,8 @@ class NextWindow(Adw.ApplicationWindow):
         overlay = Gtk.Overlay()
         self.scene = Scene()
         overlay.set_child(self.scene)
+        self.hours = HoursLayer(self.scene)     # the hour and season, over the scene and under the controls
+        overlay.add_overlay(self.hours)
         top = Gtk.Box(valign=Gtk.Align.START)
         top.add_css_class('scrim-top')
         top.set_size_request(-1, 140)
@@ -756,6 +759,8 @@ class NextWindow(Adw.ApplicationWindow):
         if not own_scene:   # never a black room, saved or ad hoc
             assets = model.fallback_scene(snapshot, self.presets, self.catalogue)
         self.scene.show_room(assets, motion)
+        self.hours.update(((snapshot.get('active') or {}).get('picture') or {}).get('preset_id') if own_scene else None,
+                          (snapshot.get('settings') or {}).get('follow_hours', True) is not False, motion)
         self.mix.update(snapshot)
         self.toast_key = None           # the Mix's rows may have changed: place toasts again
         self.render_timers(info['timers'])
@@ -1612,6 +1617,7 @@ class NextWindow(Adw.ApplicationWindow):
     def surface_state(self, surface, *_):
         hidden = Gdk.ToplevelState.MINIMIZED | Gdk.ToplevelState.SUSPENDED
         self.scene._visibility(minimized=bool(surface.get_state() & hidden))
+        self.hours.set_hidden(bool(surface.get_state() & hidden))
 
     def on_close(self, *_):
         if self.mini_window is not None and not self.closed:
@@ -1624,6 +1630,7 @@ class NextWindow(Adw.ApplicationWindow):
                 GLib.source_remove(source)
         self.listen.close()
         self.scene.close()
+        self.hours.close()
         if self.stream is not None:
             self.stream.close()
         for workers in (self.executor, self.urgent, self.poll_pool):

@@ -236,6 +236,7 @@ metadata-export writes all provenance pages as one JSON document to stdout. meta
             print(json.dumps(session_client.request(action, params), ensure_ascii=False))
             return 0
         if args.action == 'inspect':
+            import room_hours
             import scene_import
             import scene_shedding
             # The window's own process reports scene-loop shedding through a runtime status file.
