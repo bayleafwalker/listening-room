@@ -542,84 +542,146 @@ class StoppedLoopsDropTheirSink(unittest.TestCase):
 class LeakedContextReferences(unittest.TestCase):
     """GTK 4.24.0's video sink leaks its GL context's creation reference. It is dropped only once a fresh sink has
     proven the leak, only for a finalized sink, and only when ours and the leaked one are all that is left:
-    a hardware decoder's GL frames may hold the context long after its sink is gone. Never one more unref."""
+    a hardware decoder's GL frames may hold the context long after its sink is gone. Never anyone else's."""
 
     class Context:
-        def __init__(self, held):
-            self.held = held            # ours, the leaked one and anything else's
+        """A context's references by owner. An unref takes ours first, then the leaked one; taking anyone
+        else's (a decoder's, GTK's frames') fails the test whatever the count, as does touching it once freed."""
+        def __init__(self, test, *others, leaked=True):
+            self.test = test
+            self.owners = ['ours'] + (['leaked'] if leaked else []) + list(others)
+            self.freed = False
+
+        def count(self):
+            self.test.assertFalse(self.freed, 'read after the context was freed')
+            return len(self.owners)
+
+        def drop(self):
+            self.test.assertFalse(self.freed, 'unref after the context was freed')
+            owner = next((o for o in ('ours', 'leaked') if o in self.owners), None)
+            self.test.assertIsNotNone(owner, 'an unref of a reference that is not ours or leaked: %s' % self.owners)
+            self.owners.remove(owner)
+            self.freed = not self.owners
+
+        def release(self, owner):
+            self.owners.remove(owner)
+            self.freed = not self.owners
 
     def setUp(self):
         self.refusals, self.pending = [], []
-        self.leaked = next_widgets._Leaked(lambda c: c.held, self.unref, lambda *why: self.refusals.append(why),
-                                           self.pending.append)
+        self.leaked = next_widgets._Leaked(lambda c: c.count(), lambda c: c.drop(),
+                                           lambda *why: self.refusals.append(why),
+                                           lambda callback, ms: self.pending.append((callback, ms)))
 
-    def unref(self, context):
-        self.assertGreater(context.held, 0, 'a reference that does not exist')
-        context.held -= 1
+    def context(self, *others, leaked=True):
+        return self.Context(self, *others, leaked=leaked)
 
     def tick(self):
-        callbacks, self.pending[:] = list(self.pending), []
-        for callback in callbacks:
+        """Run the waits that are due; the wait each asked for."""
+        due, self.pending[:] = list(self.pending), []
+        for callback, _ms in due:
             self.assertFalse(callback(), 'one call per wait')
+        return [ms for _callback, ms in due]
 
     def proven(self):
-        fresh = self.Context(2)
+        fresh = self.context()
         self.assertTrue(self.leaked.prove(fresh, True))
-        self.assertEqual(fresh.held, 0, 'the fresh sink\'s context goes: ours and the leaked one')
-        return fresh
+        self.assertTrue(fresh.freed, 'the fresh sink\'s context goes: ours and the leaked one')
 
     def test_a_shed_context_held_by_a_decoder_is_kept_until_only_the_leak_is_left(self):
         self.proven()
-        context = self.Context(15)                  # ours, the leaked one and 13 of the decoder's frames
+        frames = ['decoder'] * 13
+        context = self.context(*frames)
         self.leaked.keep(context, True)
-        self.assertEqual((context.held, len(self.pending)), (15, 1), 'left alone while anything else holds it')
+        self.assertEqual((len(context.owners), len(self.pending)), (15, 1), 'left alone while anything else holds it')
         self.tick()
-        self.assertEqual((context.held, len(self.pending)), (15, 1), 'looked at again')
-        context.held = 2                            # the decoder let its frames go
+        self.assertEqual((len(context.owners), len(self.pending)), (15, 1), 'looked at again')
+        for _ in frames:
+            context.release('decoder')
         self.tick()
-        self.assertEqual((context.held, self.pending, self.refusals), (0, [], []))
+        self.assertTrue(context.freed)
+        self.assertEqual((self.pending, self.refusals), ([], []))
+
+    def test_a_reference_taken_after_a_look_is_never_dropped(self):
+        self.proven()
+        context = self.context('decoder')
+        self.leaked.keep(context, True)
+        context.owners.append('frame')              # taken after the check, while the decoder still held it
+        context.release('decoder')
+        self.tick()
+        self.assertEqual(context.owners, ['ours', 'leaked', 'frame'], 'three left: nothing dropped')
+        context.release('frame')
+        self.tick()
+        self.assertTrue(context.freed)
 
     def test_with_nothing_else_holding_it_the_leak_goes_at_once(self):
         self.proven()
-        context = self.Context(2)
+        context = self.context()
         self.leaked.keep(context, True)
-        self.assertEqual((context.held, self.pending, self.refusals), (0, [], []))
+        self.assertTrue(context.freed)
+        self.assertEqual((self.pending, self.refusals), ([], []))
 
     def test_no_leak_on_the_fresh_sink_refuses_and_drops_only_ours(self):
-        for held, finalized in ((1, True), (3, True), (2, False)):
-            with self.subTest(held=held, finalized=finalized):
+        for others, leaked, finalized in (((), False, True), (('frame',), True, True), (('sink',), False, False)):
+            with self.subTest(others=others, leaked=leaked, finalized=finalized):
                 self.setUp()
-                fresh = self.Context(held)
+                fresh = self.context(*others, leaked=leaked)
+                held = len(fresh.owners)
                 self.assertFalse(self.leaked.prove(fresh, finalized))
-                self.assertEqual(fresh.held, held - 1)
+                self.assertNotIn('ours', fresh.owners)
                 self.assertEqual(self.refusals, [(held, finalized)])
-                context = self.Context(2)
+                context = self.context()
                 self.leaked.keep(context, True)
-                self.assertEqual(context.held, 1, 'never trusted afterwards')
+                self.assertEqual(context.owners, ['leaked'], 'never trusted afterwards')
 
     def test_without_a_gl_sink_nothing_is_proven(self):
         self.assertFalse(self.leaked.prove(None, True))
         self.assertEqual(self.refusals, [(None, True)])
 
-    def test_a_sink_still_alive_keeps_its_reference(self):
+    def test_a_sink_still_alive_keeps_its_reference_and_earlier_contexts_still_settle(self):
         self.proven()
-        context = self.Context(3)
-        self.leaked.keep(context, False)
-        self.assertEqual((context.held, self.refusals, self.pending), (2, [(3, False)], []))
+        earlier = self.context('decoder')
+        self.leaked.keep(earlier, True)
+        alive = self.context('sink')
+        self.leaked.keep(alive, False)
+        self.assertEqual((alive.owners, self.refusals), (['leaked', 'sink'], [(3, False)]))
+        earlier.release('decoder')
+        self.tick()
+        self.assertTrue(earlier.freed, 'the proof stands: a sink still alive disproves nothing')
 
-    def test_a_kept_context_that_turns_out_not_leaked_refuses_and_lets_every_kept_one_go(self):
+    def test_a_kept_context_that_turns_out_not_leaked_lets_every_kept_one_go_and_reads_none_again(self):
         self.proven()
-        first, second = self.Context(1 + 1 + 5), self.Context(1 + 1 + 3)
+        first = self.context('decoder', 'decoder', 'decoder', leaked=False)          # A(5): no leak after all
+        first.owners += ['frame']
+        second = self.context('decoder', 'decoder')                                   # B(4)
         self.leaked.keep(first, True)
         self.leaked.keep(second, True)
-        first.held = 1                              # only ours: whatever held it took the "leaked" one along
+        self.assertEqual((len(first.owners), len(second.owners)), (5, 4))
+        for _ in range(3):
+            first.release('decoder')
+        first.release('frame')                       # A=1: only ours
+        second.release('decoder')                    # B=3
         self.tick()
         self.assertEqual(self.refusals, [(1, True)])
-        self.assertEqual((first.held, second.held), (0, 4), 'ours only, for each')
-        second.held = 2
+        self.assertTrue(first.freed, 'ours went, and A is never read again')
+        self.assertEqual(second.owners, ['leaked', 'decoder'], 'ours only')
+        second.release('decoder')
         self.tick()
-        self.assertEqual(second.held, 2, 'nothing more is dropped')
-        self.assertEqual(self.pending, [])
+        self.assertEqual((second.owners, self.pending), (['leaked'], []), 'nothing more is dropped')
+
+    def test_an_off_screen_context_is_looked_at_less_and_less_often(self):
+        self.proven()
+        context = self.context('frame')
+        self.leaked.keep(context, True)
+        waits = [self.tick()[0] for _ in range(8)]
+        self.assertEqual(waits[:6], [1000, 2000, 4000, 8000, 16000, 30000])
+        self.assertTrue(all(ms == next_widgets.SETTLE_MAX_MS for ms in waits[5:]), waits)
+        context.release('frame')
+        self.tick()
+        self.assertTrue(context.freed)
+        again = self.context('frame')
+        self.leaked.keep(again, True)
+        self.assertEqual(self.tick(), [next_widgets.SETTLE_MS], 'a new kept context starts over')
 
 
 class DownloadSetUpWaitsForQuiet(unittest.TestCase):

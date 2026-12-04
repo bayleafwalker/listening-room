@@ -385,7 +385,8 @@ WARM_MS = 1000            # after the first shed: GDK's download set-up waits fo
                           # or a change to which loops play
 WARM_POLL_MS = 250
 SETTLE_MS = 1000          # a shed sink's GL context still held by others (frames, a hardware decoder) is looked at
-                          # again this often until only the leaked reference and ours are left (_load_shed)
+                          # again after this until only the leaked reference and ours are left (_Leaked)...
+SETTLE_MAX_MS = 30000     # ... doubling the wait up to this while nothing can be dropped
 SWEEP_TRIES = 20          # ... at most this many times (10 s)
 _LOOPS = {}               # loop path -> _Loop
 END_SLACK_US = 250_000    # a loop's timestamp this close to its duration is at the end of the stream
@@ -681,15 +682,25 @@ class _Leaked:
     """The GL context references GTK 4.24.0's video sink leaks (see _load_shed), dropped only when proven.
 
     `refs(context)` reads a context's reference count, `unref` drops one, `refused(refs, sink_finalized)`
-    reports a refusal (and stops shedding), `later(callback)` calls back once after SETTLE_MS. Each context
+    reports a refusal (and stops shedding), `later(callback, ms)` calls back once after `ms`. Each context
     handed in carries one reference of ours, which is always dropped exactly once; the leaked one is dropped
-    only while the leak is proven and nothing else holds the context."""
+    only while the leak is proven and nothing else holds the context.
+
+    A sink still alive at a release (not finalized) refuses shedding from then on but disproves nothing: its
+    own context is left alone, and the contexts kept from earlier, finalized sinks still drop their leaked
+    reference once nothing else holds them. Only a count below two (no leaked reference after all) withdraws
+    the proof, and with it every kept context goes back to dropping our own reference only.
+
+    A kept context is looked at again after SETTLE_MS, then at twice the wait each time nothing could be
+    dropped, up to SETTLE_MAX_MS: a loop that stays off screen keeps its last frame (and with it the context)
+    without waking the process every second."""
 
     def __init__(self, refs, unref, refused, later):
         self.refs, self.unref, self.refused, self.later = refs, unref, refused, later
         self.proof = None         # True once a fresh sink showed the leak, False when it did not (refused)
         self.kept = []            # contexts of finalized sinks still held by something else (one ref ours)
         self.waiting = False
+        self.wait_ms = SETTLE_MS
 
     def prove(self, context, sink_finalized):
         """A fresh sink nothing else has seen was dropped: its context (reffed), or None when it had none.
@@ -703,31 +714,42 @@ class _Leaked:
         return self.proof
 
     def keep(self, context, sink_finalized):
-        """A shed sink's context (reffed). Its leaked reference goes once nothing else holds it."""
+        """A shed sink's context (reffed). Its leaked reference goes once nothing else holds it. A sink not
+        finalized refuses (its context is the sink's to use) without withdrawing the proof."""
         if not sink_finalized or not self.proof:      # the sink may still use it: never drop its reference
             self.refused(self.refs(context), sink_finalized)
             self.unref(context)
             return
         self.kept.append(context)
+        self.wait_ms = SETTLE_MS
         self.settle()
 
-    def settle(self):
+    def settle(self, again=False):
+        """Drop what can be dropped now; look again later while anything is kept (longer when `again` and
+        nothing could be dropped)."""
+        dropped = False
         for context in list(self.kept):
             count = self.refs(context)
             if count == 2:                            # ours and the leaked one: no one else holds it
                 self.kept.remove(context)
                 self.unref(context)                                # GTK 4.24.0's leaked reference
                 self.unref(context)
+                dropped = True
             elif count < 2:                           # no leaked reference after all
                 self.kept.remove(context)
-                self.disproved(context, True)
+                self.disproved(context, True)         # every kept context is let go: look at none of them again
+                return
+        if dropped:
+            self.wait_ms = SETTLE_MS
+        elif again:
+            self.wait_ms = min(self.wait_ms * 2, SETTLE_MAX_MS)
         if self.kept and not self.waiting:
             self.waiting = True
-            self.later(self._again)
+            self.later(self._again, self.wait_ms)
 
     def _again(self):
         self.waiting = False
-        self.settle()
+        self.settle(again=True)
         return False
 
     def disproved(self, context, sink_finalized):
@@ -765,9 +787,10 @@ def _load_shed(ctypes, gobject, gst, play, pointer, pointers):
 
     With the leak proven, each shed sink's context is looked up before the sink goes, and kept (reffed)
     once the sink is confirmed finalized. While anything else holds it, it is left alone and looked at again
-    (SETTLE_MS); once only ours and the leaked reference are left (two), both are dropped. Fewer than two
-    (the leak did not happen) or a sink that is not finalized refuses and stops shedding for the rest of the
-    process. So a reference is only ever dropped when no one else holds the context."""
+    (SETTLE_MS, backing off to SETTLE_MAX_MS); once only ours and the leaked reference are left (two), both
+    are dropped. Fewer than two (the leak did not happen) or a sink that is not finalized refuses and stops
+    shedding for the rest of the process (see _Leaked for what happens to contexts already kept). So a
+    reference is only ever dropped when no one else holds the context."""
     gl = ctypes.CDLL('libgstgl-1.0.so.0')
     gl.gst_gl_context_get_type.restype = ctypes.c_size_t
     play.gst_play_video_renderer_get_type.restype = ctypes.c_size_t
@@ -796,10 +819,12 @@ def _load_shed(ctypes, gobject, gst, play, pointer, pointers):
         return ctypes.c_uint.from_address(instance + ctypes.sizeof(pointer)).value
 
     def refused(refs_observed, sink_finalized):
+        """Shedding stops for the rest of the process. Whether the leak stays proven is _Leaked's: a sink
+        still alive does not withdraw it, so contexts kept from earlier sheds still drop their leak."""
         _PLAY['shed'] = None                                   # not the known case: stop shedding
         scene_shedding.refused(refs_observed, sink_finalized)
 
-    leaked = _Leaked(refs, gst.gst_object_unref, refused, lambda again: GLib.timeout_add(SETTLE_MS, again))
+    leaked = _Leaked(refs, gst.gst_object_unref, refused, lambda callback, ms: GLib.timeout_add(ms, callback))
 
     def own_context(sink):
         """The GstGLContext a GtkGstSink answers its context query with, reffed, or None."""
