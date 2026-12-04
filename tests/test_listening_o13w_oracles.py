@@ -1036,9 +1036,11 @@ class DocumentationTests(unittest.TestCase):
         readme = (ROOT / 'README.md').read_text().lower()
         self.assertTrue('scene-import' in readme and 'worldwindow' in readme, 'README does not describe scene import')
         changelog = (ROOT / 'CHANGELOG.md').read_text()
-        match = re.search(r'## \[Unreleased\](.*?)(?=\n## \[|\Z)', changelog, re.S)
-        section = (match.group(1) if match else '').lower()
-        self.assertTrue('scene' in section and 'worldwindow' in section, 'CHANGELOG [Unreleased] does not mention the feature')
+        # Before the release the entry is under [Unreleased]; from 2.8.0 on, under the release that shipped it.
+        sections = [m.group(1).lower() for heading in (r'Unreleased', r'2\.8\.0')
+                    for m in [re.search(r'## \[' + heading + r'\][^\n]*(.*?)(?=\n## \[|\Z)', changelog, re.S)] if m]
+        self.assertTrue(any('scene' in s and 'worldwindow' in s for s in sections),
+                        'CHANGELOG [Unreleased] or [2.8.0] does not mention the feature')
         runbooks = [p for p in (ROOT / 'docs/runbooks').glob('*.md') if 'scene-import' in p.read_text()]
         self.assertTrue(runbooks, 'no runbook in docs/runbooks/ gives the scene-import steps')
         text = runbooks[0].read_text()

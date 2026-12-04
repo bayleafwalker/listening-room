@@ -211,3 +211,11 @@ Judgement calls recorded with the oracles: the "falls back to moonlit-lake" chec
 view is available and no view otherwise (a run without `LISTENING_HUB_ASSETS`; `scripts/listening-dev.sh` sets it). A refusal to
 remove a bundled scene may create the importer's empty lock file in the user data; "deletes nothing" is judged as nothing
 removed and no scene file written, not as a byte-identical data directory.
+
+### Revision at release (2026-12-04, coordinator)
+
+- `DocumentationTests.test_documented` failed in the 2.8.0 package check with
+  "CHANGELOG [Unreleased] does not mention the feature": the release moved the entry
+  to `## [2.8.0]`. Criterion 7 asks that the changelog record the feature, so the
+  check now accepts the entry under `[Unreleased]` or under `[2.8.0]`, the release
+  that shipped it. The required words and the README and runbook checks are unchanged.
