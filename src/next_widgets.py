@@ -386,6 +386,7 @@ WARM_MS = 1000            # after the first shed: GDK's download set-up waits fo
 WARM_POLL_MS = 250
 SWEEP_TRIES = 20          # ... at most this many times (10 s)
 _LOOPS = {}               # loop path -> _Loop
+END_SLACK_US = 250_000    # a loop's timestamp this close to its duration is at the end of the stream
 SHED_GTK = (4, 24, 0)      # the GTK whose video sink leaks its GL context (see _load_shed); others keep the sink
 GST_MEDIA_FILE_FIELDS = 5  # GtkGstMediaFile's own fields after its parent (GTK 4.24), the GstPlay first
 _PLAY = {}                # GstPlay/GStreamer calls through ctypes (_load_play) and the release sweep's work, or 'off'
@@ -465,6 +466,7 @@ class _Loop:
         self.media.set_muted(True)
         self.wanted = set()   # ids of the Scenes that want it playing now
         self.seam = 0         # the end-of-stream watch, connected while the loop plays
+        self.wrap = 0         # the timeout that seeks back to the start when the stream ends
         self.player = gst_player(self.media)   # its GstPlay (borrowed, never reffed), or None: never released
         self.releasing = 0    # the timeout that stops it once nobody wants it
         self.released = False
@@ -479,7 +481,7 @@ class _Loop:
                 GLib.source_remove(self.releasing)
                 self.releasing = 0
             if not self.seam:
-                self.seam = self.media.connect('notify::timestamp', _Loop._restart_at_end)
+                self.seam = self.media.connect('notify::timestamp', self._near_end)
             self.released = False
             if self.shed:
                 self.shed = False
@@ -491,6 +493,9 @@ class _Loop:
             if self.seam:
                 self.media.disconnect(self.seam)
                 self.seam = 0
+            if self.wrap:
+                GLib.source_remove(self.wrap)
+                self.wrap = 0
             if self.player and not self.released and not self.releasing:
                 self.releasing = GLib.timeout_add(RELEASE_MS, _Loop._release, self)
 
@@ -508,14 +513,26 @@ class _Loop:
             _after_release()
         return False
 
-    @staticmethod
-    def _restart_at_end(media, _spec):
+    def _near_end(self, media, _spec):
         """set_loop(True) does not loop here (GTK 4.24, GStreamer 1.28): at the end of the stream the
-        timestamp stays at the duration, still "playing" and not ended. So the loop seeks back to the
-        start itself, on the same pipeline; the seek is asynchronous (GstPlay's thread)."""
+        timestamp stops, still "playing" and not ended. It may stop at the duration or just short of it
+        (3999 ms of a 4000 ms file), and no further notify comes. So once the timestamp is within
+        END_SLACK_US of the end, the loop seeks back to the start itself when the remaining time has
+        passed, on the same pipeline; the seek is asynchronous (GstPlay's thread)."""
         duration = media.get_duration()
-        if duration > 0 and media.get_timestamp() >= duration and not media.is_seeking():
-            media.seek(0)
+        left = duration - media.get_timestamp()
+        if duration <= 0 or left > END_SLACK_US or self.wrap or media.is_seeking():
+            return
+        self.wrap = GLib.timeout_add(max(0, left) // 1000, self._restart)
+
+    def _restart(self):
+        self.wrap = 0
+        if self.wanted:
+            if self.media.is_seeking():      # no notify may follow: try again shortly rather than freeze
+                self.wrap = GLib.timeout_add(50, self._restart)
+            else:
+                self.media.seek(0)
+        return False
 
 
 def gst_player(media):
