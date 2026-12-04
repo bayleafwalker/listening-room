@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-04
+
 ### Added
 - A ninth room, **Long chant**: a ritual circle of scholars under a stormy sky,
   with arcs of light between the towers and glowing sigils in the dark, while Radio
