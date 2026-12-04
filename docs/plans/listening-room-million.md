@@ -99,6 +99,18 @@ Acceptance:
 14. Evidence: screenshots of a room at day, golden hour and night, and in each season,
     and short audio renders of several scores, under the session scratchpad.
 
-## Results
+## Results (2026-12-04, feat/million)
 
-Recorded after implementation; see the end of this file.
+- Unit oracles: `tests/test_listening_million.py`, 26 tests, all pass (criteria 1–4, 6, 8–12 at the data level;
+  published sunrise/sunset for New York, Sydney, Helsinki and London within 10 min; polar day and night).
+- GUI acceptance: `scripts/listening-dev.sh acceptance OUT million`, 22 checks, all pass
+  (`tests/probes/expected/million.checks`): grade luminance and warmth on the real window, weather confined to the
+  painting's windows, frame clock only with motion and on Now, the switch, the Rooms line, the Mix's Room score,
+  Listen's score list and the failure card's Play the room's score.
+- Criterion revision, H4c (weather confinement on the screenshot). R0 mapped the painting's windows from widget
+  bounds without the window frame's offset in the screenshot and failed (6 stray pixels, then 109 with a looser
+  clip). R1 adds the surface offset (`get_surface_transform`) and keeps a 1–2 px antialiasing margin; the
+  implementation also changed from a GSK clip to arithmetic clipping of each dot, so confinement no longer
+  depends on the renderer. The unit oracle (Pillow rendition, zero tolerance) was unchanged throughout.
+- Scores: render 1.6–2.1 s per room on the dev host, RMS −23.0 dBFS, peaks −4.4 to −6.8 dBFS, 150 s, about
+  1.5–1.9 MB each as Ogg Vorbis. Whether they are *good* music is a listening judgement the oracles cannot make.
