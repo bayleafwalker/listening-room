@@ -112,5 +112,28 @@ Acceptance:
   clip). R1 adds the surface offset (`get_surface_transform`) and keeps a 1–2 px antialiasing margin; the
   implementation also changed from a GSK clip to arithmetic clipping of each dot, so confinement no longer
   depends on the renderer. The unit oracle (Pillow rendition, zero tolerance) was unchanged throughout.
+  The screenshot oracle's terms: a pixel changes when its summed RGB difference between two shots 1.5 s apart
+  exceeds 24; only the top 50 % of the window is judged; regions are mapped with `cover_rect` at scale 1
+  (no HiDPI on the probe's Xvfb). R2 (review): weather moved to After hours (Midnight library's windows show
+  rain and now get none), and a zero-tolerance unit oracle drives the real `HoursLayer._weather` draw path with
+  a recording snapshot (1e-3 px for Graphene's float32).
+- Criterion revision, 10 (seamless loop). R0 compared the wrap's step with the 99.9th percentile of all steps
+  and passed scores whose drone partials did not complete whole cycles in the loop (after-hours ran 13874.79
+  cycles), so the phase jumped at every wrap: a click. A tighter step percentile does not discriminate (the
+  fixed renders' wrap steps sit at 0.5–1.2 times the local 90th percentile, the broken ones at 0.4–1.5). R1
+  fits a linear predictor on the 4000 samples before the wrap and compares its worst residual across the wrap
+  with the 99th percentile of its residuals before it: the broken full-length scores gave 3.2–34 on eight of
+  nine rooms (northern-quiet's jump happened to be small, 0.9), the fixed ones stay below 1.5; the limit is
+  2.5, with an injected 55.37 Hz partial as the positive control. The drone now rounds each partial to
+  k/seconds, and the score version is 2, so cached v1 scores are re-made.
+- Review fixes (R2, 2026-12-04): TZ is used as given (TZ=UTC, TZ=, CET, EST5EDT name no place and the clock
+  decides); UTC and Etc/* zones never name a place; sunrise and sunset are formatted in the named zone, so DST
+  days are right; Finnish discoveries' weather falls in its open sky (outdoor skies override tuning), outdoor
+  skies were narrowed by eye to clear the tree crowns, and rain windows
+  get no weather; a score of any room id (an imported room's too) keeps its name and kind; cache cleanup matches
+  only `<id>-v<n>.(ogg|wav)` and removes crashed renders' temporary files after five minutes; room ids are
+  `[a-z0-9-]`; a render stops within 0.1 s of its cancel; the output format is looked up once. The probes run
+  through `scripts/listening-dev.sh` see a fixed hour (`LISTENING_HOURS_AT`, a summer afternoon in Helsinki:
+  no grade, no weather), so pre-existing screenshots no longer depend on the wall clock.
 - Scores: render 1.6–2.1 s per room on the dev host, RMS −23.0 dBFS, peaks −4.4 to −6.8 dBFS, 150 s, about
   1.5–1.9 MB each as Ogg Vorbis. Whether they are *good* music is a listening judgement the oracles cannot make.

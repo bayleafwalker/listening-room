@@ -6,6 +6,11 @@ Screenshots of every hour and season are written to OUTDIR as evidence.
 
 Readings:
 * Pixel oracles read the scene area of a screenshot (the top half of Now, above the text and controls).
+* Weather is checked in After hours (a cloud sky); Midnight library's windows show rain, so it has none.
+* H4c's oracle: two screenshots 1.5 s apart, a pixel "changes" when its summed RGB difference exceeds 24; only
+  the top 50 % of the window is judged (the text and controls below may change on their own); the painting's
+  regions are mapped with cover_rect at scale 1 (the probe's Xvfb has no HiDPI scaling) plus the window frame's
+  offset (get_surface_transform), with a 1-2 px antialiasing margin.
 * The weather confinement check uses the still painting (Moving picture off) so that the scene loop's own motion
   cannot be mistaken for weather; the layer is told motion is allowed directly, as Now does when the loop plays.
 
@@ -105,6 +110,13 @@ def run(env):
     layer.refresh()
     env.pump(.5)
     check('H5a with the still painting (no motion) no frame clock runs', not layer.clock, layer.status())
+    check('H4e no snow in windows that already show rain (Midnight library)', not layer.seeds and not layer.regions,
+          layer.status())
+    settings(keep_controls=True)        # the header controls must not fade between the two weather shots
+    env.service.execute('enter', {'room_id': 'after-hours', 'with_view': True})
+    env.settle(1.5)
+    window.show_now()
+    env.pump(1.0)
     original = layer.update
     layer.update = lambda view, enabled, motion, now=None: original(view, enabled, True, now)
     layer.update(layer.view_id, True, True)
@@ -134,7 +146,7 @@ def run(env):
     top = int(height * .5)
     stray = changed[:top] & ~allowed[:top]
     ys, xs = stray.nonzero()
-    check('H4c snow changes pixels only inside the painting\'s windows', changed[:top].any() and not stray.any(),
+    check('H4c snow changes pixels only inside the painting\'s sky', changed[:top].any() and not stray.any(),
           (int(changed[:top].sum()), int(stray.sum()), list(zip(xs[:8].tolist(), ys[:8].tolist())),
            [tuple(round(v, 3) for v in r) for r in layer.regions], (ox, oy, dw, dh)))
     for season, phase in (('autumn', 'day'), ('spring', 'golden-morning'), ('summer', 'night')):
@@ -172,8 +184,8 @@ def run(env):
         found[0].emit('clicked')
         env.settle(1.0)
     sent = [args for action, args in env.commands(mark) if action == 'layer']
-    check('S12b ... and it selects score-midnight-library as a local ambience through the existing layer command',
-          any(a.get('source_id') == 'score-midnight-library' and a.get('kind') == 'local' and a.get('action') == 'select'
+    check('S12b ... and it selects score-after-hours as a local ambience through the existing layer command',
+          any(a.get('source_id') == 'score-after-hours' and a.get('kind') == 'local' and a.get('action') == 'select'
               for a in sent), sent)
     window.sheet.set_open(False)
     env.pump(.5)

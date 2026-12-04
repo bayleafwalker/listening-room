@@ -11,14 +11,15 @@ All notable changes are recorded here. The format follows
   elevation, sunrise and sunset come from the clock and the coordinates the tz database gives your time
   zone (no network, no location request); without a usable time zone the clock decides. The season adds
   slow weather inside the painting's own windows and skies: snow, falling leaves, petals, or fireflies on
-  summer nights (at most 60 particles, fireflies glow below 1 Hz). Reduced motion keeps the grade and
+  summer nights (at most 60 particles, fireflies glow below 1 Hz); a window that already shows rain gets none. Reduced motion keeps the grade and
   stills the weather; the frame clock runs only while Now is on screen. Rooms names the hour ("Evening in
   Helsinki · sunset 15:19 · winter"). Preferences → Scene and motion → Follow the hour and season (on by
   default). `listening-roomctl inspect` reports `room_hours`.
 - Every room has its own original score, generated from a seed per room (key, mode, tempo, chord
   progression and instruments; a seeded profile for any other room): a seamless stereo loop of 150 s at
   about −23 dBFS, made on this computer on first use in a separate process and cached under
-  `$XDG_CACHE_HOME/listening-hub/scores/` (Ogg Vorbis, about 1 MB each). The Mix offers **Room score**
+  `$XDG_CACHE_HOME/listening-hub/scores/` (Ogg Vorbis, about 1.5–1.9 MB each); Back or Cancel stops a render
+  at once. Imported and local rooms have scores too. The Mix offers **Room score**
   when no ambience plays, Listen lists the scores with the offline sounds, and a room whose music cannot
   start offers **Play the room's score**. `listening-roomctl inspect` reports `room_scores`.
 - `docs/plans/listening-room-million.md`: what a studio with a large budget would build, ranked by wow per

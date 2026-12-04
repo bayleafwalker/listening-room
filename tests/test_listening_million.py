@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import zoneinfo
@@ -21,6 +22,21 @@ from PIL import Image, ImageDraw  # noqa: E402
 import atmosphere_catalogue  # noqa: E402
 import room_hours  # noqa: E402
 import room_score  # noqa: E402
+
+
+def seam_ratio(x, order=32, span=4000, probe=32):
+    """How unexpected the loop's wrap is: a linear predictor fitted on the last `span` samples predicts the
+    first `probe` samples across the wrap; the worst residual there over the 99th percentile of its residuals
+    inside the signal. A seamless loop stays near 1; a phase jump in any steady partial (a click) does not."""
+    worst = 0.0
+    for channel in range(x.shape[1]):
+        y = np.concatenate([x[-span - order:, channel], x[:probe, channel]]).astype(float)
+        rows = np.lib.stride_tricks.sliding_window_view(y[:-1], order)
+        target = y[order:]
+        coef, *_ = np.linalg.lstsq(rows[:span], target[:span], rcond=None)
+        residual = np.abs(rows @ coef - target)
+        worst = max(worst, residual[span:].max() / np.percentile(residual[:span], 99))
+    return worst
 
 
 def minutes(text):
@@ -93,6 +109,52 @@ class SunTests(unittest.TestCase):
         with patch.dict(os.environ, {'TZ': ':America/New_York'}):
             self.assertEqual(room_hours.zone_name(), 'America/New_York')
 
+    def test_tz_is_used_as_given_so_utc_and_posix_rules_name_no_place(self):
+        # The clock follows TZ; the place must too, never /etc/localtime behind TZ's back.
+        afternoon = dt.datetime(2026, 12, 4, 13, 0, tzinfo=dt.timezone.utc)
+        for value in ('UTC', '', 'CET', 'EST5EDT', 'EST+5', '<+03>-3'):
+            with patch.dict(os.environ, {'TZ': value}):
+                zone = room_hours.zone_name()
+                self.assertEqual(zone, value or None, value)
+                state = room_hours.state(afternoon)
+                self.assertEqual((state['source'], state['place']), ('clock', ''), value)
+                self.assertNotIn(' in ', room_hours.words(state, afternoon), value)
+
+    def test_probes_can_pin_the_hour(self):
+        with patch.dict(os.environ, {'LISTENING_HOURS_AT': '2026-06-21T13:00:00+03:00 Europe/Helsinki'}):
+            state = room_hours.state()
+            self.assertEqual((state['phase'], state['season'], state['place']), ('day', 'summer', 'Helsinki'))
+            self.assertIsNone(room_hours.weather(state['season'], state['phase']))     # nothing drawn: day, no weather
+            self.assertTrue(room_hours.words(state).startswith('Afternoon in Helsinki'))
+        for bad in ('', 'yesterday', '2026-06-21T13:00:00'):
+            with patch.dict(os.environ, {'LISTENING_HOURS_AT': bad}):
+                self.assertEqual(room_hours.pinned(), (None, None), bad)
+
+    def test_utc_and_etc_zones_have_no_place(self):
+        for zone in ('UTC', 'Etc/GMT+3', 'Etc/UTC', 'GMT'):
+            self.assertEqual(room_hours.place_name(zone), '', zone)
+        self.assertEqual(room_hours.place_name('America/New_York'), 'New York')
+
+    def test_a_missing_zone_table_lets_the_clock_decide(self):
+        room_hours.zone_coordinates.cache_clear()
+        try:
+            with tempfile.TemporaryDirectory() as empty, patch.object(room_hours, '_tab_dirs', return_value=[Path(empty)]):
+                state = room_hours.state(dt.datetime(2026, 12, 4, 23, 0, tzinfo=zoneinfo.ZoneInfo('Europe/Helsinki')),
+                                         'Europe/Helsinki')
+                self.assertEqual((state['source'], state['phase'], state['place']), ('clock', 'night', ''))
+        finally:
+            room_hours.zone_coordinates.cache_clear()
+
+    def test_sunrise_on_a_dst_day_uses_the_zone_not_a_fixed_offset(self):
+        # Helsinki moves to summer time at 03:00 on 2027-03-28; at 01:30 the offset is still +02:00.
+        helsinki = zoneinfo.ZoneInfo('Europe/Helsinki')
+        early = dt.datetime(2027, 3, 28, 1, 30, tzinfo=helsinki).astimezone()     # a fixed-offset clock
+        state = room_hours.state(early.astimezone(dt.timezone(dt.timedelta(hours=2))), 'Europe/Helsinki')
+        rise, set_ = room_hours.sun_times(*room_hours.zone_coordinates('Europe/Helsinki'), dt.date(2027, 3, 28), helsinki)
+        self.assertEqual(state['sunrise'], rise.strftime('%H:%M'))
+        self.assertEqual(state['sunset'], set_.strftime('%H:%M'))
+        self.assertTrue(state['sunrise'].startswith('07:'), state['sunrise'])     # published: 07:04 EEST
+
 
 class PhaseTests(unittest.TestCase):
     """2. Phases and seasons."""
@@ -159,13 +221,28 @@ class GradeTests(unittest.TestCase):
 class WeatherTests(unittest.TestCase):
     """4. Weather in the right places."""
 
-    def test_regions_come_from_the_paintings_own_windows_and_skies(self):
-        library = room_hours.sky_regions('room-midnight-library')
-        self.assertTrue(library)
-        self.assertTrue(all(r[1] < .6 for r in library))       # the tall windows, not the fireplace
+    def test_regions_come_from_the_paintings_own_skies(self):
+        lounge = room_hours.sky_regions('room-after-hours')
+        self.assertEqual(lounge, [(0.23, 0.02, 0.76, 0.34)])              # its tuned cloud sky
         self.assertEqual(room_hours.sky_regions('room-velvet-circuit'), [])   # a windowless lounge
-        self.assertEqual(room_hours.sky_regions('room-northern-quiet'), [(0.0, 0.0, 1.0, 0.42)])
+        self.assertEqual(room_hours.sky_regions('room-northern-quiet'), list(room_hours.OUTDOOR['northern-quiet']))
         self.assertTrue(room_hours.sky_regions('scene-long-chant-ritual'))
+
+    def test_outdoor_sky_overrides_tuning_smoke(self):
+        # Finnish discoveries tunes chimney smoke; its weather belongs in the open sky, not above the chimney.
+        import visual_scenes
+        effects = visual_scenes.SCENES['room-finnish-discoveries']['effects']
+        self.assertIn('smoke', [effect['kind'] for effect in effects])
+        self.assertEqual(room_hours.sky_regions('room-finnish-discoveries'),
+                         list(room_hours.OUTDOOR['finnish-discoveries']))
+
+    def test_no_weather_where_the_scene_already_shows_rain(self):
+        for room in ('room-midnight-library', 'room-night-drive'):
+            import visual_scenes
+            self.assertIn('rain', [effect['kind'] for effect in visual_scenes.SCENES[room]['effects']])
+            self.assertEqual(room_hours.sky_regions(room), [], room)
+        rainy = [{'kind': 'rain', 'rect': (0.1, 0.1, 0.4, 0.5)}, {'kind': 'cloud', 'rect': (0.5, 0.0, 0.9, 0.3)}]
+        self.assertEqual(room_hours.sky_regions('room-somewhere', rainy), [(0.5, 0.0, 0.9, 0.3)])
         self.assertEqual(room_hours.sky_regions('scene-somebody-elses'), [])
         self.assertEqual(room_hours.sky_regions(None), [])
 
@@ -185,6 +262,42 @@ class WeatherTests(unittest.TestCase):
                 self.assertFalse((changed & ~mask).any(), (season, t))
                 if season == 'winter':
                     self.assertTrue(changed.any())
+
+    def test_the_window_draw_path_never_leaves_its_regions(self):
+        """Zero tolerance on the real HoursLayer._weather: every rectangle it draws lies in its region's
+        place in the widget, for a cropped (cover-fit) painting, every weather kind and many instants."""
+        from types import SimpleNamespace
+        import next_hours
+
+        class Recorder:
+            def __init__(self):
+                self.rects = []
+            def push_rounded_clip(self, rounded):
+                self.rects.append(('clip', rounded.bounds))
+            def append_color(self, _color, rect):
+                self.rects.append(('fill', rect))
+            def pop(self):
+                pass
+
+        regions = [(0.45, 0.1, 0.7, 0.55), (0.0, 0.0, 0.2, 0.2), (0.9, 0.85, 1.0, 1.0)]
+        paintable = SimpleNamespace(get_intrinsic_aspect_ratio=lambda: 16 / 9)
+        for kind in room_hours.PARTICLE_STYLE:
+            for width, height in ((1200, 800), (700, 900)):
+                ox, oy, dw, dh = room_hours.cover_rect(16 / 9, 1, width, height, (.5, .42))
+                boxes = [(ox + x0 * dw, oy + y0 * dh, ox + x1 * dw, oy + y1 * dh) for x0, y0, x1, y1 in regions]
+                for t in np.linspace(0, 90, 23):
+                    layer = SimpleNamespace(scene=SimpleNamespace(picture=SimpleNamespace(paintable=paintable, focal=(.5, .42))),
+                                            kind=kind, regions=regions, seeds=room_hours.particle_seeds(kind, regions),
+                                            started=time.monotonic() - t, frames=0)
+                    recorder = Recorder()
+                    next_hours.HoursLayer._weather(layer, recorder, width, height)
+                    for _what, rect in recorder.rects:
+                        x0, y0 = rect.get_x(), rect.get_y()
+                        x1, y1 = x0 + rect.get_width(), y0 + rect.get_height()
+                        # 1e-3 px: Graphene stores float32; no pixel can spill.
+                        self.assertTrue(any(a - 1e-3 <= x0 and x1 <= c + 1e-3 and b - 1e-3 <= y0 and y1 <= d + 1e-3
+                                            for a, b, c, d in boxes), (kind, width, t, (x0, y0, x1, y1)))
+                    self.assertEqual(layer.frames, 1)
 
     def test_particle_counts_are_bounded_and_fireflies_glow_slowly(self):
         huge = [(0, 0, 1, 1)] * 6
@@ -293,13 +406,25 @@ class ScoreTests(unittest.TestCase):
         self.assertLessEqual(abs(rms - room_score.TARGET_DBFS), 3)
         self.assertLessEqual(peak, -3)
         self.assertLess(np.abs(x.mean(axis=0)).max(), 1e-3)
-        steps = np.abs(np.diff(x, axis=0))
-        self.assertLessEqual(np.abs(x[0] - x[-1]).max(), np.percentile(steps, 99.9))   # a seamless loop
         # Level rises (6 dB within 100 ms windows) at most 3 a second, never a pumping or flashing level.
         window = room_score.RATE // 10
         level = 20 * np.log10(np.sqrt(np.mean(x[:x.shape[0] // window * window].reshape(-1, window, 2) ** 2, axis=(1, 2))) + 1e-9)
         rises = np.sum(np.diff(level) > 6)
         self.assertLessEqual(rises / (x.shape[0] / room_score.RATE), 3)
+
+    def test_every_score_loops_without_a_click(self):
+        # R1 of criterion 10's seam oracle (R0 compared one step with the 99.9th percentile of all steps and
+        # missed a drone phase jump). The fitted predictor's residual across the wrap: the unrounded drone gave
+        # 3.2-34 on eight of the nine full-length scores; seamless ones stay below 1.5. Full length, because a
+        # partial's phase error at the wrap depends on the loop's length.
+        for room in self.ROOMS:
+            self.assertLess(seam_ratio(room_score.render(room)), 2.5, room)
+
+    def test_the_seam_oracle_hears_a_click(self):
+        x = room_score.render('velvet-circuit', seconds=30, rate=16000)
+        t = np.arange(x.shape[0]) / 16000
+        clicked = x + (0.02 * np.sin(2 * np.pi * 55.37 * t))[:, None]       # 55.37 Hz: not whole cycles in 30 s
+        self.assertGreater(seam_ratio(clicked), 2.5)
 
     def test_ensure_renders_once_atomically_and_reuses_the_cache(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_CACHE_HOME': folder}):
@@ -319,8 +444,44 @@ class ScoreTests(unittest.TestCase):
                 self.assertEqual(room_score.ensure('room-long-chant'), path)
                 run.assert_not_called()
             self.assertEqual(path.stat().st_mtime_ns, stamp)
-            with self.assertRaises(ValueError):
-                room_score.ensure('../escape')
+            for bad in ('../escape', '*', 'Upper', '', '-x', 'a/b'):
+                with self.assertRaises(ValueError, msg=bad):
+                    room_score.ensure(bad)
+
+    def test_cleanup_touches_only_this_rooms_versions_and_old_orphans(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_CACHE_HOME': folder}):
+            directory = room_score.cache_directory()
+            directory.mkdir(parents=True)
+            names = ['night-v0.ogg', 'night-v7.wav', 'night-drive-v0.ogg', 'night-v0.ogg.bak', 'nightly-v1.ogg',
+                     '.night-v1abc.ogg', '.night-drive-v1xyz.ogg', '.other-v1new.ogg']
+            for name in names:
+                (directory / name).write_bytes(b'x')
+            old = time.time() - 3600
+            for name in ('.night-v1abc.ogg', '.night-drive-v1xyz.ogg'):
+                os.utime(directory / name, (old, old))
+            keep = room_score.path_for('night')
+            room_score._tidy('night', keep)
+            left = sorted(p.name for p in directory.iterdir())
+            self.assertEqual(left, sorted(['night-drive-v0.ogg', 'night-v0.ogg.bak', 'nightly-v1.ogg', '.other-v1new.ogg']))
+
+    def test_a_render_stops_promptly_when_cancelled(self):
+        import threading
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_CACHE_HOME': folder}):
+            cancel = threading.Event()
+            threading.Timer(.3, cancel.set).start()
+            started = time.monotonic()
+            with self.assertRaisesRegex(ValueError, 'cancelled'):
+                room_score.ensure('long-chant', cancel_event=cancel)
+            self.assertLess(time.monotonic() - started, 1.5)
+            self.assertFalse(room_score.path_for('long-chant').exists())
+
+    def test_the_output_format_is_looked_up_once(self):
+        room_score._extension.cache_clear()
+        import soundfile
+        with patch.object(soundfile, 'available_formats', wraps=soundfile.available_formats) as formats:
+            for _ in range(5):
+                room_score.path_for('night-drive')
+            self.assertLessEqual(formats.call_count, 1)
 
     def test_scores_reach_the_catalogue_without_changing_the_offline_sounds(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_CACHE_HOME': folder}):
@@ -330,9 +491,14 @@ class ScoreTests(unittest.TestCase):
             self.assertTrue(all(item['kind'] == 'local' and item['license'] == 'CC0-1.0' for item in scores))
             self.assertFalse(any(Path(item['url']).exists() for item in scores))     # listing renders nothing
             self.assertEqual(atmosphere_catalogue.find('score-night-drive')['name'], 'Room score · Night drive')
+            other = atmosphere_catalogue.find('score-local-winter-lake')       # an imported room's score
+            self.assertEqual((other['name'], other['kind'], other['source_id']),
+                             ('Room score · Winter lake', 'local', 'score-local-winter-lake'))
+            self.assertTrue(other['url'].endswith('local-winter-lake-v%d.%s' % (room_score.VERSION, room_score._extension())))
+            self.assertIsNone(atmosphere_catalogue.find('score-../x'))
             with patch.object(room_score, 'ensure', return_value=Path(folder) / 'x.ogg') as ensure:
                 item = atmosphere_catalogue.source('score-night-drive')
-                ensure.assert_called_once_with('night-drive')
+                ensure.assert_called_once_with('night-drive', None)
                 self.assertEqual(item['url'], str(Path(folder) / 'x.ogg'))
 
 
@@ -360,6 +526,10 @@ class ScoreSessionTests(unittest.TestCase):
             audio_layers._save_source({'kind': 'local', 'source_id': 'score-after-hours'})
             found = audio_layers._source()
             self.assertEqual(found.get('name'), 'Room score · After hours')
+            audio_layers._save_source({'kind': 'local', 'source_id': 'score-local-winter-lake', 'window_open': 40})
+            found = audio_layers._source()
+            self.assertEqual((found.get('kind'), found.get('name'), found.get('window_open')),
+                             ('local', 'Room score · Winter lake', 40))
 
 
 if __name__ == '__main__':
