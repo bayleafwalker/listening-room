@@ -1,4 +1,5 @@
 # O11F-OBSERVE acceptance (tests/probes/listening-o11fo-acceptance.py), written by the independent acceptance author.
+# Revision 2026-12-04 (ninth room, released changelog entries): see docs/plans/listening-room-worldwindow-scenes.md, "older probes after the ninth room".
 # This is the TARGET: every check passes on the finished outcome. On main 6f9c7a3 (2.7.0) the report does not exist, so
 # N1, A1-A4, N2, X1-X5 (cross-process), G1-G4, L1-L4, R1-R6, P1, T1-T4 and C1 fail; N1b, A0, A7, A8 (the probe's own ground truth and the
 # no-side-effect checks), the child-health checks and T5-T8 (source_tree behaviours that already hold) pass.
@@ -68,7 +69,7 @@ reuse: the child reported all its oracles and exited 0
 K8 a status reader holding the window's lock file when the window first reports does not leave the window unreported: a moment after it lets go, with the loop on screen, inspect reports shedding active
 racy: the child finished without a crash or hang
 racy: the child reported all its oracles and exited 0
-K10 with a reader holding the window's lock through 4 sheds and 2 resumes and then letting go, the report catches up to the latest counts and says active (nothing stale or out of order)
+K10 with a reader holding the window's lock through @@ sheds and @@ resumes and then letting go, the report catches up to the latest counts and says active (nothing stale or out of order)
 K11 and the report keeps tracking afterwards: a further shed is reported
 K12 while a reader held the lock for 6 s with the status write retrying, the status thread used at most 150 ms of CPU: no busy spin (author-set limit)
 K13 while the status write retried, the GTK main loop kept running: its longest gap was no more than 1.5 s over the same work done with no reader holding the lock (author-set margin)
@@ -90,4 +91,4 @@ T5 source_tree: the dev loop's PYTHONPATH export alone is not a choice: LISTENIN
 T6 source_tree: the PYTHONPATH export alone, no LISTENING_HUB_SOURCE: the default tree
 T7 source_tree: another tree only exported on PYTHONPATH (never put first on sys.path by the caller) is not a choice either: LISTENING_HUB_SOURCE wins
 T8 source_tree: control, a --source tree that is not on PYTHONPATH still wins over LISTENING_HUB_SOURCE
-C1 the CHANGELOG [Unreleased] section records the inspect addition: scene-loop shedding status
+C1 the CHANGELOG records the inspect addition (scene-loop shedding status) under [Unreleased] or [2.7.1], the release that shipped it

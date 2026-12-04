@@ -1350,11 +1350,16 @@ def run_parent(args):
         summary['tree'] = tree_checks(check, repo)
     if 'notes' in parts:
         # A source-text check, on purpose: the CHANGELOG is documentation, it has no behaviour to drive.
+        # Revision at release (acceptance author, 2026-12-04, as O13W's): 2.7.1 moved the entry from [Unreleased] to
+        # [2.7.1], the release that shipped it, and C1 failed. The entry is accepted in either section, not in any other.
         text = (Path(repo) / 'CHANGELOG.md').read_text()
-        match = re.search(r'## \[Unreleased\](.*?)(?=\n## \[|\Z)', text, re.S)
-        section = (match.group(1) if match else '').lower()
-        check('C1 the CHANGELOG [Unreleased] section records the inspect addition: scene-loop shedding status',
-              'inspect' in section and 'shed' in section, section[:300])
+        sections = {m.group(1): m.group(2).lower()
+                    for m in re.finditer(r'## \[([^\]]+)\](.*?)(?=\n## \[|\Z)', text, re.S)}
+        found = [name for name in ('Unreleased', '2.7.1')
+                 if 'inspect' in sections.get(name, '') and 'shed' in sections.get(name, '')]
+        check('C1 the CHANGELOG records the inspect addition (scene-loop shedding status) under [Unreleased] or [2.7.1], '
+              'the release that shipped it', bool(found),
+              found or {n: sections.get(n, '')[:300] for n in ('Unreleased', '2.7.1')})
     summary['uptime_end'] = uptime()
     (output / 'o11fo-acceptance.json').write_text(json.dumps(checks, indent=1))
     (output / 'o11fo-summary.json').write_text(json.dumps(summary, indent=1, default=str))

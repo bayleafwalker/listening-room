@@ -310,7 +310,8 @@ reason; it is never silently weakened.
 9. **Keyboard and accessibility.** Every probe flow completes with the keyboard only.
    Icon-only buttons have accessible names. Focus is visible over art.
 10. **Contrast.** Text over art reaches 4.5:1 against the 90th-percentile luminance of
-    the pixels behind it, in all eight rooms. The probe samples this from screenshots.
+    the pixels behind it, in every built-in room (eight when written; nine since 2.8.0, see
+    the revision below). The probe samples this from screenshots.
 11. **Adaptive.** At 1200, 800 and 420 px widths there is no horizontal scroll and no
     clipped control. Below 560 px the mini layout shows.
 12. **Reduced motion.** No moving scene in the app or in the Scene window, no idle fade
@@ -321,6 +322,17 @@ reason; it is never silently weakened.
     available, Rooms, preview, Now (radio), Now (library with skip), Mix, layer failure,
     timer running, Listen search, station detail, link sheet, Connections, mini player,
     and reduced motion.
+
+### Acceptance revisions
+
+- 2026-12-04, acceptance author: 2.8.0 added a ninth built-in room, Long chant. The
+  probe (`tests/probes/listening-next-acceptance.py`) already reads the rooms from the
+  catalogue, so it checks Long chant's contrast at both sizes; its expected list
+  (`tests/probes/expected/next.checks`) named eight rooms. On 2.8.0 it reported "3 new,
+  1 missing": `13 contrast long-chant` at 1200x800 and 800x700 (both pass) and the Scene
+  "Change…" menu's 4f instance, whose name lists the views and now ends with "Long chant
+  ritual" (missing: the same name without it). The list is re-recorded for these names
+  only; criterion 10 now says every built-in room instead of eight.
 
 ## Decisions taken
 

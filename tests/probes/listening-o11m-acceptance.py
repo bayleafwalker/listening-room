@@ -124,6 +124,12 @@ STREAMING_MAX = 7         # author: GStreamer streaming threads with 8 loops off
                           # so one loop may stay warm for a quick return (2.5.0: 56)
 PAUSED_MB_PER_LOOP = 10.  # author: memory a paused loop keeps, as the Theil-Sen slope over the 8 off-screen samples:
                           # its still (1440x810 RGBA = 4.7 MB) plus about 5 MB (2.5.0: 42-49 MB per loop)
+# Revision R9 (acceptance author, 2026-12-04): the limits above were written for the 8 catalogue loops of 2.5.0. 2.8.0 added
+# a ninth built-in room, Long chant, with a bundled scene loop: M0 failed on a literal 8, the per-loop arithmetic divided by 7
+# and placed the warm sample at loop 8, and the totals judged 9 loops against 8-loop limits. The count now follows the room
+# catalogue (o10p.catalogue_loop_rooms); per-loop limits are unchanged and a total grows only by the per-loop amount the
+# brief or ruling states for it (H2: 40 MB, criterion 3's per-loop cost; P1r: 3 threads, the author's "<= 3 per loop").
+PAUSED_THREADS_PER_LOOP = 3
 WRAPPERS_PER_PREVIEW = .1  # author: finding 9 (1.2 per preview without video, +3 with) is gone when 20 previews
                            # leave at most 2 more live Python GObject wrappers
 # Finding 8 (author, from the assessment's old build 0750cc4, the cost O9 doubled): median GTK-thread CPU per
@@ -873,8 +879,11 @@ def media(env, step, check, info):
     rooms = o10p.Rooms(env, window)
     catalogue = rooms.loop_cards()
     files = {rooms.loop_of(c) for c in catalogue}
-    check('M0 fixture: 8 catalogue loop rooms with 8 distinct loop files', len(catalogue) == 8 and len(files) == 8,
-          (len(catalogue), len(files)))
+    n_loops = len(o10p.catalogue_loop_rooms())
+    total_mb = o10p.per_loop_scaled(TOTAL_MB, PER_LOOP_MB, n_loops)
+    paused_threads_max = o10p.per_loop_scaled(PAUSED_THREADS_MAX, PAUSED_THREADS_PER_LOOP, n_loops)
+    check('M0 fixture: %d catalogue loop rooms with %d distinct loop files, as the room catalogue lists' % (n_loops, n_loops),
+          len(catalogue) == n_loops and len(files) == n_loops, (len(catalogue), len(files)))
     # Revision (phase 2, 3ac5e81 run 2): under load the cold sample was once taken before the window had finished its
     # own one-time set-up (renderer and disk-cache threads, ~80 MB not yet there: cold 236 MB against 316-323 MB in every
     # other run), which charged that set-up to the media (H2, P1r). The baseline now waits until no thread outside
@@ -909,8 +918,8 @@ def media(env, step, check, info):
     first = points[0]
     loads = [first['load1'], warm['load1']]
     total = warm['rss_mb'] - cold['rss_mb']
-    per_loop = (warm['rss_mb'] - first['rss_mb']) / 7.
-    rss_points = [(i + 1, p['rss_mb']) for i, p in enumerate(points)] + [(8, warm['rss_mb'])]
+    per_loop = (warm['rss_mb'] - first['rss_mb']) / max(1., len(catalogue) - 1.)
+    rss_points = [(i + 1, p['rss_mb']) for i, p in enumerate(points)] + [(len(catalogue), warm['rss_mb'])]
     slope = theil_sen(rss_points[1:])          # the loops after the first, as M2r judges
     worst_total = max(p['rss_mb'] for p in points[1:] + [warm]) - cold['rss_mb']
     result.update(points=points, warm=warm, catalogue_played=played, total_mb=round(total, 1),
@@ -922,22 +931,24 @@ def media(env, step, check, info):
 
     # ---- criterion 3: headroom at load 20+
     loaded = min(loads) >= LOAD_TARGET
-    check('H0 the cost was measured at load %d+ (1-minute load @@ at the first loop, @@ with all 8)' % LOAD_TARGET,
+    check('H0 the cost was measured at load %d+ (1-minute load @@ at the first loop, @@ with all %d)' % (LOAD_TARGET, n_loops),
           loaded, loads, measured=tuple(float(round(v, 1)) for v in loads))
     check('H1 each catalogue loop after the first adds at most %d MB, the O10 way and as a robust slope '
           '(@@ MB per loop, Theil-Sen @@ MB)' % PER_LOOP_MB,
           all_played and loaded and per_loop <= PER_LOOP_MB and slope <= PER_LOOP_MB,
           (cold['rss_mb'], first['rss_mb'], warm['rss_mb'], rss_points, loads),
           measured=(float(round(per_loop, 1)), float(round(slope, 1))))
-    check('H2 the 8 catalogue loops cost under %d MB in total, at every sample after the first loop (@@ MB at the end, '
-          'worst @@ MB)' % TOTAL_MB, all_played and loaded and total < TOTAL_MB and worst_total < TOTAL_MB,
+    check('H2 the %d catalogue loops cost under %d MB in total (%d MB for %d, plus %d MB per further loop), at every '
+          'sample after the first loop (@@ MB at the end, worst @@ MB)'
+          % (n_loops, total_mb, TOTAL_MB, o10p.BUDGET_LOOPS, PER_LOOP_MB),
+          all_played and loaded and total < total_mb and worst_total < total_mb,
           (cold['rss_mb'], [p['rss_mb'] for p in points], warm['rss_mb'], loads),
           measured=(round(total), round(worst_total)))
 
     # ---- criterion 1: what paused loops keep
     step('paused loops let go')
     waited = wait_released(RELEASE_WAIT_S)
-    released = measure('all 8 loops off screen, %.0f s after leaving' % waited)
+    released = measure('all %d loops off screen, %.0f s after leaving' % (n_loops, waited))
     added = released['threads'] - cold['threads']
     added_media = released['non_pool_threads'] - cold['non_pool_threads']
     result.update(released=released, release_wait_s=round(waited, 1))
@@ -952,8 +963,10 @@ def media(env, step, check, info):
     print('SUPERSEDED %s P1 [ORIGINAL, superseded by P1r] with all 8 catalogue loops off screen the media holds at most '
           '%d threads (2.5.0: +80; +%d)' % ('PASS' if all_played and added <= PAUSED_THREADS_MAX else 'FAIL',
                                            PAUSED_THREADS_MAX, added), flush=True)
-    check('P1r with all 8 catalogue loops off screen the media holds at most %d threads, GLib\'s worker pool aside '
-          '(2.5.0: +80; @@)' % PAUSED_THREADS_MAX, all_played and added_media <= PAUSED_THREADS_MAX,
+    check('P1r with all %d catalogue loops off screen the media holds at most %d threads (%d for %d, plus %d per further '
+          'loop), GLib\'s worker pool aside (2.5.0: +80 for 8; @@)'
+          % (n_loops, paused_threads_max, PAUSED_THREADS_MAX, o10p.BUDGET_LOOPS, PAUSED_THREADS_PER_LOOP),
+          all_played and added_media <= paused_threads_max,
           (cold['non_pool_threads'], released['non_pool_threads']), measured='+%d' % added_media)
     # Revisions P2-R1 and P3-R1 (coordinator rulings, phase 2 on dd4985e, O11-DECISIONS.md). P2-R1 leaves out the
     # GstVideoDmabufPool watcher threads (video-dmabuf-po): they belong to the still (P1r still bounds them). P3-R1
@@ -969,7 +982,7 @@ def media(env, step, check, info):
           'loop)' % ('PASS' if all_played and slope <= PAUSED_MB_PER_LOOP else 'FAIL', PAUSED_MB_PER_LOOP, slope),
           flush=True)
     check('P3-R1 a paused loop keeps at most %.0f MB, under half of 2.5.0\'s 42-49 MB (Theil-Sen @@ MB per loop over '
-          'the 8 off-screen samples)' % PAUSED_MB_R1, all_played and slope <= PAUSED_MB_R1,
+          'the %d off-screen samples)' % (PAUSED_MB_R1, n_loops), all_played and slope <= PAUSED_MB_R1,
           rss_points, measured=float(round(slope, 1)))
 
     # ---- criterion 1: returning to a loop that let go, at the host's own load (the brief sets load 20+ for the
@@ -1097,7 +1110,7 @@ def media(env, step, check, info):
     for cycle in range(24):
         if cycle == 4:
             counts.append(wrappers())
-        card = catalogue[cycle % 8]
+        card = catalogue[cycle % len(catalogue)]
         rooms.click(card)
         pump((.6, .9, 1.3)[cycle % 3])
         leave()
@@ -1131,7 +1144,7 @@ def media(env, step, check, info):
           all_played and not sampler['lost'], sorted(sampler['lost']),
           measured=(len(sampler['lost']), len(sampler['seen'])))
     check('D2 no player pipeline is built twice for a loop file, after every loop was shown, let go and shown again '
-          '(@@ built for 8 loop files)', all_played and len(built) <= len(files), collections.Counter(built),
+          '(@@ built for %d loop files)' % len(files), all_played and len(built) <= len(files), collections.Counter(built),
           measured=len(built))
     check('D3 no Gtk.MediaFile with an open file is cleared, re-opened or finalized while the window lives',
           all_played and not hooks.finalized and not hooks.dropped, (hooks.finalized[:8], hooks.dropped[:8]))
