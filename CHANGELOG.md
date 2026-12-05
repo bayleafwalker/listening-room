@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-05
+
 ### Added
 - Rooms keep the hour and the season. On Now the scene is graded by the real light outside: deeper and
   cooler at night, a blue hour at dawn and dusk, warm low sun at golden hour, untouched by day. The sun's
