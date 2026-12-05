@@ -139,7 +139,7 @@ class RoomsPage:
         for widget in (self.hero_when, self.hero_title, self.hero_detail, self.hero_button):
             text.append(widget)
         self.hero.add_overlay(text)
-        self.hero_hour = label('', ['hero-when'], wrap=True)
+        self.hero_hour = label('', ['hero-when', 'hero-hour'], wrap=True)
         self.hero_hour.set_halign(Gtk.Align.END)
         self.hero_hour.set_valign(Gtk.Align.START)
         self.hero_hour.set_justify(Gtk.Justification.RIGHT)

@@ -178,8 +178,8 @@ window.next button.mini-return:focus:focus-visible
 .next .hero-title { font-family: "Newsreader", "Source Serif 4", "Noto Serif", Georgia, serif; font-size: 44px; color: #ffffff; }
 .next.compact .hero-title { font-size: 32px; }
 .next .hero-detail { color: rgba(255,255,255,.88); font-size: 16px; }
-.next .hero-when { color: #ffffff; font-weight: 600; font-size: 12px; background: rgba(0,0,0,.75);
-                   border-radius: 8px; padding: 3px 10px; }   /* the art shows through but cannot pull it under 4.5:1 */
+.next .hero-when { color: #ffffff; font-weight: 600; font-size: 12px; }
+.next .hero-hour { background: rgba(0,0,0,.75); border-radius: 8px; padding: 3px 10px; }   /* over bare art, not the scrim */
 .next .room-card { border-radius: 14px; background: #1f1f23; }
 .next .room-card-title { font-weight: 600; color: #ffffff; }
 .next .room-card-sub, .next .dim-label { color: rgba(255,255,255,.72); }
