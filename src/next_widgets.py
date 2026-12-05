@@ -304,11 +304,13 @@ class ScenePicture(FocalPicture):
         self.source_size = (0, 0)
         self.level = 0
         self._nodes = {}          # (level, width, height) -> the glow's render node
+        self._screen = None       # ((width, height), the tiles resampled to that size)
 
     def set_tiles(self, source_size, tiles):
         self.source_size = tuple(source_size or (0, 0))
         self.tiles = list(tiles or [])
         self._nodes = {}
+        self._screen = None
         if self.level:
             self.queue_draw()
 
@@ -326,28 +328,25 @@ class ScenePicture(FocalPicture):
             self.queue_draw()
 
     def _light_node(self, width, height):
-        """The glow at the current level for this size: one render node, built once per level and size."""
+        """The glow at the current level for this size: one render node, built once per level and size.
+
+        Each tile is resampled once to its on-screen pixels (living_light.screen_tiles), so a frame only
+        blends pixel-aligned, unscaled textures in the renderer's native byte order: no filtering, no
+        conversion and no Python per tile per frame."""
         key = (self.level, width, height)
         node = self._nodes.get(key)
         if node is not None:
             return node
-        source_w, source_h = self.source_size
-        ratio = source_w / source_h
-        draw_w, draw_h = (width, width / ratio) if width / ratio >= height else (height * ratio, height)
-        x0 = -(draw_w - width) * self.focal[0]
-        y0 = -(draw_h - height) * self.focal[1]
-        scale = draw_w / source_w
-        nodes = []
-        for rgba, (tile_w, tile_h), (left, top, right, bottom) in self.tiles:
-            texture = Gdk.MemoryTexture.new(tile_w, tile_h, Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED,
-                                            GLib.Bytes.new(living_light.scaled_rgba(rgba, self.level)), tile_w * 4)
-            bounds = Graphene.Rect().init(x0 + left * scale, y0 + top * scale,
-                                          (right - left) * scale, (bottom - top) * scale)
-            nodes.append(Gsk.TextureScaleNode.new(texture, bounds, Gsk.ScalingFilter.NEAREST))
-        node = Gsk.ContainerNode.new(nodes)
-        if len(self._nodes) > 2 * living_light.LEVELS:     # a resize: the old size's nodes go
+        if self._screen is None or self._screen[0] != (width, height):
             self._nodes.clear()
-        self._nodes[key] = node
+            self._screen = ((width, height), living_light.screen_tiles(
+                self.tiles, self.source_size, width, height, self.focal))
+        nodes = []
+        for alpha, (tile_w, tile_h), (left, top) in self._screen[1]:
+            texture = Gdk.MemoryTexture.new(tile_w, tile_h, Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED,
+                                            GLib.Bytes.new(living_light.scaled_rgba(alpha, self.level)), tile_w * 4)
+            nodes.append(Gsk.TextureNode.new(texture, Graphene.Rect().init(left, top, tile_w, tile_h)))
+        node = self._nodes[key] = Gsk.ContainerNode.new(nodes)
         return node
 
     def do_snapshot(self, snapshot):

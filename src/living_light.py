@@ -550,6 +550,35 @@ def scaled_rgba(rgba, level):
     return bytes(rgba).translate(table)
 
 
+def screen_tiles(tiles, source_size, width, height, focal=(.5, .42)):
+    """Glow tiles resampled to a cover-fitted picture of `width` x `height` pixels.
+
+    `tiles` are (premultiplied white RGBA bytes, (w, h), rect in source pixels). Returns
+    [(premultiplied white 4-byte pixels, (w, h), (left, top))] on whole pixels, inside the widget."""
+    from PIL import Image
+    source_w, source_h = source_size
+    if not source_w or not source_h or not width or not height:
+        return []
+    ratio = source_w / source_h
+    draw_w, draw_h = (width, width / ratio) if width / ratio >= height else (height * ratio, height)
+    x0, y0 = -(draw_w - width) * focal[0], -(draw_h - height) * focal[1]
+    scale = draw_w / source_w
+    placed = []
+    for rgba, (tile_w, tile_h), (left, top, right, bottom) in tiles:
+        box = (round(x0 + left * scale), round(y0 + top * scale), round(x0 + right * scale), round(y0 + bottom * scale))
+        if box[2] <= box[0] or box[3] <= box[1]:
+            continue
+        alpha = Image.frombytes('RGBA', (tile_w, tile_h), bytes(rgba)).getchannel('A')
+        alpha = alpha.resize((box[2] - box[0], box[3] - box[1]), Image.Resampling.BILINEAR)
+        # Clip to the widget: nothing is drawn outside the picture.
+        inside = (max(0, box[0]), max(0, box[1]), min(width, box[2]), min(height, box[3]))
+        if inside[2] <= inside[0] or inside[3] <= inside[1]:
+            continue
+        alpha = alpha.crop((inside[0] - box[0], inside[1] - box[1], inside[2] - box[0], inside[3] - box[1]))
+        placed.append((Image.merge('RGBA', [alpha] * 4).tobytes(), alpha.size, inside[:2]))
+    return placed
+
+
 class LevelSampler:
     """Read the music player's level and run the light envelope, off the GTK thread.
 

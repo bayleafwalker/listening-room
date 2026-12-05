@@ -121,6 +121,16 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(living_light.scaled_rgba(bytes([255] * 4), 0), bytes(4))
 
 
+    def test_screen_tiles_land_on_their_cover_fitted_place(self):
+        # A 100x50 source shown cover-fitted in 100x100: drawn 200x100, cropped 50 px left (focal .5).
+        tile = (bytes([255] * 4) * 100, (10, 10), (50, 20, 60, 30))
+        [(pixels, size, origin)] = living_light.screen_tiles([tile], (100, 50), 100, 100)
+        self.assertEqual((size, origin), ((20, 20), (50, 40)))
+        self.assertEqual(set(pixels), {255})
+        self.assertEqual(living_light.screen_tiles([(bytes(400), (10, 10), (0, 0, 10, 10))], (100, 50), 100, 100), [],
+                         'a tile cropped off screen draws nothing')
+
+
 class ZoneTests(unittest.TestCase):
     def test_light_zone_counts_follow_the_tuning(self):
         self.assertEqual(living_light.zone_count_for_preset('room-midnight-library'), 3)
