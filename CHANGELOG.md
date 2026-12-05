@@ -5,6 +5,22 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Living light no longer tries to follow music from Music Assistant, which it cannot hear: the lights stay
+  still, and the window no longer retries every two seconds. When the app's own music player stops
+  answering, the window looks again a few times, then waits for the next player.
+- Seeking, or the next track loading, no longer turns Living light off for two seconds: the lights rest
+  for that moment and follow the music again.
+- After a room change Living light follows the new room's music player as soon as it plays.
+- Living light starts no extra threads: its once-a-second report no longer starts a thread each time,
+  and no worker thread stays behind after a room's light zones are prepared. Preparing them also takes
+  less memory.
+- Living light no longer starts reading the music during the room dissolve.
+- If the next room's music fails to start during a crossover, the music that keeps playing returns to its
+  full volume.
+- `listening-roomctl inspect` reports Living light more accurately: a closed window says so, and a
+  hidden window or another page keeps saying why the light is idle.
+
 ## [2.9.0] - 2026-12-05
 
 ### Added

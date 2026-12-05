@@ -1222,19 +1222,11 @@ import atexit  # noqa: E402
 atexit.register(_rest_loops_at_exit)
 
 
-_ZONES_POOL = {'pool': None}
-
-
-def _music_socket():
-    """The music player's IPC socket (read on the sampler's worker: it reads the hub's state file)."""
+def _music_socket(name):
+    """The music player's IPC socket, from the socket name the session reported (on the sampler's worker:
+    without a name it reads the hub's state file)."""
     import player_core
-    return player_core.radio_socket()
-
-
-def _zones_pool():
-    if _ZONES_POOL['pool'] is None:
-        _ZONES_POOL['pool'] = pool('living-light-zones')
-    return _ZONES_POOL['pool']
+    return player_core.radio_socket(None if name is None else {'radio_socket': name})
 
 
 class Scene(Gtk.Overlay):
@@ -1253,15 +1245,17 @@ class Scene(Gtk.Overlay):
     # Class defaults, so a Scene made without __init__ (the scene-cost suites' fakes) still works.
     on_now = mapped = minimized = False
     living_enabled, living_reduced, living_music = True, False, False
+    living_player = None    # which music player the level comes from (living_light.player_identity)
     _living_assets = _living_zones = _living_zones_key = _living_applied = _living_request = None
     _living_sampler = _living_last_status = None
-    _living_retry = 0
+    _living_retry = _living_failures = 0
     dissolve_listener = None
     _dissolve_id = _dissolve_start = 0
     _outgoing = None
     base = light = None
     DISSOLVE_FRAME_MS = 16
-    LIVING_RETRY_MS = 2000  # the music player went away while music plays (a room change): look again
+    LIVING_RETRY_MS = 2000  # a sampler ended while the session says this player plays: look again...
+    LIVING_RETRIES = 3      # ...this many times, until a sampler reads a level or the player changes
     def __init__(self, motion_delay_ms=0):
         super().__init__()
         # A preview waits out the double-click time before it attaches its loop: a second click (enter)
@@ -1286,6 +1280,7 @@ class Scene(Gtk.Overlay):
         self.living_enabled = True
         self.living_reduced = False
         self.living_music = False
+        self.living_player = None
         self._living_assets = None
         self._living_zones = None
         self._living_zones_key = None
@@ -1293,6 +1288,7 @@ class Scene(Gtk.Overlay):
         self._living_request = None
         self._living_sampler = None
         self._living_retry = 0
+        self._living_failures = 0
         self._living_last_status = None
         self.dissolve_listener = None   # started() / progress(fraction) / finished(), for overlays that fade along
         self._dissolve_id = 0
@@ -1313,15 +1309,24 @@ class Scene(Gtk.Overlay):
         if media.get_error() is not None:
             scene._fall_back()
 
-    def set_living_context(self, on_now=False, enabled=True, reduced=False, music=False):
-        """Tell the scene where it is and what may drive its lights; cheap when nothing changed."""
-        if (on_now, bool(enabled), bool(reduced), bool(music)) == (
-                self.on_now, self.living_enabled, self.living_reduced, self.living_music):
+    def set_living_context(self, on_now=False, enabled=True, reduced=False, music=False, player=None):
+        """Tell the scene where it is and what may drive its lights; cheap when nothing changed.
+
+        `music` says the app's own music player plays audibly, `player` which player that is: a new
+        player (a room change) gets a new sampler, and the sampler's retries start again."""
+        if (on_now, bool(enabled), bool(reduced), bool(music), player) == (
+                self.on_now, self.living_enabled, self.living_reduced, self.living_music, self.living_player):
             return
+        if (bool(music), player) != (self.living_music, self.living_player):
+            self._living_failures = 0
+            if self._living_retry:
+                GLib.source_remove(self._living_retry)
+                self._living_retry = 0
         self.on_now = bool(on_now)
         self.living_enabled = bool(enabled)
         self.living_reduced = bool(reduced)
         self.living_music = bool(music)
+        self.living_player = player
         self._update_living()
 
     def show_room(self, assets, motion):
@@ -1331,7 +1336,6 @@ class Scene(Gtk.Overlay):
         self._finish_dissolve()
         dissolve = bool(motion and self.on_now and self.key is not None and self.mapped
                         and self.picture.paintable is not None)
-        outgoing = None
         if dissolve:
             # The outgoing layer keeps its frame and its light exactly as they are, so every frame of
             # the change is a blend of the two scenes; the light stops updating for the change.
@@ -1344,6 +1348,8 @@ class Scene(Gtk.Overlay):
             self.base.set_paintable(self.picture.paintable)
             self.base.set_tiles(self.picture.source_size, self.picture.tiles)
             self.base.set_light_level(self.picture.level)
+            # Set before anything below can ask for the light (attaching the loop does): none during the change.
+            self._outgoing = outgoing
             self._stop_living('dissolving', state='idle')
             self.picture.set_opacity(0.)
             if self.dissolve_listener is not None:
@@ -1366,7 +1372,6 @@ class Scene(Gtk.Overlay):
         elif self.want_motion:
             self._attach(assets['loop'])
         if dissolve:
-            self._outgoing = outgoing
             self._dissolve_start = 0
             self._dissolve_id = GLib.timeout_add(self.DISSOLVE_FRAME_MS, Scene._dissolve_tick, self)
         else:
@@ -1416,7 +1421,10 @@ class Scene(Gtk.Overlay):
     # ---- living light -------------------------------------------------------
 
     def _update_living(self):
-        if self.closed or self._outgoing is not None:
+        if self.closed:
+            self._stop_living('closed', state='idle')
+            return
+        if self._outgoing is not None:
             self._stop_living('dissolving', state='idle')
             return
         if not self.on_now:
@@ -1457,14 +1465,38 @@ class Scene(Gtk.Overlay):
         if self._living_applied != (key, aligned):
             self.light.set_tiles(data['size'], [(tile['rgba'], tile['size'], tile['rect']) for tile in data['tiles']])
             self._living_applied = (key, aligned)
-        if self._living_sampler is None:
+        sampler = self._living_sampler
+        if sampler is not None and sampler.player != self.living_player:
+            self._stop_living(None, state=None)     # another player now: sample that one
+            sampler = None
+        if sampler is None:
+            if self._living_retry:
+                return                              # a retry is due; the last report stands
+            if self._living_failures >= self.LIVING_RETRIES:
+                self._stop_living('no level', state='off')
+                return
             self._start_sampler()
         self._publish_living('active', None, zones['zones'])
 
     def _request_zones(self, assets, key):
-        run_async(lambda: living_light.load_zones(assets),
-                  lambda value: self._zones_ready(key, value),
-                  lambda _error: self._zones_ready(key, None), _zones_pool())
+        """Build the zones on a short-lived thread: builds are rare (cached per room), and a
+        persistent worker would be one more thread for the whole life of the window."""
+        ref = weakref.ref(self)
+
+        def build():
+            try:
+                zones = living_light.load_zones(assets)
+            except Exception:   # noqa: BLE001 - a broken still means no zones, never a crash
+                zones = None
+            GLib.idle_add(Scene._zones_built, ref, key, zones)
+        threading.Thread(target=build, name='living-light-zones', daemon=True).start()
+
+    @staticmethod
+    def _zones_built(ref, key, zones):
+        scene = ref()
+        if scene is not None:
+            scene._zones_ready(key, zones)
+        return False
 
     def _zones_ready(self, key, zones):
         if self._living_request != key:
@@ -1480,7 +1512,10 @@ class Scene(Gtk.Overlay):
         ref = weakref.ref(self)
         pending = {'level': None}
         lock = threading.Lock()
-        sampler = living_light.LevelSampler(_music_socket)
+        player = self.living_player
+        name = player[0] if isinstance(player, tuple) and player else None
+        sampler = living_light.LevelSampler(lambda: _music_socket(name))
+        sampler.player = player
 
         def on_level(level):
             with lock:
@@ -1510,16 +1545,18 @@ class Scene(Gtk.Overlay):
         if scene is None or scene._living_sampler is not sampler:
             return False
         scene._stop_living('no level', state='off')
-        # The window says music plays: the player may have been replaced (a room change) or not
-        # be playing yet. Look again shortly; any change of context stops this timer.
-        if scene.living_music and scene.on_now:
+        # The session may not have caught up yet (a pause it has not seen, a player still starting).
+        # A new player, or a change of context, starts a sampler at once; for the same player, look
+        # again a few times. A sampler that read a level earns the player its retries back.
+        scene._living_failures = 0 if sampler.healthy else scene._living_failures + 1
+        if scene.living_music and scene.on_now and scene._living_failures < Scene.LIVING_RETRIES:
             scene._living_retry = GLib.timeout_add(Scene.LIVING_RETRY_MS, Scene._living_retry_due, ref)
         return False
 
     @staticmethod
     def _living_retry_due(ref):
         scene = ref()
-        if scene is not None:
+        if scene is not None and scene._living_retry:
             scene._living_retry = 0
             scene._update_living()
         return False
@@ -1611,7 +1648,7 @@ class Scene(Gtk.Overlay):
         self.closed = True
         self.on_now = False
         self._finish_dissolve()
-        self._stop_living('not on now', state='idle')
+        self._stop_living('closed', state='idle')
         self._drop_media()
 
 

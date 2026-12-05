@@ -305,7 +305,8 @@ class Backend:
         audio = hub.radio_audio_state(current=state)
         music = dict(music or {}, **audio)
         music.update(source_id=state.get('radio_source_id'), name=state.get('radio_name'),
-                     url=state.get('radio_url') or state.get('radio_source_url'))
+                     url=state.get('radio_url') or state.get('radio_source_url'),
+                     player=state.get('radio_socket'))   # which mpv plays: Living light samples that one
         music.setdefault('status', 'Stopped')
         if self.remote:
             import online_services

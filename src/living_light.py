@@ -103,6 +103,21 @@ def music_audible(layer):
     return True
 
 
+def level_source(layer):
+    """Whether audible music comes from the app's own mpv music player (the session names its socket),
+    the only player whose level Living light can read: Music Assistant's players have no socket here."""
+    return (music_audible(layer) and layer.get('kind') != 'music_assistant'
+            and isinstance(layer.get('player'), str) and bool(layer.get('player')))
+
+
+def player_identity(layer):
+    """Which music player a level source is (its socket and source), or None. A new identity means a
+    new player, as after a room change: the window starts a new sampler for it."""
+    if not level_source(layer):
+        return None
+    return (layer['player'], layer.get('source_id'))
+
+
 class Envelope:
     """Bounded, smooth light gain (0-1) from a level (0-1).
 
@@ -320,7 +335,7 @@ SCENE_SIZE = (1440, 810)       # the prepared scene and its reviewed loop
 
 
 def _empty_zones(size=(0, 0), zones=0):
-    return {'zones': zones, 'coverage': 0., 'rgba': None, 'size': size, 'tiles': [], 'scene': None}
+    return {'zones': zones, 'coverage': 0., 'size': size, 'tiles': [], 'scene': None}
 
 
 def _same_aspect(size, target=SCENE_SIZE, tolerance=.01):
@@ -420,8 +435,7 @@ def _zones_record(image, union, regions, tiles=None, core=LIGHT_CORE):
     if tiles is None:
         tile = _tile(image, union, core)
         tiles = [tile] if tile is not None else []
-    return {'zones': regions, 'coverage': coverage, 'rgba': _overlay(image, union),
-            'size': image.size, 'tiles': tiles, 'scene': None}
+    return {'zones': regions, 'coverage': coverage, 'size': image.size, 'tiles': tiles, 'scene': None}
 
 
 def _build_zones(assets):
@@ -537,6 +551,7 @@ def _release_filter(socket_path):
 
 LEVELS = 32                    # the overlay is drawn at one of these opacities (a 0.8 % zone-gain step)
 STATUS_SECONDS = 1.            # the sampler's heartbeat for inspect while active (stale after 3 s)
+UNAVAILABLE_SECONDS = 10.      # mpv may have no level for a while (a seek, a file change, a load): zero, then give up
 
 
 def quantize(opacity):
@@ -588,10 +603,12 @@ class LevelSampler:
     changes, so the GTK thread does work only for a visible change. When the
     player pauses, goes idle or goes away, the light first settles to zero
     (``on_level(0)``), then the worker ends and calls ``on_end(reason)``.
-    ``socket_path`` may be a callable that resolves the music socket: it is
-    resolved on the worker, again after an IPC error (the music player changes
-    on every room change). While running, the worker refreshes the inspect
-    report set with ``report()`` once a second.
+    ``socket_path`` may be a callable that resolves the music socket on the
+    worker. A sampler reads one player: when it goes away (a room change
+    replaces it) the sampler ends, and the window starts one for the next
+    player. While mpv answers but has no level (a seek, a file change), the
+    level is zero for up to UNAVAILABLE_SECONDS. While running, the worker
+    writes the inspect report set with ``report()`` once a second.
     """
 
     def __init__(self, socket_path, rate=SAMPLE_HZ, on_level=None, on_end=None):
@@ -608,6 +625,8 @@ class LevelSampler:
         self._times = collections.deque()
         self._report = None
         self.error = ''
+        self.healthy = False     # it has read a level from the player
+        self.player = None       # which player the window started it for (living_light.player_identity)
 
     def start(self):
         if self.thread is not None and self.thread.is_alive():
@@ -662,9 +681,11 @@ class LevelSampler:
             return last
         rate = round(self.rate(), 1)
         with self.lock:
-            if self._report is not None and not self.stop_event.is_set():
-                value = dict(self._report, rate=rate, sample_rate=rate)
-                publish_status(value)
+            if self._report is None or self.stop_event.is_set():
+                return now
+            value = dict(self._report, rate=rate, sample_rate=rate)
+        # Already off the GTK thread: write it here rather than through another thread.
+        _write_unless_stopped(value, self.stop_event)
         return now
 
     def _settle(self):
@@ -711,7 +732,7 @@ class LevelSampler:
                 return
             with mpv_ipc.shared():
                 checked = beat = float('-inf')
-                retried = False
+                unavailable = None       # since when mpv has had no level for us
                 while not self.stop_event.is_set():
                     now = time.monotonic()
                     try:
@@ -726,22 +747,24 @@ class LevelSampler:
                                 break
                         metadata = mpv_ipc.call(
                             self.socket, ['get_property', 'af-metadata/' + FILTER_LABEL], timeout=.3)
-                    except _ipc_errors() as error:
-                        # The music player may just have been replaced (a room change):
-                        # follow it once, then give up.
+                        unavailable, self.healthy = None, True
+                    except mpv_ipc.Rejected as error:
+                        # mpv answers but has no level now (a seek, a file change, a load): silence, for a while.
                         self.error = str(error) or type(error).__name__
-                        previous = self.socket
-                        self._detach()
-                        if not retried and self._attach() and self.socket != previous:
-                            retried, checked = True, float('-inf')
-                            continue
-                        self._detach()
+                        unavailable = now if unavailable is None else unavailable
+                        if now - unavailable > UNAVAILABLE_SECONDS:
+                            self._publish(0., False, False)
+                            reason = 'error'
+                            break
+                        metadata = None
+                    except (OSError, ValueError, mpv_ipc.Closed) as error:
+                        # The player is gone (replaced by a room change, or it exited).
+                        self.error = str(error) or type(error).__name__
                         self._publish(0., False, False)
                         reason = 'error'
                         break
-                    retried = False
                     level = metadata_level(metadata)
-                    self._publish(level, True, True)
+                    self._publish(level, True, metadata is not None)
                     self._advance(level, True)
                     beat = self._heartbeat(beat)
                     self.stop_event.wait(self.interval)
@@ -784,6 +807,7 @@ def write_status(value):
 
 
 _status_lock = threading.Lock()
+_write_lock = threading.Lock()   # one write at a time: the writer thread's and the sampler's heartbeat
 _status_pending = None   # the newest report not yet written
 _status_writer = None    # the thread writing it; it ends as soon as nothing is pending
 
@@ -807,7 +831,16 @@ def _write_pending():
             if value is None:
                 _status_writer = None
                 return
-        write_status(value)
+        with _write_lock:
+            write_status(value)
+
+
+def _write_unless_stopped(value, stopped):
+    """A sampler's heartbeat, written on its own thread. The check is made under the write lock, so a
+    report the window queues after stopping the sampler is always written after any heartbeat."""
+    with _write_lock:
+        if not stopped.is_set():
+            write_status(value)
 
 
 def flush_status(timeout=2.):
@@ -859,7 +892,7 @@ def inspect_status(snapshot=None, now=None):
     scene = _scene_for_preset(preset)
     zones = len(light_effects(scene))
     music = ((snapshot.get('layers') or {}).get('music') or {})
-    playing = music_audible(music)
+    playing = level_source(music)
     if not bool(settings.get('living_light', True)):
         return _off('preference', zones)
     if bool(settings.get('reduced_motion')):
@@ -869,7 +902,8 @@ def inspect_status(snapshot=None, now=None):
     if scene is not None and zones <= 0:
         return _off('no zones', 0)
     status = read_status(now=now)
-    if status is not None and not status.get('stale'):
+    # The window writes a state that is not active once, on the change; only "active" needs the heartbeat.
+    if status is not None and (not status.get('stale') or status.get('state') in ('idle', 'off')):
         zone_count = status.get('zones')
         if not isinstance(zone_count, int) or isinstance(zone_count, bool):
             zone_count = zones

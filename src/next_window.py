@@ -804,7 +804,8 @@ class NextWindow(Adw.ApplicationWindow):
             on_now=self.page_name == 'now',
             enabled=bool(settings.get('living_light', True)),
             reduced=bool(settings.get('reduced_motion')),
-            music=living_light.music_audible(music))
+            music=living_light.level_source(music),
+            player=living_light.player_identity(music))
 
     def render_timers(self, running):
         self.timer_popover.set_running(bool(running))
