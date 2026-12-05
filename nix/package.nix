@@ -125,6 +125,7 @@ stdenvNoCC.mkDerivation {
       ../CHANGELOG.md   # the CHANGELOG oracles (o11h C1/C2) read it
       ../README.md      # the O13W documentation oracle reads it, and the scene runbook
       ../docs/runbooks
+      ../docs/plans/listening-room-visuals.md   # the O14L documentation oracle (C11) reads its Living light note
     ];
   };
   nativeBuildInputs = [
