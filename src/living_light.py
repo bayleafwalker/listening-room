@@ -664,7 +664,7 @@ class LevelSampler:
         with self.lock:
             if self._report is not None and not self.stop_event.is_set():
                 value = dict(self._report, rate=rate, sample_rate=rate)
-                write_status(value)
+                publish_status(value)
         return now
 
     def _settle(self):
@@ -781,6 +781,41 @@ def write_status(value):
                 os.unlink(name)
     except OSError:
         pass
+
+
+_status_lock = threading.Lock()
+_status_pending = None   # the newest report not yet written
+_status_writer = None    # the thread writing it; it ends as soon as nothing is pending
+
+
+def publish_status(value):
+    """Queue inspect's report without touching the disk: a short-lived writer thread writes the newest
+    value (reports from the GTK thread and the sampler keep their order; superseded ones are skipped)."""
+    global _status_pending, _status_writer
+    with _status_lock:
+        _status_pending = dict(value)
+        if _status_writer is None:
+            _status_writer = threading.Thread(target=_write_pending, name='living-light-status', daemon=True)
+            _status_writer.start()
+
+
+def _write_pending():
+    global _status_pending, _status_writer
+    while True:
+        with _status_lock:
+            value, _status_pending = _status_pending, None
+            if value is None:
+                _status_writer = None
+                return
+        write_status(value)
+
+
+def flush_status(timeout=2.):
+    """Wait for queued reports to be written (tests and shutdown)."""
+    with _status_lock:
+        writer = _status_writer
+    if writer is not None:
+        writer.join(timeout)
 
 
 def read_status(now=None):

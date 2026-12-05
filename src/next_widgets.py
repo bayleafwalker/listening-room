@@ -178,7 +178,8 @@ window.next button.mini-return:focus:focus-visible
 .next .hero-title { font-family: "Newsreader", "Source Serif 4", "Noto Serif", Georgia, serif; font-size: 44px; color: #ffffff; }
 .next.compact .hero-title { font-size: 32px; }
 .next .hero-detail { color: rgba(255,255,255,.88); font-size: 16px; }
-.next .hero-when { color: #ffffff; font-weight: 600; font-size: 12px; }
+.next .hero-when { color: #ffffff; font-weight: 600; font-size: 12px; background: rgba(0,0,0,.6);
+                   border-radius: 999px; padding: 3px 10px; }   /* >= 5.7:1 over any art, even white sky */
 .next .room-card { border-radius: 14px; background: #1f1f23; }
 .next .room-card-title { font-weight: 600; color: #ffffff; }
 .next .room-card-sub, .next .dim-label { color: rgba(255,255,255,.72); }
@@ -1553,7 +1554,7 @@ class Scene(Gtk.Overlay):
             self._living_sampler.report(value)
         if value != self._living_last_status:
             self._living_last_status = value
-            living_light.write_status(value)
+            living_light.publish_status(value)   # never the disk on the GTK thread
 
 
     @staticmethod

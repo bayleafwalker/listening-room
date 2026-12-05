@@ -704,5 +704,21 @@ class InspectTests(unittest.TestCase):
         self.assertEqual(living_light.inspect_status(self.snapshot())['state'], 'idle')
 
 
+    def test_reports_are_written_off_the_calling_thread_newest_first(self):
+        callers = []
+        real = living_light.write_status
+
+        def write(value):
+            callers.append(threading.current_thread())
+            real(value)
+        with mock.patch.object(living_light, 'write_status', write):
+            for zones in (1, 2, 3):
+                living_light.publish_status({'state': 'active', 'rate': 20, 'zones': zones})
+            living_light.flush_status()
+        self.assertTrue(callers)
+        self.assertNotIn(threading.current_thread(), callers)
+        self.assertEqual(living_light.read_status()['zones'], 3)
+        self.assertIsNone(living_light._status_writer, 'the writer thread ends once nothing is pending')
+
 if __name__ == '__main__':
     unittest.main()
