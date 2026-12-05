@@ -144,7 +144,7 @@ class RoomsPage:
         self.hero_hour.set_valign(Gtk.Align.START)
         self.hero_hour.set_justify(Gtk.Justification.RIGHT)
         self.hero_hour.set_xalign(1)
-        self.hero_hour.set_max_width_chars(30)
+        self.hero_hour.set_max_width_chars(46)
         for side in ('top', 'end'):
             getattr(self.hero_hour, 'set_margin_' + side)(18)
         self.hero_hour.set_visible(False)
@@ -307,9 +307,12 @@ class RoomsPage:
             self.hour_minute = minute
             if follow:
                 import room_hours
-                words = room_hours.words(room_hours.state())
-                self.hour_line.set_text(words)
-                self.hero_hour.set_text(words)
+                # Lines break only after a separator, never inside "sunset 15:18" or before a dot; the text stays plain.
+                parts = room_hours.words(room_hours.state()).split(' · ')
+                markup = ' '.join('<span allow_breaks="false">%s</span>' % GLib.markup_escape_text(
+                    part + (' ·' if i < len(parts) - 1 else '')) for i, part in enumerate(parts))
+                self.hour_line.set_markup(markup)
+                self.hero_hour.set_markup(markup)
         self.hour_line.set_visible(follow)
         self.hero_hour.set_visible(follow)
 

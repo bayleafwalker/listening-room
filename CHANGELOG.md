@@ -5,6 +5,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.9.2] - 2026-12-05
+
+### Fixed
+- Rooms: the hour line ("Night in Helsinki · sunset 15:18 · winter") fits on one line in the hero, and on
+  narrow windows it breaks only after a "·", never inside "sunset 15:18" or before a dot.
+
 ## [2.9.1] - 2026-12-05
 
 ### Fixed
