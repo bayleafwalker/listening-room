@@ -285,3 +285,26 @@ ratio (never larger than the poster), with at most 1 px of rounding in each dime
 has to fit 640x360 plus 1 px. "Not a full poster" is kept by a negative control: D3n requires every poster that is
 larger than its cover to fail D3-R1 at its own full size (720x404 for Long chant, 1440x810 for the rendered rooms).
 The original D3 still runs as an uncounted SUPERSEDED line.
+
+### 2026-12-05, acceptance author: o11m R0-R1 kept the 8-loop thread bound
+
+The ninth-room revision above scaled P1r but missed R0-R1, whose name carries no count: its pass condition also
+required the threads the media adds, with the entered room and every loop off screen, to stay within
+`PAUSED_THREADS_MAX` (24, P1's bound written for 8 loops), not P1r's scaled 27.
+
+- Original check: "R0-R1 the entered room played, and with it off screen the media also let go (@@ streaming threads,
+  the still's dmabuf pool watchers aside)"; condition `added non-pool threads <= 24 and streaming_r1 <= 7`.
+- Original failure (test/oracle-rev on f23a0e5, o11m run of 2026-12-05): FAIL at 2 streaming threads (within 7) and
+  +26 non-pool threads over cold (80 vs 54): GstPlay 9, video-dmabuf-po 8, multiqueue0:src 2, gstglcontext 1,
+  gldisplay-event 1, scene-shedding 1, cuda 2, room-session 1, living-light-zones 1. The same run's P1r passed at +24
+  against 27 for the 9 loops alone; the entered room adds its session and Living light threads.
+- New check: "R0-R2 the entered room played, and with it off screen the media also let go: at most 27 threads added
+  (24 for 8, plus 3 per further loop), GLib's worker pool aside, and at most 7 streaming threads, the still's dmabuf
+  pool watchers aside (@@ threads, @@ streaming)". The thread bound is P1r's, scaled by the catalogue's loop count
+  (`o10p.per_loop_scaled`); the per-loop allowance (3) and the streaming bound (7, one loop's set, not per loop) are
+  unchanged, and the bound now shows in the name. R0-R1 still runs as an uncounted SUPERSEDED line.
+- Every other count in o11m was re-read against the catalogue on that run: M0, H0-H2, P1r, P3-R1, D2, C1, C3, C4-R2,
+  B2 gate/refs and T1 report 9 loops and pass. o10p's G0/M0 already follow the catalogue (revision above).
+- Rerun with R0-R2: o11m 73 passed, 0 failed (R0-R2 PASS at 26 threads of 27, 2 streaming; R0 and R0-R1 print as
+  SUPERSEDED FAIL). R1 passed on both runs (worst 46.5 and 37.7 ms). o10p: 52 passed, 2 failed (the known C5 and U1
+  originals); G0 and M0 pass with 9.

@@ -7,6 +7,8 @@
 # C change (health), X1 (the existing start already loads the new stream muted before stopping the old: no gap, never
 # both full), X4 (the existing "previous state is kept"), D3 (main changes rooms at once; with reduced motion it must
 # stay so). Under reduced motion main shows no blank frame; without it main's cut shows ~80 ms of dark frames (D2).
+# L2c is kept running as an ORIGINAL, superseded by L2c-R1 (2026-12-05): its on/off means mixed frames with and without
+# Now's controls (shown 4 s after each play/pause); L2c-R1 takes the same captures over frames with them hidden.
 # Author-set limits: 25 s for music to start, 3 s report lag, 3 s off windows; K1/K2 numbers are the probe host's.
 P0 Velvet circuit is on Now and its music plays from the local stream in a real mpv (probe premise)
 P1 the scene on screen aligns with the room's painting (cover-fit offset found; probe premise)
@@ -17,7 +19,9 @@ L1c no second decoder: every request for the stream comes from mpv, and no other
 L2a louder passages give a brighter mean in the light zones than quiet ones of the same track
 L3a on music the modulation stays comfortable: gain <= 25 %, <= 3 rises/s, no single-frame jump
 L2b with the music paused the zones settle to the unmodulated scene within 1.5 s (there was modulation to settle)
-L2c pixels outside the light zones (with their feather) do not change with the music
+!L2c [ORIGINAL, superseded by L2c-R1] pixels outside the light zones (with their feather) do not change with the music
+L2c-R1 pixels outside the light zones (with their feather) do not change with the music (on and off compared with Now's controls and header hidden in both)
+L2c-R1 control: the same frames with a 3-level leak added outside the zones to the on means fail the confinement oracle (the measurement can see a leak)
 L2d when the music goes silent the zones settle within 1.5 s (they were modulated just before)
 L1d ambience, sound bed and presenter players playing loud do not drive the lights (music paused: zones at rest, no level read from them)
 O1a Preferences > Scene and motion has a "Living light" switch, on by default

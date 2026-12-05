@@ -616,13 +616,19 @@ class Scene:
             flush=True)
         return box, outer, inner, layout
 
-    def capture(self, seconds, box, inner, player=None, small=False, poll=None, keep=False):
-        """Frames for `seconds`: times, zone means (inner mask), mean and std images, playback times, small frames."""
+    def capture(self, seconds, box, inner, player=None, small=False, poll=None, keep=False, quiet=None):
+        """Frames for `seconds`: times, zone means (inner mask), mean and std images, playback times, small frames.
+
+        With `quiet` (a callable) and `keep`, 'quiet_mean'/'quiet_std' are the mean and std images of only the frames
+        for which quiet() held at this and the previous grab (one frame of slack for the draw after a change), and
+        'kept' counts them. 'mean', 'std' and the zone series always take every frame."""
         env = self.env
         context = env.context
         times, zone, ptimes, smalls, polls = [], [], [], [], []
         total = squares = None
         count, last_refresh, last_poll = 0, 0., 0.
+        calm_total = calm_squares = None
+        kept, was_quiet = 0, False
         start = time.monotonic()
         while time.monotonic() - start < seconds:
             while context.pending():
@@ -639,6 +645,14 @@ class Scene:
                 total = frame.astype(np.float64) if total is None else total + frame
                 squares = frame.astype(np.float64) ** 2 if squares is None else squares + frame.astype(np.float64) ** 2
                 count += 1
+                if quiet is not None:
+                    now_quiet = bool(quiet())
+                    if now_quiet and was_quiet:
+                        calm_total = frame.astype(np.float64) if calm_total is None else calm_total + frame
+                        square = frame.astype(np.float64) ** 2
+                        calm_squares = square if calm_squares is None else calm_squares + square
+                        kept += 1
+                    was_quiet = now_quiet
             if small:
                 from PIL import Image
                 smalls.append(np.asarray(Image.fromarray(frame.astype(np.uint8)).resize((128, 72), Image.BOX), float))
@@ -652,8 +666,10 @@ class Scene:
             time.sleep(.01)       # leave the GTK frame clock room to draw; ~50 captures a second
         mean = total / count if count else None
         std = np.sqrt(np.maximum(squares / count - mean ** 2, 0)) if count else None
+        quiet_mean = calm_total / kept if kept else None
+        quiet_std = np.sqrt(np.maximum(calm_squares / kept - quiet_mean ** 2, 0)) if kept else None
         return {'times': times, 'zone': zone, 'mean': mean, 'std': std, 'ptimes': ptimes, 'small': smalls,
-                'polls': polls}
+                'polls': polls, 'quiet_mean': quiet_mean, 'quiet_std': quiet_std, 'kept': kept}
 
 
 def playback_at(ptimes, t):
@@ -823,10 +839,15 @@ def light(rig, check, info, step):
     info('music mpv af: %r' % (state0.get('af'),))
 
     # ---- criterion 2: rest, response, confinement, settle
+    # Every play/pause command shows Now's controls and header for 4 s (the idle fade), and the play and pause icons
+    # differ: L2c-R1 compares on with off only over frames where both are hidden (revision of 2026-12-05).
+    def chrome_hidden():
+        return window.controls.get_opacity() == 0 and window.header.get_opacity() == 0
+
     step('rest and response')
     rig.transport('pause')
     env.pump(2.5)
-    off1 = scene.capture(20., box, inner, player, keep=True)       # a whole 20 s scene loop: rest and its own flicker
+    off1 = scene.capture(20., box, inner, player, keep=True, quiet=chrome_hidden)       # a whole 20 s scene loop: rest and its own flicker
     rest = float(np.mean(off1['zone']))
     noise = float(np.std(oracles.relative(off1['zone'], rest)))
     threshold = max(.02, 3 * noise)
@@ -835,7 +856,7 @@ def light(rig, check, info, step):
     rig.transport('play')
     env.pump(1.5)
     player.command(['seek', 1, 'absolute'])
-    on1 = scene.capture(17., box, inner, player, keep=True)
+    on1 = scene.capture(17., box, inner, player, keep=True, quiet=chrome_hidden)
 
     def phases(capture):
         loud, quiet = [], []
@@ -863,7 +884,7 @@ def light(rig, check, info, step):
     before = [v for t, v in zip(on1['times'], oracles.relative(on1['zone'], rest)) if t > on1['times'][-1] - .6]
     rig.transport('pause')
     settle = scene.capture(4., box, inner)
-    off2 = scene.capture(16., box, inner, keep=True)
+    off2 = scene.capture(16., box, inner, keep=True, quiet=chrome_hidden)
     rest2 = float(np.mean(off2['zone']))
     tolerance = max(.01, 3 * noise)
     settled = oracles.settle_time(settle['times'] + off2['times'], oracles.relative(settle['zone'] + off2['zone'], rest2),
@@ -873,10 +894,34 @@ def light(rig, check, info, step):
           modulated and settled is not None and settled <= oracles.SETTLE_S, (settled, modulated, tolerance))
     rig.transport('play')
     env.pump(1.5)
-    on2 = scene.capture(8., box, inner, keep=True)
+    on2 = scene.capture(8., box, inner, keep=True, quiet=chrome_hidden)
+    # ORIGINAL oracle, kept running (see L2c-R1): its means mix frames with and without Now's controls.
     ok, detail = oracles.confinement([(on1['mean'], off1['mean']), (on2['mean'], off2['mean'])], outer, off1['std'])
-    check('L2c pixels outside the light zones (with their feather) do not change with the music', responds and ok,
-          detail if responds else 'not exercised: the zones did not respond (L2a)')
+    check('L2c [ORIGINAL, superseded by L2c-R1] pixels outside the light zones (with their feather) do not change with '
+          'the music', responds and ok, detail if responds else 'not exercised: the zones did not respond (L2a)')
+    # REVISION L2c-R1: the same oracle and limits on the same captures, each mean and the rest std taken only over
+    # frames with Now's controls and header hidden (equal state); at least 20 such frames in every capture.
+    captures = (off1, on1, off2, on2)
+    kept = [c['kept'] for c in captures]
+    info('L2c-R1 frames with the controls hidden (of all) off1, on1, off2, on2: %s' % (
+        [(c['kept'], len(c['times'])) for c in captures],))
+    if not responds:
+        ok, detail = False, 'not exercised: the zones did not respond (L2a)'
+    elif min(kept) < 20:
+        ok, detail = False, 'not measured: fewer than 20 frames with the controls hidden in a capture %s' % kept
+    else:
+        pairs = [(on1['quiet_mean'], off1['quiet_mean']), (on2['quiet_mean'], off2['quiet_mean'])]
+        ok, detail = oracles.confinement(pairs, outer, off1['quiet_std'])
+        detail = dict(detail, kept=kept)
+        info('L2c-R1 %s' % detail)
+        # Control: the same measurement on these frames must catch a leak of 3 levels (over the static 2-level limit)
+        # added outside the zones to both on means.
+        leak = [(on + 3. * ~outer, off) for on, off in pairs]
+        caught, control = oracles.confinement(leak, outer, off1['quiet_std'])
+        check('L2c-R1 control: the same frames with a 3-level leak added outside the zones to the on means fail the '
+              'confinement oracle (the measurement can see a leak)', not caught, control)
+    check('L2c-R1 pixels outside the light zones (with their feather) do not change with the music (on and off compared '
+          'with Now\'s controls and header hidden in both)', ok, detail)
 
     # the track's digital silence
     step('silence')

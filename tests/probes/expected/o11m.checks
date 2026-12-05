@@ -29,7 +29,9 @@ P1r with all 9 catalogue loops off screen the media holds at most 27 threads (24
 # (P1r still bounds them); a paused loop may keep 20 MB, the still's frame and the dmabuf pool its buffer pins.
 P2-R1 ... and at most 7 GStreamer streaming threads, the still's dmabuf pool watchers aside (2.5.0: 48; @@)
 P3-R1 a paused loop keeps at most 20 MB, under half of 2.5.0's 42-49 MB (Theil-Sen @@ MB per loop over the 9 off-screen samples)
-R0-R1 the entered room played, and with it off screen the media also let go (@@ streaming threads, the still's dmabuf pool watchers aside)
+# R0-R1 [superseded by R0-R2, 2026-12-05] still runs and prints as a SUPERSEDED line, not counted: its thread bound was
+# P1's 8-loop literal (24); with 9 loops it failed at +26 added threads (2 streaming). R0-R2 bounds them as P1r does.
+R0-R2 the entered room played, and with it off screen the media also let go: at most 27 threads added (24 for 8, plus 3 per further loop), GLib's worker pool aside, and at most 7 streaming threads, the still's dmabuf pool watchers aside (@@ threads, @@ streaming)
 R1 returning to a loop that let go never holds the GTK thread over 100 ms (4 previews and Now; worst @@ ms without run-queue wait)
 R2 returning to a loop that let go shows no black or blank frame (sampled at about 30 Hz)
 R3 a loop that let go moves again when shown (4 previews and Now)
