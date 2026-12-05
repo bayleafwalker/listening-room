@@ -1047,9 +1047,20 @@ def media(env, step, check, info):
     print('SUPERSEDED %s R0 [ORIGINAL, superseded by R0-R1] the entered room played, and with it off screen the media '
           'also let go (%d streaming threads)' % ('PASS' if off_now_ok and off_now['streaming'] <= STREAMING_MAX
                                                   else 'FAIL', off_now['streaming']), flush=True)
-    check('R0-R1 the entered room played, and with it off screen the media also let go (@@ streaming threads, the '
-          'still\'s dmabuf pool watchers aside)', off_now_ok and off_now['streaming_r1'] <= STREAMING_MAX,
-          (entered, off_now), measured=off_now['streaming_r1'])
+    # R0-R1 still runs and prints as a SUPERSEDED line, not counted: its thread bound was P1's 8-loop literal (24).
+    print('SUPERSEDED %s R0-R1 [superseded by R0-R2] the entered room played, and with it off screen the media also let '
+          'go (%d streaming threads, the still\'s dmabuf pool watchers aside)' % (
+              'PASS' if off_now_ok and off_now['streaming_r1'] <= STREAMING_MAX else 'FAIL', off_now['streaming_r1']),
+          flush=True)
+    # Revision R0-R2 (acceptance author, 2026-12-05): with every loop off screen after the entered room, the threads the
+    # media adds are bounded as P1r bounds them: 24 for 8 loops plus 3 per further catalogue loop. Streaming bound unchanged.
+    off_now_added = off_now['non_pool_threads'] - cold['non_pool_threads']
+    check('R0-R2 the entered room played, and with it off screen the media also let go: at most %d threads added (%d for '
+          '%d, plus %d per further loop), GLib\'s worker pool aside, and at most %d streaming threads, the still\'s dmabuf '
+          'pool watchers aside (@@ threads, @@ streaming)' % (paused_threads_max, PAUSED_THREADS_MAX, o10p.BUDGET_LOOPS,
+                                                              PAUSED_THREADS_PER_LOOP, STREAMING_MAX),
+          entered and off_now_added <= paused_threads_max and off_now['streaming_r1'] <= STREAMING_MAX,
+          (entered, off_now), measured=(off_now_added, off_now['streaming_r1']))
     worst_stall = max([r['stall_ms'] for r in all_resumes] or [1e9])
     check('R1 returning to a loop that let go never holds the GTK thread over %d ms (4 previews and Now; worst @@ ms '
           'without run-queue wait)' % RESUME_STALL_MS,
