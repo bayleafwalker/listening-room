@@ -114,3 +114,38 @@ Not exercised by the probe: "minimised" (Xvfb has no window manager; hidden is t
 no wakeups" beyond what the IPC traffic and the pixels show. Observation for criterion 11: the visuals
 plan's direction says "No spectrum analyzers, fake audio reactivity ... or flashing effects"; its note
 on Living light should reconcile that sentence rather than sit beside it.
+
+### 2026-12-05, acceptance author: L2c superseded by L2c-R1 (equal chrome state)
+
+- Original check: `L2c pixels outside the light zones (with their feather) do not change with the music`,
+  `oracles.confinement` over two on/off pairs of time-averaged frames (off1 20 s from 2.5 s after pause,
+  on1 17 s from 1.5 s after play, off2 16 s from 4 s after pause, on2 8 s from 1.5 s after play).
+- Original failure (f23a0e5 and the runs before it): moving-block share 0.125 to 0.29 against 0.01; every
+  flagged block on Now's controls row (play/pause button, Mix chip, volume bar), none near a lamp.
+- Evidence (verified by the author): each transport command changes Now's shown state and calls
+  `kick_idle`, which sets the controls and header to opacity 1 for `IDLE_MS` = 4 s before `fade_out`
+  sets 0 (no CSS transition). The on captures start 1.5 s after play, so 2.5 s of on1 and of on2 carry the
+  controls; off2 starts after the 4 s settle capture, when they have gone; off1 carries them for its first
+  1.5 s, with the other icon (play vs pause). The per-capture mean images of that run show the
+  controls in off1/on1/on2 and not in off2. The controls' presence also raised off1's rest std on that
+  row above 1.5, so those blocks were judged as "moving" scene. The difference measured the probe's own
+  commands, not the music.
+- New check: `L2c-R1 pixels outside the light zones (with their feather) do not change with the music
+  (on and off compared with Now's controls and header hidden in both)`. Same captures, same oracle and
+  limits; each mean image and the rest std (`motion`) are taken only over frames for which
+  `controls.get_opacity() == 0 and header.get_opacity() == 0` held at that grab and the one before
+  (one frame of slack for the redraw). Every capture must keep at least 20 such frames, or the check
+  fails as not measured. No region is masked: the controls row is now compared like with like and, its
+  rest std falling to the scene's, is held to the static 2-level limit instead of the moving 6-level one,
+  so the measurement is stricter there. The oracle's leak-detection unit tests
+  (`ConfinementOracle` in `tests/test_listening_o14l_oracles.py`) are unchanged, and a new control check,
+  `L2c-R1 control: ...`, runs the same oracle on the same filtered frames with 3 levels added outside the
+  zones to the on means and requires it to fail, so the revised measurement is shown to see a leak.
+- First run on f23a0e5 + this revision: original L2c FAIL (moving share 0.1935, no static block flagged,
+  worst static delta 0.35); L2c-R1 PASS. Frames kept (with controls hidden, of all): off1 1073/1165,
+  on1 855/1008, off2 951/958, on2 325/469: the skipped spans (about 1.6, 2.6, 0.1 and 2.5 s) match the
+  4 s idle fade after each command.
+- Second run (with the control): original L2c FAIL (moving share 0.1974); L2c-R1 PASS with moving share 0.0,
+  no static block flagged (worst consistent static delta 0.0); the control FAILS the oracle as required
+  (check PASS). o14l: 43 passed, 1 failed (1 known: the original L2c).
+- The original L2c still runs and is listed as a known failure (`!L2c [ORIGINAL, superseded by L2c-R1]`).
