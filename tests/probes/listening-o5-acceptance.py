@@ -112,9 +112,64 @@ def deliver(*argv, wait=12):
     return process.returncode, process.stderr.read()
 
 
-def grab(window):
+def widget_origin(window):
+    """Where `window`'s own (0, 0) lies on the screen: the native surface's offset of its content (the client-side
+    shadow margin, 5 px on this Xvfb) plus the widget's place in its native. Xvfb has no window manager, so every
+    surface sits at the screen's origin."""
+    native = window.get_native() or window
+    tx, ty = native.get_surface_transform()
+    ox, oy = tx, ty
+    if native is not window:
+        from gi.repository import Graphene
+        ok, point = window.compute_point(native, Graphene.Point())
+        if ok:
+            ox, oy = ox + point.x, oy + point.y
+    return int(round(ox)), int(round(oy))
+
+
+def grab(window, aligned=True):
+    """The window's pixels in its own widget coordinates (revision 2026-12-05: offset by widget_origin).
+    ``aligned=False`` is the ORIGINAL grab from the screen's origin, 5 px off the widget coordinates on a CSD window."""
     pump(.3)
-    return ImageGrab.grab(bbox=(0, 0, window.get_width(), window.get_height()), xdisplay=os.environ['DISPLAY']).convert('RGB')
+    ox, oy = widget_origin(window) if aligned else (0, 0)
+    return ImageGrab.grab(bbox=(ox, oy, ox + window.get_width(), oy + window.get_height()),
+                          xdisplay=os.environ['DISPLAY']).convert('RGB')
+
+
+def mapping_calibration():
+    """A probe-own CSD window with a solid magenta 40x30 box at (100, 60): through grab(), the box must fill its own
+    bounds exactly, with none of it in the 2-px ring around. Returns (ok, detail)."""
+    css = Gtk.CssProvider()
+    css.load_from_string('.o5-calibration-mark { background: #ff00ff; }')
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 100)
+    window = Adw.Window()
+    window.set_default_size(600, 400)
+    mark = Gtk.Box()
+    mark.set_size_request(40, 30)
+    mark.set_halign(Gtk.Align.START)
+    mark.set_valign(Gtk.Align.START)
+    mark.set_margin_start(100)
+    mark.set_margin_top(60)
+    mark.add_css_class('o5-calibration-mark')
+    window.set_content(mark)
+    window.present()
+    pump(1.2)
+    ok, rect = mark.compute_bounds(window)
+    image = grab(window)
+    magenta = lambda p: p[0] > 240 and p[1] < 20 and p[2] > 240
+    x0, y0 = int(rect.get_x()), int(rect.get_y())
+    x1, y1 = x0 + int(rect.get_width()), y0 + int(rect.get_height())
+    inside = sum(magenta(image.getpixel((x, y))) for x in range(x0, x1) for y in range(y0, y1))
+    ring = sum(magenta(image.getpixel((x, y))) for x in range(x0 - 2, x1 + 2) for y in range(y0 - 2, y1 + 2)
+               if not (x0 <= x < x1 and y0 <= y < y1))
+    old = grab(window, aligned=False)
+    inside_unaligned = sum(magenta(old.getpixel((x, y))) for x in range(x0, x1) for y in range(y0, y1))
+    found = [(x, y) for x in range(image.width) for y in range(0, min(image.height, 200)) if magenta(image.getpixel((x, y)))]
+    detail = {'bounds': (x0, y0, x1, y1), 'origin': widget_origin(window), 'inside': inside, 'of': (x1 - x0) * (y1 - y0),
+              'ring': ring, 'inside_with_the_unaligned_grab': inside_unaligned, 'found_at': (min(found)[0], min(p[1] for p in found)) if found else None}
+    window.close()
+    pump(.3)
+    return ok and inside == (x1 - x0) * (y1 - y0) and ring == 0, detail
 
 
 def text_labels(root, skip_popovers=True):
@@ -125,13 +180,15 @@ def text_labels(root, skip_popovers=True):
 _GLYPHS_HIDDEN = None
 
 
-def contrast_of(root, labels, whole_label=False):
+def contrast_of(root, labels, whole_label=False, aligned=True):
     """Hide the labels' text, photograph what is behind it, compare each label's colour with the
     90th-percentile luminance of its own box. The box is padded by one pixel on each side.
 
     Revision 2026-12-05: only the glyphs (and any text shadow) are hidden, so a label's own CSS background,
     such as the hero hour line's pill, stays in the photograph as the backdrop its text is read against.
-    ``whole_label`` is the ORIGINAL measurement (the label at opacity 0, its own background gone too)."""
+    ``whole_label`` is the ORIGINAL measurement (the label at opacity 0, its own background gone too).
+    Revision 2026-12-05 (later): the photograph is taken in the root's own coordinates (grab, widget_origin);
+    ``aligned=False`` keeps the earlier grab from the screen's origin, about 5 px off on a CSD window."""
     global _GLYPHS_HIDDEN
     if _GLYPHS_HIDDEN is None:
         _GLYPHS_HIDDEN = Gtk.CssProvider()
@@ -141,7 +198,7 @@ def contrast_of(root, labels, whole_label=False):
     for label in labels:
         label.set_opacity(0) if whole_label else label.add_css_class('o5-glyphs-hidden')
     pump(.5)
-    image = grab(root)
+    image = grab(root, aligned)
     for label in labels:
         label.set_opacity(1) if whole_label else label.remove_css_class('o5-glyphs-hidden')
     pump(.2)
@@ -559,6 +616,10 @@ def s6_volume():
 # ====================================================================== S7 contrast, all eight rooms
 def s7_contrast():
     worst = {}
+    ok, detail = mapping_calibration()
+    check('S7 calibration: a solid widget measured through the contrast grab fills exactly its own bounds (pixels map '
+          'to widget coordinates)', ok, repr(detail))
+    note('S7 calibration %r' % (detail,))
     for room in ROOMS:
         leave_all()
         enter_room(room)
@@ -606,11 +667,20 @@ def s7_contrast():
         wake(window)
         hero = [w for w in text_labels(window) if not any(isinstance(p, Adw.HeaderBar) for p in ancestors(w))]
         hero = [w for w in hero if not any(isinstance(p, Gtk.FlowBox) for p in ancestors(w))]   # the hero strip, not the cards
-        original = contrast_of(window, hero, whole_label=True)
+        original = contrast_of(window, hero, whole_label=True, aligned=False)
         print('SUPERSEDED %s S7 Rooms hero [ORIGINAL measurement: labels at opacity 0, their own background hidden too] '
               '(last room %s): worst %s' % ('PASS' if original and all(c >= 4.5 for _, c in original) else 'FAIL', room,
                                             min(original, key=lambda r: r[1]) if original else None), flush=True)
+        unaligned = contrast_of(window, hero, aligned=False)
+        print('SUPERSEDED %s S7 Rooms hero [first revision\'s measurement: own background kept, grab 5 px off the '
+              'widget coordinates] (last room %s): worst %s' % (
+                  'PASS' if unaligned and all(c >= 4.5 for _, c in unaligned) else 'FAIL', room,
+                  min(unaligned, key=lambda r: r[1]) if unaligned else None), flush=True)
         res = contrast_of(window, hero)
+        hour_text = getattr(getattr(getattr(window, 'rooms', None), 'hero_hour', None), 'get_text', lambda: None)()
+        note('S7 hour line %s: %s; unaligned grab %s; original %s' % (
+            room, [c for t, c in res if t == hour_text], [c for t, c in unaligned if t == hour_text],
+            [c for t, c in original if t == hour_text]))
         worst[('hero', room)] = min([c for _, c in res] or [0])
         # Revision 2026-12-05 (million's hour line): the label count is measured (@@), not part of the name; the hour
         # line must be shown and judged among the hero's labels, every one of them at 4.5:1.

@@ -68,6 +68,10 @@ S6c the mini slider follows a change made elsewhere
 S6d the popover slider shows the same 32
 S6e the popover sets it for MPRIS and roomctl too
 S6f Now shows 61 as well
+# S7 calibration (2026-12-05, later): contrast photographs were taken from the screen's origin, 5 px off the widget
+# coordinates of a client-side-decorated window; they are now taken at the surface's content offset, and this check
+# proves the mapping on a solid widget. Recorded in docs/plans/listening-room-million.md.
+S7 calibration: a solid widget measured through the contrast grab fills exactly its own bounds (pixels map to widget coordinates)
 S7 Now midnight-library: every text >= 4.5:1 (5 labels)
 S7 mini window midnight-library: every text >= 4.5:1 (2 labels)
 S7 420 px mini layout midnight-library: every text >= 4.5:1 (2 labels)

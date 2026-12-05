@@ -169,3 +169,27 @@ line that changed its checks comes from this outcome (criterion "the Rooms line"
    pill's rounded corners, so the reading is conservative; the bare-sky ORIGINAL reading is 4.34:1, SUPERSEDED
    FAIL). Keeping labels' own backgrounds also lowers Now's "Live radio" chip from about 8:1 to 5.6:1 (atomic lounge)
    and 5.8:1 (Finnish discoveries): its text is now read against its own chip, as it is seen; both still pass.
+
+### 2026-12-05 (later), acceptance author: o5 contrast photographs in the widgets' own coordinates
+
+- Original measurement: `grab(window)` took the screen from (0, 0) to the window's width and height, and
+  `contrast_of` cropped it at each label's `compute_bounds(window)`.
+- Original failure (found by the coordinator, verified by the author): a client-side-decorated window's content
+  starts inside its surface's shadow margin. On the probe's Xvfb `get_surface_transform()` is (5, 5) for a
+  1190x790 window on a 1200x800 surface, so every crop sat 5 px up and left of its label. A probe-own window with a
+  solid magenta 40x30 box at (100, 60) showed it on screen at (105, 65); the old grab finds 875 of its 1200 pixels
+  inside its bounds. The hero hour line's box took a 5 px strip of bare art along its top and left, which set its
+  90th percentile: wizard-valley read 4.62:1 (4.34:1 with the original whole-label hiding) while its text sits on
+  the pill.
+- New measurement: `grab` offsets the screen box by `widget_origin` (the native's surface transform plus the
+  widget's place in its native; Xvfb has no window manager, so surfaces sit at the screen's origin). New check
+  "S7 calibration: a solid widget measured through the contrast grab fills exactly its own bounds (pixels map to
+  widget coordinates)": the magenta box must fill all 1200 pixels of its bounds with none in the 2-px ring; its
+  detail also reports the unaligned grab's count (875) as the negative control. The first revision's unaligned
+  reading and the original reading still print as SUPERSEDED lines for the hero, and a NOTE gives every room's
+  hour-line ratio under all three. S8's focus-ring grabs use the same mapping; their readings did not change.
+- Hour line, aligned / unaligned (first revision) / original: midnight-library 20.28 / 18.94 / 17.79,
+  night-drive 19.82 / 15.82 / 14.65, northern-quiet 19.72 / 14.80 / 13.80, velvet-circuit 19.91 / 17.49 / 14.67,
+  after-hours 19.66 / 17.33 / 13.83, atomic-lounge 19.03 / 10.76 / 10.18, finnish-discoveries 18.07 / 6.88 / 6.77,
+  wizard-valley 16.84 / 4.62 / 4.34, long-chant 19.67 / 15.23 / 12.61 (main 1f506a9, 60 % pill; the bound 4.5:1 is
+  unchanged). o5: 244 passed, 12 failed (12 known), the calibration check new and passing.
