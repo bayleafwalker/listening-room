@@ -122,15 +122,28 @@ def text_labels(root, skip_popovers=True):
             and not (skip_popovers and in_popover(w))]
 
 
-def contrast_of(root, labels):
-    """Hide the labels, photograph what is behind them, compare each label's colour with the
-    90th-percentile luminance of its own box. The box is padded by one pixel on each side."""
+_GLYPHS_HIDDEN = None
+
+
+def contrast_of(root, labels, whole_label=False):
+    """Hide the labels' text, photograph what is behind it, compare each label's colour with the
+    90th-percentile luminance of its own box. The box is padded by one pixel on each side.
+
+    Revision 2026-12-05: only the glyphs (and any text shadow) are hidden, so a label's own CSS background,
+    such as the hero hour line's pill, stays in the photograph as the backdrop its text is read against.
+    ``whole_label`` is the ORIGINAL measurement (the label at opacity 0, its own background gone too)."""
+    global _GLYPHS_HIDDEN
+    if _GLYPHS_HIDDEN is None:
+        _GLYPHS_HIDDEN = Gtk.CssProvider()
+        _GLYPHS_HIDDEN.load_from_string('label.o5-glyphs-hidden { color: transparent; text-shadow: none; }')
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), _GLYPHS_HIDDEN,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_USER + 100)
     for label in labels:
-        label.set_opacity(0)
+        label.set_opacity(0) if whole_label else label.add_css_class('o5-glyphs-hidden')
     pump(.5)
     image = grab(root)
     for label in labels:
-        label.set_opacity(1)
+        label.set_opacity(1) if whole_label else label.remove_css_class('o5-glyphs-hidden')
     pump(.2)
     out = []
     for label in labels:
@@ -593,9 +606,19 @@ def s7_contrast():
         wake(window)
         hero = [w for w in text_labels(window) if not any(isinstance(p, Adw.HeaderBar) for p in ancestors(w))]
         hero = [w for w in hero if not any(isinstance(p, Gtk.FlowBox) for p in ancestors(w))]   # the hero strip, not the cards
+        original = contrast_of(window, hero, whole_label=True)
+        print('SUPERSEDED %s S7 Rooms hero [ORIGINAL measurement: labels at opacity 0, their own background hidden too] '
+              '(last room %s): worst %s' % ('PASS' if original and all(c >= 4.5 for _, c in original) else 'FAIL', room,
+                                            min(original, key=lambda r: r[1]) if original else None), flush=True)
         res = contrast_of(window, hero)
         worst[('hero', room)] = min([c for _, c in res] or [0])
-        check('S7 Rooms hero (last room %s): every text >= 4.5:1 (%d labels)' % (room, len(res)), bool(res) and all(c >= 4.5 for _, c in res), repr([r for r in res if r[1] < 4.5] or res[:3]))
+        # Revision 2026-12-05 (million's hour line): the label count is measured (@@), not part of the name; the hour
+        # line must be shown and judged among the hero's labels, every one of them at 4.5:1.
+        hour = getattr(getattr(window, 'rooms', None), 'hero_hour', None)
+        hour_judged = hour is not None and hour in hero and shown(hour) and hour.get_text() in [t for t, _ in res]
+        check('S7 Rooms hero (last room %s): every text >= 4.5:1, the hour line among them (%d labels)' % (room, len(res)),
+              bool(res) and hour_judged and all(c >= 4.5 for _, c in res),
+              repr(([r for r in res if r[1] < 4.5] or res[:3], 'hour line judged: %s' % hour_judged)))
         if room == ROOMS[0]:   # the grid shows all eight rooms at once; measure it once
             cards = [w for w in text_labels(window) if any(isinstance(p, Gtk.FlowBox) for p in ancestors(w))]
             visible = [w for w in cards if (lambda ok, r: ok and r.get_y() + r.get_height() < window.get_height() - 4)(*w.compute_bounds(window))]

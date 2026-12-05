@@ -137,3 +137,35 @@ Acceptance:
   no grade, no weather), so pre-existing screenshots no longer depend on the wall clock.
 - Scores: render 1.6–2.1 s per room on the dev host, RMS −23.0 dBFS, peaks −4.4 to −6.8 dBFS, 150 s, about
   1.5–1.9 MB each as Ogg Vorbis. Whether they are *good* music is a listening judgement the oracles cannot make.
+
+## Acceptance revisions
+
+### 2026-12-05, acceptance author: o5 S7 Rooms hero counts its labels, judges the hour line, and keeps its pill
+
+O5 (`tests/probes/listening-o5-acceptance.py`) has no plan with an "Acceptance revisions" section; the hero's hour
+line that changed its checks comes from this outcome (criterion "the Rooms line"), so the revision is recorded here.
+
+1. Label count. Original checks: "S7 Rooms hero (last room ROOM): every text >= 4.5:1 (12 labels)", one per room, the
+   count written into the name. Original failure (integrate/wow): the hero's hour line (`RoomsPage.hero_hour`) is a
+   13th label, so the verdict reported the eight entries missing and the same checks new under "(13 labels)".
+   New checks: "S7 Rooms hero (last room ROOM): every text >= 4.5:1, the hour line among them (@@ labels)". The count
+   is a measured span, as the Waybar popover's has been since O11-CONTROL phase 2. The 4.5:1 bound on every hero
+   label is unchanged, and the check now also requires `hero_hour` to be shown and judged among the labels, so the
+   hour line cannot drop out of the measurement unnoticed. (A first run that looked up the page-title
+   `hour_line` instead failed all nine rooms on that clause, which shows the clause bites.) The original names stay
+   as a comment in `tests/probes/expected/o5.checks`. Long chant's five S7 checks (ninth room) are added to the
+   expected list, so they are required rather than merely allowed as new.
+2. Measurement. `contrast_of` photographed the backdrop with each label at opacity 0, which also hides the
+   label's own CSS background. aa7b774 put the hero hour line on a 60 % black pill drawn by the label itself, so
+   the oracle still compared its white text with the bare sky: on the merge of aa7b774 it read
+   "Afternoon in Helsinki · sunset 22:49 · summer" at 4.34:1 over Wizard valley, the pill not in the picture.
+   The revised measurement hides only the glyphs and their text shadow (`color: transparent; text-shadow: none`
+   at user priority), so a label's own background stays as the backdrop its text is read against. Labels without
+   a background measure as before. The ORIGINAL measurement still runs for the hero and prints as an uncounted
+   SUPERSEDED line with its worst label.
+3. Result on the merge of aa7b774 (test/oracle-rev 0bea230 + this revision): o5 243 passed, 12 failed (the 12
+   known), 0 new, 0 missing. S7 Rooms hero passes for all nine rooms with the hour line judged (13 labels each);
+   Wizard valley's hour line reads 4.57:1 on its pill (the box's 90th percentile still takes the bare sky at the
+   pill's rounded corners, so the reading is conservative; the bare-sky ORIGINAL reading is 4.34:1, SUPERSEDED
+   FAIL). Keeping labels' own backgrounds also lowers Now's "Live radio" chip from about 8:1 to 5.6:1 (atomic lounge)
+   and 5.8:1 (Finnish discoveries): its text is now read against its own chip, as it is seen; both still pass.
