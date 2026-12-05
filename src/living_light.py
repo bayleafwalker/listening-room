@@ -20,9 +20,10 @@ import tempfile
 import threading
 import time
 
-CROSSFADE_SECONDS = .65        # the music crossover between two rooms' players
-DISSOLVE_SECONDS = 1.          # the scene dissolve: a little longer, so the first drawn frames of a busy
-                               # room change still leave a visible 0.6 s or more (within the fade's tolerance)
+DISSOLVE_SECONDS = 1.          # the scene dissolve, timed from its first drawn frame so a busy room change
+                               # still shows 0.6 s or more of it
+CROSSFADE_SECONDS = DISSOLVE_SECONDS  # the music crossover between two rooms' players matches the dissolve
+START_FADE_SECONDS = .65       # music starting with nothing to cross over from fades in as it always has
 SAMPLE_HZ = 20                 # level reads per second; the acceptance floor is 10
 MAX_GAIN = .25                 # a zone's mean luminance rises at most 25%
 GLOW_GAIN = .25                # target zone-mean gain at full opacity (the plan's ceiling)

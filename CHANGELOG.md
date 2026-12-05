@@ -39,7 +39,7 @@ All notable changes are recorded here. The format follows
   restores the plain scene. `listening-roomctl inspect` reports `living_light`
   with its state, reason, achieved sample rate and the current room's zone count.
 - Changing rooms on Now cross-dissolves the outgoing scene, its light and its
-  title into the next (1 s), and the music crosses over (0.65 s): the old
+  title into the next (1 s), and the music crosses over in the same second: the old
   player fades out while the new one fades in, and is stopped only after its fade. A failed new source still
   leaves the previous player untouched. Reduced motion makes the scene change
   immediate.

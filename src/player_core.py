@@ -250,7 +250,8 @@ def _private_runtime():
         raise HubError('Radio runtime directory must be private and owned by your user')
 
 
-def start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_options=None, trusted_fd=None, trusted_unit=None):
+def start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_options=None, trusted_fd=None, trusted_unit=None,
+                crossover_seconds=None):
     _private_runtime()
     descriptor = os.open(RUNTIME / 'radio-start.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
@@ -262,7 +263,8 @@ def start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_optio
                 break
             except BlockingIOError:
                 time.sleep(.05)
-        return _start_radio(item, ytdlp, cancel_event, fade_seconds, mpv_options, trusted_fd, trusted_unit)
+        return _start_radio(item, ytdlp, cancel_event, fade_seconds, mpv_options, trusted_fd, trusted_unit,
+                            crossover_seconds)
     finally:
         os.close(descriptor)
 
@@ -291,7 +293,8 @@ _LOAD_FAILURES = {
     'timeout': 'Radio loading timed out; previous playback has been preserved'}
 
 
-def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_options=None, trusted_fd=None, trusted_unit=None):
+def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_options=None, trusted_fd=None, trusted_unit=None,
+                 crossover_seconds=None):
     """Load a muted candidate before replacing the current owned player.
 
     A failed/cancelled load stops only its candidate. Committed players retain
@@ -321,10 +324,12 @@ def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_opti
     old_unit, old_socket = radio_unit(), radio_socket()
     old_volume = audio.get('volume', 100)
     old_muted = bool(audio.get('muted', False))
+    old_answers = False   # a live old player answered: this start crosses over from it
     if old_unit and old_socket and old_socket.exists():
         # The old player's real level, for its side of the crossover.
         try:
             value = float(ipc(['get_property', 'volume'], socket_path=old_socket))
+            old_answers = True
             if math.isfinite(value) and 0 <= value <= 100:
                 old_volume = value
         except (OSError, ValueError, TypeError, HubError):
@@ -363,9 +368,11 @@ def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_opti
         level = audio.get('volume', 100)
         if isinstance(level, bool) or not isinstance(level, (int, float)) or not math.isfinite(level) or not 0 <= level <= 100:
             level = 100
-        steps = max(1, min(30, int(float(fade_seconds) * 20)))
         fading_old = bool(old_unit and old_socket and old_socket != path
                           and not old_muted and old_volume > 0)
+        if fading_old and old_answers and crossover_seconds is not None:
+            fade_seconds = crossover_seconds   # a crossover between two players: the caller's (the room dissolve's) length
+        steps = max(1, min(30, int(float(fade_seconds) * 20)))
         for step in range(1, steps + 1):
             cancelled()
             ipc(['set_property', 'volume', level * step / steps], socket_path=path)

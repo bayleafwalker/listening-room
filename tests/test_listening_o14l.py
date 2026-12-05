@@ -629,6 +629,37 @@ class RadioCrossoverTests(unittest.TestCase):
         self.assertAlmostEqual(sum(call.args[0] for call in event.wait.call_args_list), living_light.CROSSFADE_SECONDS)
 
 
+    def _start(self, name, **kwargs):
+        event = mock.Mock()
+        event.is_set.return_value = False
+        event.wait.return_value = None
+        self.core.start_radio({'id': name, 'name': name.title(), 'url': 'https://example.org/' + name},
+                              cancel_event=event, **kwargs)
+        return sum(call.args[0] for call in event.wait.call_args_list)
+
+    def test_a_crossover_lasts_as_long_as_the_dissolve_and_a_first_start_keeps_its_fade(self):
+        self.core.update_state(radio_audio={'volume': 40, 'muted': False})
+        lengths = dict(fade_seconds=living_light.START_FADE_SECONDS,
+                       crossover_seconds=living_light.CROSSFADE_SECONDS)
+        self.assertAlmostEqual(self._start('one', **lengths), living_light.START_FADE_SECONDS)
+        self.assertAlmostEqual(self._start('two', **lengths), living_light.DISSOLVE_SECONDS)
+        self.assertEqual(living_light.CROSSFADE_SECONDS, living_light.DISSOLVE_SECONDS)
+
+    def test_the_room_session_asks_for_a_crossover_only_while_music_plays(self):
+        import room_session
+        captured = []
+
+        def start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_options=None,
+                        trusted_fd=None, trusted_unit=None, crossover_seconds=None):
+            captured.append((fade_seconds, crossover_seconds))
+        for playing in ({'id': 'radio', 'status': 'Playing'}, None):
+            with mock.patch.object(room_session.hub, 'start_radio', start_radio), \
+                    mock.patch.object(room_session.hub, 'radio_info', return_value=playing):
+                room_session.Backend().start_music({'id': 'piano', 'name': 'Piano', 'kind': 'radio',
+                                                    'url': 'https://example.test/piano'}, threading.Event())
+        self.assertEqual(captured, [(living_light.START_FADE_SECONDS, living_light.DISSOLVE_SECONDS),
+                                    (living_light.START_FADE_SECONDS, None)])
+
 class InspectTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

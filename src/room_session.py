@@ -354,7 +354,9 @@ class Backend:
             if 'cancel_event' in parameters:
                 kwargs['cancel_event'] = cancel
             if 'fade_seconds' in parameters:
-                kwargs['fade_seconds'] = living_light.CROSSFADE_SECONDS
+                kwargs['fade_seconds'] = living_light.START_FADE_SECONDS
+            if 'crossover_seconds' in parameters:
+                kwargs.update(self.crossover())
             options = list(source.get('mpv_options') or [])
             if source.get('reference', {}).get('provider') == 'jellyfin':
                 # Retain the completed file long enough to observe a positive
@@ -380,9 +382,15 @@ class Backend:
     def start_verified_music(self, source, cancel, audio_file, player_unit=None):
         reference = source.get('reference') or {}
         source = dict(source, id='jellyfin-' + reference['id'], name=reference.get('name', 'Library track'), kind='radio')
-        hub.start_radio(source, cancel_event=cancel, fade_seconds=living_light.CROSSFADE_SECONDS,
-                        mpv_options=['--keep-open=yes'], trusted_fd=audio_file.fileno(), trusted_unit=player_unit)
+        hub.start_radio(source, cancel_event=cancel, fade_seconds=living_light.START_FADE_SECONDS,
+                        mpv_options=['--keep-open=yes'], trusted_fd=audio_file.fileno(), trusted_unit=player_unit,
+                        **self.crossover())
         return source
+
+    @staticmethod
+    def crossover():
+        """With music playing, the new player crosses over from it for as long as the room's scene dissolves."""
+        return {'crossover_seconds': living_light.CROSSFADE_SECONDS} if hub.radio_info() else {}
 
     def stop_owned_identity(self, player_unit):
         if not isinstance(player_unit, str) or not re.fullmatch(r'listening-hub-radio-[0-9a-f]{12}\.service', player_unit):
