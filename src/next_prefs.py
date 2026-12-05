@@ -898,8 +898,14 @@ class PreferencesDialog(Adw.PreferencesDialog):
                                             subtitle='Still scenes and no animation. Audio fades stay.')
         self.reduced_switch.connect('notify::active', lambda *_: self.switch_changed(
             'reduced_motion', self.reduced_switch.get_active(), 'Reduced motion'))
+        self.living_switch = Adw.SwitchRow(
+            title='Living light',
+            subtitle='Lamps, neon, candles and firelight follow the music while a room is on Now.')
+        self.living_switch.connect('notify::active', lambda *_: self.switch_changed(
+            'living_light', self.living_switch.get_active(), 'Living light'))
         motion.add(self.moving_switch)
         motion.add(self.reduced_switch)
+        motion.add(self.living_switch)
         page.add(motion)
         controls = Adw.PreferencesGroup(title='Controls', description=(
             'The controls in Now fade after a few seconds without input.'))
@@ -929,6 +935,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.placement_row.set_selected(placement_index(settings.get('placement', '9')))
             self.moving_switch.set_active(not settings.get('still', False))
             self.reduced_switch.set_active(bool(settings.get('reduced_motion')))
+            self.living_switch.set_active(bool(settings.get('living_light', True)))
             self.visible_switch.set_active(bool(settings.get('keep_controls')))
             self.hours_switch.set_active(settings.get('follow_hours', True) is not False)
             self.pause_switch.set_active(bool(settings.get('pause_on_disconnect')))
@@ -945,6 +952,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.moving_switch.set_sensitive(not reduced)
         self.moving_switch.set_subtitle('Off while reduced motion is on.' if reduced
                                        else 'Play the reviewed scene loop instead of still art.')
+        self.living_switch.set_sensitive(not reduced)
+        self.living_switch.set_subtitle('Off while reduced motion is on.' if reduced
+                                        else 'Lamps, neon, candles and firelight follow the music while a room is on Now.')
 
     def load_displays(self):
         import ambience

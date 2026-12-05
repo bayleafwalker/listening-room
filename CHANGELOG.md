@@ -24,6 +24,25 @@ All notable changes are recorded here. The format follows
   start offers **Play the room's score**. `listening-roomctl inspect` reports `room_scores`.
 - `docs/plans/listening-room-million.md`: what a studio with a large budget would build, ranked by wow per
   effort, and the software core of each idea.
+- **Living light** on Now: a room's painted lamps, neon, candles and firelight
+  brighten with the music's momentary loudness and lift briefly on onsets. The
+  level is read at 20 Hz from the music player's existing mpv IPC socket through
+  a labelled `asetnsamples`/`astats` audio filter (a per-frame RMS level), so
+  there is no new socket, no second decoder, and ambience or the presenter never
+  drive the lights. Light zones
+  come from `src/scene_tuning`; a scene without tuning derives compact,
+  feathered zones from its own still (at most about 15% of the frame). The gain
+  is capped at 25%, rises are limited to three per second and every change is
+  smoothed, including a synthetic worst case. Preferences > Scene and motion
+  has a **Living light** switch (on by default); reduced motion, the room not
+  being on Now, a hidden or minimised window, or no music stops sampling and
+  restores the plain scene. `listening-roomctl inspect` reports `living_light`
+  with its state, reason, achieved sample rate and the current room's zone count.
+- Changing rooms on Now cross-dissolves the outgoing scene, its light and its
+  title into the next (1 s), and the music crosses over (0.65 s): the old
+  player fades out while the new one fades in, and is stopped only after its fade. A failed new source still
+  leaves the previous player untouched. Reduced motion makes the scene change
+  immediate.
 
 ### Fixed
 - Scene-loop shedding no longer switches itself off when a hardware video decoder (NVDEC or VA-API) is in

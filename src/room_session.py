@@ -22,6 +22,7 @@ import traceback
 import listening_hub as hub
 import ambience
 import audio_layers
+import living_light
 import mpv_ipc
 import room_catalogue
 import station_engine
@@ -353,7 +354,7 @@ class Backend:
             if 'cancel_event' in parameters:
                 kwargs['cancel_event'] = cancel
             if 'fade_seconds' in parameters:
-                kwargs['fade_seconds'] = .65
+                kwargs['fade_seconds'] = living_light.CROSSFADE_SECONDS
             options = list(source.get('mpv_options') or [])
             if source.get('reference', {}).get('provider') == 'jellyfin':
                 # Retain the completed file long enough to observe a positive
@@ -379,7 +380,7 @@ class Backend:
     def start_verified_music(self, source, cancel, audio_file, player_unit=None):
         reference = source.get('reference') or {}
         source = dict(source, id='jellyfin-' + reference['id'], name=reference.get('name', 'Library track'), kind='radio')
-        hub.start_radio(source, cancel_event=cancel, fade_seconds=.65,
+        hub.start_radio(source, cancel_event=cancel, fade_seconds=living_light.CROSSFADE_SECONDS,
                         mpv_options=['--keep-open=yes'], trusted_fd=audio_file.fileno(), trusted_unit=player_unit)
         return source
 
@@ -569,7 +570,7 @@ class Controller:
         self.last_session = stored.get('last_session') if isinstance(stored, dict) else None
         # The scene opens where you are ("here"). Workspace 9 stays only when it was chosen explicitly:
         # older state stored the default without the placement_chosen mark, so that default is moved.
-        self.settings = dict(placement='here', still=False, reduced_motion=False,
+        self.settings = dict(placement='here', still=False, reduced_motion=False, living_light=True,
                              pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True)
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
         # Placement bookkeeping lives beside the settings, not in them (the snapshot shows settings).
@@ -1017,7 +1018,7 @@ class Controller:
     def snapshot(self):
         with self.lock:
             active_station = (self.program.station if self.program else ((self.active or {}).get('music', {}).get('station') or {}))
-            return _copy({'active': self.active, 'last_session': self.last_session,
+            snapshot = _copy({'active': self.active, 'last_session': self.last_session,
                           'variants': self._cached_file('room-variants.json', self.variants), 'layers': dict(self.live, speech=self._speech_layer()), 'settings': self.settings,
                           'recent': self.recent, 'resume_offer': self.resume_offer, 'entry': self.entry, 'video': self.video,
                           'transition': self.transition, 'errors': self.errors,
@@ -1043,6 +1044,8 @@ class Controller:
                                         'recent': [], 'current': self.active['music'].get('reference'),
                                         'can_next': False, 'can_previous': False, 'hold': False}
                                        if self.active and self.active.get('music', {}).get('station') else None))})
+            snapshot['living_light'] = living_light.inspect_status(snapshot)
+            return snapshot
 
     def _changed(self):
         for callback in self.callbacks:
@@ -2540,8 +2543,9 @@ class Controller:
         if isinstance(values, dict) and 'undo' in values:
             values = dict(values)
             restore = values.pop('undo') is True
-        allowed = {'placement', 'still', 'reduced_motion', 'preferred_output', 'pause_on_disconnect',
-                   'duck_on_call', 'preferred_display', 'display', 'lighting_sequence', 'keep_controls', 'follow_hours'}
+        allowed = {'placement', 'still', 'reduced_motion', 'living_light', 'preferred_output',
+                   'pause_on_disconnect', 'duck_on_call', 'preferred_display', 'display',
+                   'lighting_sequence', 'keep_controls', 'follow_hours'}
         if not isinstance(values, dict) or set(values) - allowed:
             raise SessionError('Unknown room setting')
         if values.get('placement', self.settings['placement']) not in ('9', 'here', 'pin', 'pip'):

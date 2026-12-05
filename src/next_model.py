@@ -24,7 +24,7 @@ def accent(value):
 
 # Keys the playing-room surfaces (Now, the Mix, the mini player, Listen's bar) never read.
 NOW_IGNORES = frozenset({'stations', 'station_recent', 'station_learned', 'recent', 'config_generation',
-                         'minute', 'last_entered_at'})
+                         'minute', 'last_entered_at', 'living_light'})
 
 
 def snapshot_changes(old, new):
@@ -305,7 +305,8 @@ def scene_assets(active, presets):
     """Still art and reviewed loop for the active room's scene, if it has them."""
     preset_id = ((active or {}).get('picture') or {}).get('preset_id')
     preset = next((item for item in presets if item.get('id') == preset_id), {})
-    return {'still': preset.get('still_url') or (active or {}).get('poster_path') or preset.get('poster_path'),
+    return {'id': preset.get('id') or preset_id,
+            'still': preset.get('still_url') or (active or {}).get('poster_path') or preset.get('poster_path'),
             'poster': (active or {}).get('poster_path') or preset.get('poster_path'),
             'loop': preset.get('url') if preset.get('kind') == 'local' else None}
 

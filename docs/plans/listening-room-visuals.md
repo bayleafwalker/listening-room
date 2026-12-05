@@ -4,7 +4,22 @@ Eight places to spend time, each with its own authored plate and sound pairing.
 The native control window stays quiet and consistent. The room artwork carries
 the identity; a restrained accent ties its heading and Enter button to the plate.
 Existing desktop typography and transport controls remain familiar. No spectrum
-analyzers, fake audio reactivity, camera drift or flashing effects.
+analyzers, no camera drift and no flashing effects. The one thing that may follow
+sound is the room's own painted light, and only in the bounded way described
+below: that is measured level-following, not a generic audio visualiser or an
+invented decoration.
+
+**Living light (O14L).** The authored light effects (`electrical`, `candle`,
+`fire`, `glint`, `shimmer`) may follow the music while a room is on Now. This is
+not a generic audio visualiser: it reads the music player's own momentary level,
+touches only those feathered zones, caps their mean luminance gain at 25%, and
+limits rises to three per second with a smooth attack, so the room cannot flash.
+A scene without tuning derives compact bright regions from its own still instead
+(never more than about 15% of the frame); a room with no usable light zones stays
+still. The Living light switch in Preferences > Scene and motion turns it off,
+and reduced motion always does. Room changes cross-dissolve and the music crosses
+over rather than cutting; reduced motion makes the scene change immediate (the
+music still crosses over, since a fade is not motion).
 
 ## Scene plan
 
