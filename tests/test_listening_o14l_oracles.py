@@ -683,7 +683,7 @@ class InspectProduct(unittest.TestCase):
 
 
 class Documentation(unittest.TestCase):
-    """Criterion 11: README (the tour and the preferences), CHANGELOG [Unreleased] and the visuals plan."""
+    """Criterion 11: README (the tour and the preferences), CHANGELOG [Unreleased] (or [2.9.0]) and the visuals plan."""
 
     def test_readme(self):
         text = (ROOT / 'README.md').read_text()
@@ -692,11 +692,13 @@ class Documentation(unittest.TestCase):
         self.assertRegex(text, r'(?i)dissolv', 'README describes the room-change dissolve')
 
     def test_changelog_unreleased(self):
+        # Revision at release (2026-12-05): before the release the entry is under [Unreleased]; from 2.9.0 on, under
+        # the release that shipped it. One section must carry both words; no other section counts.
         text = (ROOT / 'CHANGELOG.md').read_text()
-        match = re.search(r'## \[Unreleased\](.*?)(?=\n## \[|\Z)', text, re.S)
-        section = match.group(1) if match else ''
-        self.assertIn('Living light', section, 'CHANGELOG [Unreleased] describes Living light')
-        self.assertRegex(section, r'(?i)dissolv', 'CHANGELOG [Unreleased] describes the dissolve')
+        sections = [m.group(1) for heading in (r'Unreleased', r'2\.9\.0')
+                    for m in [re.search(r'## \[' + heading + r'\][^\n]*(.*?)(?=\n## \[|\Z)', text, re.S)] if m]
+        self.assertTrue(any('Living light' in s and re.search(r'(?i)dissolv', s) for s in sections),
+                        'CHANGELOG [Unreleased] or [2.9.0] describes Living light and the dissolve')
 
     def test_visuals_plan_note(self):
         self.assertTrue('Living light' in (ROOT / 'docs/plans/listening-room-visuals.md').read_text(),

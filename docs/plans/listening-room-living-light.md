@@ -149,3 +149,17 @@ on Living light should reconcile that sentence rather than sit beside it.
   no static block flagged (worst consistent static delta 0.0); the control FAILS the oracle as required
   (check PASS). o14l: 43 passed, 1 failed (1 known: the original L2c).
 - The original L2c still runs and is listed as a known failure (`!L2c [ORIGINAL, superseded by L2c-R1]`).
+
+### 2026-12-05, acceptance author: revision at release (2.9.0)
+
+- Original check: `Documentation.test_changelog_unreleased` (`tests/test_listening_o14l_oracles.py`) read only the
+  `## [Unreleased]` section for "Living light" and "dissolv".
+- Original failure: integrate/wow is released as 2.9.0; the release moves the entries to `## [2.9.0] - 2026-12-05`
+  under an empty `[Unreleased]`, so the test failed ("CHANGELOG [Unreleased] describes Living light") on the
+  release edit, not on the product.
+- New check (as o13w's at 2.8.0 and o11ft/o11fo's at 2.7.1): one section, `[Unreleased]` or `[2.9.0]`, the release
+  that shipped it, must carry both "Living light" and the dissolve; no other section counts (with the entry under a
+  `[2.9.1]` heading instead the test fails). The required words are unchanged.
+- Other readers checked with the release edit applied locally: the probes that read the CHANGELOG (o10c C6k, o11c
+  X5, o11h C1, o11m N1, o11s H1) take everything above an older release (2.4.0 or 2.5.0) and are unaffected;
+  o11ft N3 and o11fo C1 look for 2.7.1 entries; o13w's test looks for 2.8.0; million and o5 have no CHANGELOG check.
