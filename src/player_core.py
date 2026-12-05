@@ -345,6 +345,7 @@ def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_opti
     path = RUNTIME / ('radio-' + identity + '.sock')
     committed = False
     fading_old = False
+    touched_old = False   # the fade wrote the old player's volume: a failed start puts it back
     try:
         player_options = (['--ytdl=yes', '--script-opts=ytdl_hook-ytdl_path=' + ytdlp,
                            '--ytdl-raw-options=ignore-config=,no-playlist=', '--ytdl-format=bestaudio/best']
@@ -377,6 +378,7 @@ def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_opti
             cancelled()
             ipc(['set_property', 'volume', level * step / steps], socket_path=path)
             if fading_old:
+                touched_old = True
                 try:
                     ipc(['set_property', 'volume', old_volume * (steps - step) / steps],
                         socket_path=old_socket)
@@ -397,7 +399,7 @@ def _start_radio(item, ytdlp=None, cancel_event=None, fade_seconds=0.6, mpv_opti
     except (OSError, ValueError, HubError) as error:
         mpv_ipc.stop(run, unit)
         path.unlink(missing_ok=True)
-        if fading_old and old_socket:
+        if touched_old and old_socket:
             try:
                 ipc(['set_property', 'volume', old_volume], socket_path=old_socket)
                 ipc(['set_property', 'mute', old_muted], socket_path=old_socket)

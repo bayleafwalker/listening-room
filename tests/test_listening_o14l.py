@@ -110,6 +110,22 @@ class AudibilityTests(unittest.TestCase):
         self.assertFalse(living_light.music_audible(dict(playing, volume=0)))
         self.assertFalse(living_light.music_audible(None))
 
+    def test_only_the_apps_own_music_player_is_a_level_source(self):
+        radio = {'id': 'radio', 'status': 'Playing', 'volume': 60, 'muted': False,
+                 'player': 'radio-0123456789ab.sock', 'source_id': 'piano'}
+        self.assertTrue(living_light.level_source(radio))
+        self.assertEqual(living_light.player_identity(radio), ('radio-0123456789ab.sock', 'piano'))
+        # A library item keeps the app's player even though the session renames the layer's id.
+        self.assertTrue(living_light.level_source(dict(radio, id='jellyfin-item')))
+        remote = {'id': 'music-assistant', 'kind': 'music_assistant', 'status': 'Playing', 'volume': 50,
+                  'muted': False, 'name': 'Kitchen'}
+        self.assertTrue(living_light.music_audible(remote))
+        self.assertFalse(living_light.level_source(remote), 'Music Assistant has no socket to read')
+        self.assertFalse(living_light.level_source(dict(remote, player='radio-0123456789ab.sock')))
+        self.assertIsNone(living_light.player_identity(remote))
+        self.assertFalse(living_light.level_source(dict(radio, player=None)))
+        self.assertIsNone(living_light.player_identity(dict(radio, status='Paused')))
+
 
 class LevelTests(unittest.TestCase):
     def test_baked_levels_scale_the_premultiplied_glow(self):
@@ -188,11 +204,12 @@ class ZoneTests(unittest.TestCase):
         self.assertEqual(zones['zones'], 6)
         self.assertGreater(zones['coverage'], 0.)
         self.assertLessEqual(zones['coverage'], .15)
-        self.assertEqual(len(zones['rgba']), zones['size'][0] * zones['size'][1] * 4)
-        alpha = zones['rgba'][3::4]
-        self.assertIn(0, alpha)
-        self.assertGreater(max(alpha), 0)
         self.assertTrue(zones['tiles'])
+        self.assertNotIn('rgba', zones, 'no full-frame overlay: only the tiles are drawn')
+        for tile in zones['tiles']:
+            alpha = tile['rgba'][3::4]
+            self.assertEqual(len(tile['rgba']), tile['size'][0] * tile['size'][1] * 4)
+            self.assertGreater(max(alpha), 0)
 
     def test_a_wide_still_is_mapped_through_the_prepared_scene(self):
         # Wizard valley's plate is wider than 16:9: the render pads it, so the
@@ -222,7 +239,9 @@ class ZoneTests(unittest.TestCase):
         self.assertEqual(zones['size'], (1915, 821))
         self.assertIsNotNone(zones['scene'])
         self.assertEqual(zones['scene']['size'], living_light.SCENE_SIZE)
-        self.assertNotEqual(zones['rgba'], zones['scene']['rgba'])
+        self.assertTrue(zones['tiles'] and zones['scene']['tiles'])
+        self.assertNotEqual([tile['rect'] for tile in zones['tiles']],
+                            [tile['rect'] for tile in zones['scene']['tiles']])
 
     @unittest.skipUnless(ASSETS and (ASSETS / 'room-midnight-library-still.jpg').is_file(),
                          'scene assets are not installed')
@@ -356,6 +375,164 @@ class DissolveTests(unittest.TestCase):
             self.assertEqual(scene.loop.wanted, {id(scene)})
 
 
+class SceneLivingTests(unittest.TestCase):
+    """How Now's scene starts, restarts and gives up on a sampler (GTK replaced by small fakes)."""
+    Picture, Listener, Media, Loop = DissolveTests.Picture, DissolveTests.Listener, DissolveTests.Media, DissolveTests.Loop
+    KEY = ('room-x', 'x.jpg')
+
+    class Sampler:
+        made = []
+
+        def __init__(self, resolve, *args, **kwargs):
+            self.resolve, self.stopped, self.started, self.healthy = resolve, False, False, False
+            self.player = None
+            SceneLivingTests.Sampler.made.append(self)
+
+        def start(self):
+            self.started = True
+
+        def stop(self):
+            self.stopped = True
+
+        def report(self, value):
+            pass
+
+    def setUp(self):
+        import next_widgets
+        self.next_widgets = next_widgets
+        self.Sampler.made = []
+        self.timers = []
+        self.published = []
+        for item in (mock.patch.object(living_light, 'LevelSampler', self.Sampler),
+                     mock.patch.object(living_light, 'publish_status', self.published.append),
+                     mock.patch.object(next_widgets.GLib, 'timeout_add', self._timeout_add),
+                     mock.patch.object(next_widgets.GLib, 'source_remove')):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def _timeout_add(self, _ms, callback, *args):
+        self.timers.append((callback, args))
+        return len(self.timers)
+
+    def scene(self):
+        scene = DissolveTests.scene(self)
+        scene._living_failures = 0
+        scene.living_player = None
+        scene.status_owner = True
+        scene._living_assets = {'id': self.KEY[0], 'still': self.KEY[1]}
+        scene._living_zones_key = self.KEY
+        scene._living_zones = {'zones': 2, 'size': (4, 4), 'scene': None,
+                               'tiles': [{'rgba': b'\xff' * 4, 'size': (1, 1), 'rect': (0, 0, 1, 1)}]}
+        return scene
+
+    def live(self):
+        return [sampler for sampler in self.Sampler.made if sampler.started and not sampler.stopped]
+
+    def test_a_new_player_gets_a_new_sampler(self):
+        scene = self.scene()
+        scene.set_living_context(on_now=True, music=True, player=('radio-000000000001.sock', 'one'))
+        first, = self.live()
+        self.assertEqual(first.player, ('radio-000000000001.sock', 'one'))
+        scene.set_living_context(on_now=True, music=True, player=('radio-000000000002.sock', 'two'))
+        second, = self.live()
+        self.assertTrue(first.stopped)
+        self.assertEqual(second.player, ('radio-000000000002.sock', 'two'))
+
+    def test_a_failing_player_is_retried_a_bounded_number_of_times(self):
+        scene = self.scene()
+        scene.set_living_context(on_now=True, music=True, player=('radio-000000000001.sock', 'one'))
+        ref = __import__('weakref').ref(scene)
+        for _ in range(10):
+            sampler = scene._living_sampler
+            if sampler is None:
+                break
+            self.next_widgets.Scene._light_ended(ref, sampler)     # it could not read the player
+            if scene._living_retry:
+                callback, args = self.timers[-1]
+                callback(*args)
+        self.assertEqual(len(self.Sampler.made), self.next_widgets.Scene.LIVING_RETRIES)
+        self.assertIsNone(scene._living_sampler)
+        self.assertFalse(scene._living_retry, 'no timer is left armed')
+        self.assertEqual((self.published[-1]['state'], self.published[-1]['reason']), ('off', 'no level'))
+        scene._update_living()                       # e.g. the window shown again: still no new attempt
+        self.assertEqual(len(self.Sampler.made), self.next_widgets.Scene.LIVING_RETRIES)
+        scene.set_living_context(on_now=True, music=True, player=('radio-000000000002.sock', 'two'))
+        self.assertEqual(len(self.live()), 1, 'a new player starts afresh')
+
+    def test_a_sampler_that_read_a_level_earns_its_retries_back(self):
+        scene = self.scene()
+        scene.set_living_context(on_now=True, music=True, player=('radio-000000000001.sock', 'one'))
+        scene._living_failures = self.next_widgets.Scene.LIVING_RETRIES - 1
+        scene._living_sampler.healthy = True
+        self.next_widgets.Scene._light_ended(__import__('weakref').ref(scene), scene._living_sampler)
+        self.assertEqual(scene._living_failures, 0)
+        self.assertTrue(scene._living_retry)
+
+    def test_a_player_change_while_a_retry_waits_starts_at_once(self):
+        scene = self.scene()
+        scene.set_living_context(on_now=True, music=True, player=('radio-000000000001.sock', 'one'))
+        self.next_widgets.Scene._light_ended(__import__('weakref').ref(scene), scene._living_sampler)
+        self.assertTrue(scene._living_retry)
+        scene.set_living_context(on_now=True, music=True, player=('radio-000000000002.sock', 'two'))
+        self.assertFalse(scene._living_retry)
+        self.assertEqual([s.player for s in self.live()], [('radio-000000000002.sock', 'two')])
+
+    def test_the_sampler_reads_the_socket_the_session_named(self):
+        scene = self.scene()
+        scene.set_living_context(on_now=True, music=True, player=('radio-0123456789ab.sock', 'one'))
+        import player_core
+        with mock.patch.object(player_core, 'RUNTIME', Path('/run/test/listening-hub')), \
+                mock.patch.object(player_core, 'state', side_effect=AssertionError('no state read')):
+            self.assertEqual(self.live()[0].resolve(), Path('/run/test/listening-hub/radio-0123456789ab.sock'))
+
+    def test_no_sampler_starts_during_a_dissolve(self):
+        loops = {}
+        with mock.patch.object(self.next_widgets, 'gst_ready', return_value=True), \
+                mock.patch.object(self.next_widgets, 'texture_for', side_effect=lambda path: 'still:' + path), \
+                mock.patch.object(self.next_widgets, 'shared_loop', side_effect=lambda path: loops.setdefault(path, self.Loop(path))):
+            scene = self.scene()
+            scene.show_room({'id': 'room-old', 'still': 'old.jpg', 'loop': 'old.mp4'}, True)
+            # The incoming room's zones are already cached: only the dissolve keeps the light still.
+            scene._living_zones_key = ('room-new', 'new.jpg')
+            scene.living_music, scene.living_player = True, ('radio-000000000001.sock', 'one')
+            scene._stop_living(None, state=None)
+            del self.Sampler.made[:]
+            scene.show_room({'id': 'room-new', 'still': 'new.jpg', 'loop': 'new.mp4'}, True)
+            self.assertIsNotNone(scene._outgoing)
+            self.assertEqual(self.Sampler.made, [], 'attaching the loop must not start a sampler mid-dissolve')
+            scene._finish_dissolve()
+            self.assertEqual(len(self.live()), 1)
+
+    def test_a_closed_scene_says_so(self):
+        scene = self.scene()
+        scene.close = self.next_widgets.Scene.close.__get__(scene)
+        scene._drop_media = lambda: None
+        scene.close()
+        self.assertEqual((self.published[-1]['state'], self.published[-1]['reason']), ('idle', 'closed'))
+
+    def test_zones_are_built_on_a_thread_that_ends(self):
+        scene = self.scene()
+        done = threading.Event()
+        delivered = []
+
+        def idle_add(callback, *args):
+            delivered.append((callback, args))
+            done.set()
+        with mock.patch.object(living_light, 'load_zones', return_value={'zones': 0, 'tiles': [], 'scene': None}), \
+                mock.patch.object(self.next_widgets.GLib, 'idle_add', idle_add):
+            scene._living_request = ('room-y', 'y.jpg')
+            scene._request_zones({'id': 'room-y', 'still': 'y.jpg'}, ('room-y', 'y.jpg'))
+            self.assertTrue(done.wait(2))
+        deadline = time.monotonic() + 2
+        while any(t.name == 'living-light-zones' for t in threading.enumerate()) and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertFalse([t for t in threading.enumerate() if t.name.startswith('living-light-zones')],
+                         'no zone worker outlives its build')
+        callback, args = delivered[0]
+        callback(*args)
+        self.assertEqual(scene._living_zones_key, ('room-y', 'y.jpg'))
+
+
 class FakeMusicPlayer:
     """A small mpv JSON-IPC server for the properties Living light reads."""
 
@@ -363,6 +540,7 @@ class FakeMusicPlayer:
         self.path = Path(root) / 'music.sock'
         self.momentary, self.pause, self.idle = momentary, pause, idle
         self.reject_filter = reject_filter
+        self.reject_level = False      # mpv's answer during a seek or a load: property unavailable
         self.commands = []
         self.connections = []
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -395,6 +573,9 @@ class FakeMusicPlayer:
                         connection.sendall((json.dumps({'request_id': identity, 'error': 'success'}) + '\n').encode())
                 elif command[:2] == ['af', 'remove']:
                     connection.sendall((json.dumps({'request_id': identity, 'error': 'success'}) + '\n').encode())
+                elif command[:2] == ['get_property', 'af-metadata/living'] and self.reject_level:
+                    connection.sendall((json.dumps({'request_id': identity,
+                                                    'error': 'property unavailable'}) + '\n').encode())
                 elif command[:2] == ['get_property', 'af-metadata/living']:
                     connection.sendall((json.dumps({'request_id': identity, 'error': 'success',
                                                     'data': {'lavfi.astats.Overall.RMS_level':
@@ -464,20 +645,60 @@ class SamplerTests(unittest.TestCase):
         self.assertEqual(levels[-1], 0, 'the light is back at rest before the sampler ends')
         self.assertIn(['af', 'remove', '@living'], self.player.commands)
 
-    def test_a_replaced_music_player_is_followed(self):
-        (Path(self.tmp.name) / 'next').mkdir()
-        other = FakeMusicPlayer(Path(self.tmp.name) / 'next')
-        self.addCleanup(other.close)
-        current = {'path': self.player.path}
-        sampler = living_light.LevelSampler(lambda: current['path'])
+    def test_a_player_that_goes_away_ends_the_sampler_without_following(self):
+        # The window starts a sampler for the next player when the session names it; the sampler
+        # itself never polls a socket again.
+        resolved, ended = [], []
+
+        def resolve():
+            resolved.append(1)
+            return self.player.path
+        sampler = living_light.LevelSampler(resolve, on_end=ended.append)
         sampler.start()
         self.assertTrue(self.wait(lambda: sampler.latest()['ok']))
-        current['path'] = other.path
+        self.assertTrue(sampler.healthy)
         self.player.close()
         Path(self.player.path).unlink()
-        self.assertTrue(self.wait(lambda: any(c[:2] == ['get_property', 'af-metadata/living'] for c in other.commands)))
-        self.assertTrue(sampler.thread.is_alive())
-        sampler.stop()
+        self.assertTrue(self.wait(lambda: ended == ['error']))
+        self.assertEqual(resolved, [1])
+
+    def test_an_unavailable_level_is_silence_not_a_new_player(self):
+        sampler = living_light.LevelSampler(self.player.path)
+        sampler.start()
+        self.addCleanup(sampler.stop)
+        self.assertTrue(self.wait(lambda: sampler.latest()['level'] > 0))
+        self.player.reject_level = True      # a seek, a file change
+        self.assertTrue(self.wait(lambda: sampler.latest()['level'] == 0 and not sampler.latest()['ok']))
+        time.sleep(.3)
+        self.assertTrue(sampler.thread.is_alive(), 'the sampler keeps going through a seek')
+        self.player.reject_level = False
+        self.assertTrue(self.wait(lambda: sampler.latest()['level'] > 0))
+        adds = [c for c in self.player.commands if c[:2] == ['af', 'add']]
+        removes = [c for c in self.player.commands if c[:2] == ['af', 'remove']]
+        self.assertEqual((len(adds), removes), (1, []), 'the filter stays as it was')
+
+    def test_a_level_unavailable_for_too_long_ends_the_sampler(self):
+        ended = []
+        self.player.reject_level = True
+        with mock.patch.object(living_light, 'UNAVAILABLE_SECONDS', .3):
+            sampler = living_light.LevelSampler(self.player.path, on_end=ended.append)
+            sampler.start()
+            self.assertTrue(self.wait(lambda: ended == ['error']))
+        self.assertFalse(sampler.healthy)
+        self.assertIn(['af', 'remove', '@living'], self.player.commands)
+
+    def test_the_heartbeat_is_written_on_the_samplers_own_thread(self):
+        writers = []
+        living_light.flush_status()
+        with mock.patch.object(living_light, 'write_status', lambda value: writers.append(threading.current_thread())), \
+                mock.patch.object(living_light, 'STATUS_SECONDS', .1):
+            sampler = living_light.LevelSampler(self.player.path)
+            sampler.start()
+            sampler.report({'state': 'active', 'zones': 2})
+            self.assertTrue(self.wait(lambda: len(writers) >= 3))
+            sampler.stop()
+        self.assertEqual(set(writers), {sampler.thread}, 'no writer thread per heartbeat')
+        self.assertIsNone(living_light._status_writer)
 
     def test_a_stopped_sampler_writes_no_further_report(self):
         with mock.patch.object(living_light, 'write_status') as write:
@@ -505,6 +726,7 @@ class RadioCrossoverTests(unittest.TestCase):
         def __init__(self, harness, path):
             self.harness, self.path = harness, Path(path)
             self.volume, self.muted, self.pause, self.idle = 40., False, False, False
+            self.fail_volume_after = None   # fail the volume write after this many more
             self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             self.server.bind(str(self.path))
             self.server.listen(8)
@@ -540,8 +762,14 @@ class RadioCrossoverTests(unittest.TestCase):
                         data = self.pause
                     elif command[:2] == ['get_property', 'idle-active']:
                         data = self.idle
+                    elif command[:2] == ['set_property', 'volume'] and self.fail_volume_after == 0:
+                        self.fail_volume_after = None
+                        connection.sendall((json.dumps({'request_id': identity, 'error': 'failed'}) + '\n').encode())
+                        continue
                     elif command[:2] == ['set_property', 'volume']:
                         self.volume = command[2]
+                        if self.fail_volume_after:
+                            self.fail_volume_after -= 1
                     elif command[:2] == ['set_property', 'mute']:
                         self.muted = bool(command[2])
                     connection.sendall((json.dumps({'request_id': identity, 'error': 'success',
@@ -629,6 +857,21 @@ class RadioCrossoverTests(unittest.TestCase):
         self.assertAlmostEqual(sum(call.args[0] for call in event.wait.call_args_list), living_light.CROSSFADE_SECONDS)
 
 
+    def test_a_failed_start_puts_back_a_partly_faded_old_player(self):
+        event = mock.Mock()
+        event.is_set.return_value = False
+        event.wait.return_value = None
+        self.core.update_state(radio_audio={'volume': 40, 'muted': False})
+        self.core.start_radio({'id': 'one', 'name': 'One', 'url': 'https://example.org/one'}, cancel_event=event)
+        old = self.players[0]
+        old.volume = 40.
+        old.fail_volume_after = 2        # two fade steps land, then its volume write fails
+        with mock.patch.object(self.core.mpv_ipc, 'ensure_stopped', return_value=False):
+            with self.assertRaises(self.core.HubError):
+                self.core.start_radio({'id': 'two', 'name': 'Two', 'url': 'https://example.org/two'},
+                                      cancel_event=event, fade_seconds=1.)
+        self.assertEqual(old.volume, 40, 'the kept player is back at its level')
+
     def _start(self, name, **kwargs):
         event = mock.Mock()
         event.is_set.return_value = False
@@ -671,7 +914,8 @@ class InspectTests(unittest.TestCase):
 
     def snapshot(self, living=True, reduced=False, playing=True, preset='room-midnight-library',
                  volume=None):
-        music = {'status': 'Playing' if playing else 'Stopped', 'muted': False}
+        music = {'id': 'radio', 'status': 'Playing' if playing else 'Stopped', 'muted': False,
+                 'player': 'radio-0123456789ab.sock', 'source_id': 'piano'}
         if volume is not None:
             music['volume'] = volume
         return {'settings': {'living_light': living, 'reduced_motion': reduced},
@@ -694,6 +938,23 @@ class InspectTests(unittest.TestCase):
         report = living_light.inspect_status(self.snapshot(preset='room-finnish-discoveries'))
         self.assertEqual(report['state'], 'off')
         self.assertEqual(report['reason'], 'no zones')
+
+    def test_music_assistant_music_is_no_level(self):
+        snapshot = self.snapshot()
+        snapshot['layers']['music'] = {'id': 'music-assistant', 'kind': 'music_assistant', 'status': 'Playing',
+                                       'volume': 40, 'muted': False}
+        report = living_light.inspect_status(snapshot)
+        self.assertEqual((report['state'], report['reason']), ('off', 'no level'))
+
+    def test_a_state_written_on_change_is_trusted_whatever_its_age(self):
+        for state, reason in (('idle', 'hidden'), ('idle', 'not on now'), ('idle', 'closed'), ('off', 'no level')):
+            living_light.write_status({'state': state, 'reason': reason, 'rate': 0., 'zones': 3})
+            path = living_light.status_path()
+            value = json.loads(path.read_text())
+            value['updated'] -= 600
+            path.write_text(json.dumps(value))
+            report = living_light.inspect_status(self.snapshot())
+            self.assertEqual((report['state'], report['reason']), (state, reason))
 
     def test_a_stale_window_report_is_not_trusted(self):
         living_light.write_status({'state': 'active', 'rate': 20, 'zones': 3})
