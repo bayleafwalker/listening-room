@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-05
+
 ### Fixed
 - Living light no longer tries to follow music from Music Assistant, which it cannot hear: the lights stay
   still, and the window no longer retries every two seconds. When the app's own music player stops
@@ -20,6 +22,8 @@ All notable changes are recorded here. The format follows
   full volume.
 - `listening-roomctl inspect` reports Living light more accurately: a closed window says so, and a
   hidden window or another page keeps saying why the light is idle.
+- On Rooms, only the hour line sits on the dark pill that keeps it readable over a bright sky; the
+  "Just now" under the room's name is plain text again.
 
 ## [2.9.0] - 2026-12-05
 
