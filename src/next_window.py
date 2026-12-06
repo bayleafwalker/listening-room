@@ -819,6 +819,9 @@ class NextWindow(Adw.ApplicationWindow):
         if text != self.caption.get_text():
             self.caption.set_text(text)
             self.caption.set_visible(bool(text))
+            if text and hasattr(self.caption, 'announce'):
+                # Braille and speech users are told a new caption (GTK 4.14+); it is polite, never interrupting.
+                self.caption.announce(text, Gtk.AccessibleAnnouncementPriority.LOW)
             if len(text) > 600:
                 self.caption.add_css_class('caption-long')
             else:

@@ -859,9 +859,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         if self.updating:
             return
         value = self.captions_switch.get_active()
-        if value == self.captions_shown():
-            return
         previous = self.settings().get('captions')
+        if previous is value:
+            return      # already the listener's choice; flipping to what the system shows still records it
         self.apply_settings({'captions': value}, 'Captions: ' + ('on' if value else 'off'), {'captions': previous})
 
     def others_changed(self):

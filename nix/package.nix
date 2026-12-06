@@ -16,6 +16,7 @@
   libadwaita,
   adwaita-icon-theme,
   gsettings-desktop-schemas,
+  dconf,
   gst_all_1,
   gobject-introspection,
   wrapGAppsHook4,
@@ -145,6 +146,8 @@ stdenvNoCC.mkDerivation {
     adwaita-icon-theme
     # org.gnome.desktop.a11y.applications: captions follow the system's screen reader (wrapped into XDG_DATA_DIRS)
     gsettings-desktop-schemas
+    # the dconf GIO module: without it Gio reads settings from memory and the screen reader always looks off
+    dconf
   ]
   ++ gstPlugins;
 

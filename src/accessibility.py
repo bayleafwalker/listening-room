@@ -5,8 +5,12 @@ release uses the release's own optional `description`; without one it gets short
 Captions: whether the presenter's words show on Now. The listener's own choice (`captions` setting: True, False or None)
 wins; until it is made, captions follow the system's screen reader (GSettings, read live).
 """
+import logging
 import re
+import threading
 import unicodedata
+
+LOG = logging.getLogger(__name__)
 
 AUTHORED = {
     'midnight-library': (
@@ -94,23 +98,35 @@ def describe(room):
 
 
 _SCHEMA, _KEY = 'org.gnome.desktop.a11y.applications', 'screen-reader-enabled'
-_system = [False, None]    # [looked up, Gio.Settings or None]
+_system = {'settings': None, 'done': False}
+_lookup = threading.Lock()
+
+
+def _settings():
+    if not _system['done']:
+        with _lookup:
+            if not _system['done']:
+                found = None
+                try:
+                    from gi.repository import Gio
+                    source = Gio.SettingsSchemaSource.get_default()
+                    schema = source.lookup(_SCHEMA, True) if source else None
+                    if schema is not None and schema.has_key(_KEY):
+                        found = Gio.Settings.new(_SCHEMA)
+                    else:
+                        LOG.debug('schema %s is not installed: captions will not follow the screen reader', _SCHEMA)
+                except (ImportError, ValueError, AttributeError) as error:
+                    LOG.debug('GSettings unavailable (%s): captions will not follow the screen reader', error)
+                _system['settings'] = found
+                _system['done'] = True      # after the result, so another thread never sees "looked up, nothing"
+    return _system['settings']
 
 
 def screen_reader_enabled():
     """Whether the system's screen reader is on, read live; False when the schema or Gio is unavailable."""
-    if not _system[0]:
-        _system[0] = True
-        try:
-            from gi.repository import Gio
-            source = Gio.SettingsSchemaSource.get_default()
-            schema = source.lookup(_SCHEMA, True) if source else None
-            if schema is not None and schema.has_key(_KEY):
-                _system[1] = Gio.Settings.new(_SCHEMA)
-        except (ImportError, ValueError, AttributeError):
-            pass
+    settings = _settings()
     try:
-        return bool(_system[1] is not None and _system[1].get_boolean(_KEY))
+        return bool(settings is not None and settings.get_boolean(_KEY))
     except Exception:
         return False
 
