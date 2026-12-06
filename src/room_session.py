@@ -2601,32 +2601,33 @@ class Controller:
         return {'message': 'Room preferences saved'}
 
     def _follow_headphones(self):
-        """The Headphones switch changed while sound plays: move each running bed or score to the other
-        presentation and change nothing else (levels, mute, the picture and the lights stay as they are). The
-        new file is made (or found) first, so the old sound plays on until it is ready; a score being rendered
-        for the other presentation is cancelled by a further change, and its file is made when asked for."""
+        """The Headphones switch changed while sound plays: move a running bed and a running local score to the
+        other presentation and change nothing else (levels, mute, pause, the picture and the lights stay as they
+        are). The new file is made (or found) first, so the old sound plays on until it is ready; a score being
+        made for the presentation just left is cancelled by the change itself (atmosphere_catalogue.source)."""
         with self.lock:
-            if not self.active or self.closed:
+            if self.closed:
                 return
             generation, cancel = self.generation, self.cancel
-            wanted = [(name, _copy(self.active[name])) for name in ('atmosphere', 'music')
-                      if (self.active.get(name) or {}).get('kind') == 'local'
-                      and (self.live.get(name) or {}).get('status') == 'Playing']
-        for name, selection in wanted:
+            music = _copy((self.active or {}).get('music') or {})
+            live_music = dict(self.live.get('music') or {})
+        try:
+            audio_layers.follow_presentation(cancel)
+        except (OSError, ValueError, hub.HubError) as error:
+            with self.lock:
+                if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):
+                    self.errors['atmosphere'] = str(error)
+        if music.get('kind') == 'local' and live_music.get('status') == 'Playing':
             try:
-                if name == 'atmosphere':
-                    self.backend.start_atmosphere(self._scaled(selection), cancel)
-                else:
-                    live = dict(self.live.get('music') or {})
-                    self.backend.start_music(self._source({'music': selection}), cancel)
-                    if live.get('volume') is not None:
-                        self.backend.music_control('volume', live['volume'])
-                    if live.get('muted'):
-                        self.backend.music_control('muted', True)
+                self.backend.start_music(self._source({'music': music}), cancel)
+                if live_music.get('volume') is not None:
+                    self.backend.music_control('volume', live_music['volume'])
+                if live_music.get('muted'):
+                    self.backend.music_control('muted', True)
             except (OSError, ValueError, hub.HubError) as error:
                 with self.lock:
                     if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):
-                        self.errors[name] = str(error)
+                        self.errors['music'] = str(error)
         self.refresh()
 
     def _set_policy_status(self, state):

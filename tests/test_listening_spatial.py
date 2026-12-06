@@ -12,6 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import atmosphere_catalogue as catalogue
+import audio_layers
 import audio_devices
 import render_atmospheres as beds
 import room_score
@@ -76,6 +77,38 @@ class Preference(Isolated):
         with patch.object(room_score, 'ensure', ensure):
             self.assertEqual(Path(catalogue.source('score-night-drive')['url']), Path('/x/headphones'))
         self.assertEqual(made, ['speakers', 'headphones'])
+
+
+class FollowingTheSwitch(Isolated):
+    def run_follow(self, saved, live, url='/new/rain-glass.wav'):
+        path = Path(self.directory.name) / 'overlay-source.json'
+        path.write_text(__import__('json').dumps(saved))
+        with patch.object(audio_layers, '_source_path', return_value=path), \
+                patch.object(audio_layers, 'state', return_value=live), \
+                patch.object(audio_layers, '_settings', return_value={'volume': 40, 'muted': False}), \
+                patch.object(catalogue, 'source', return_value={'url': url}), \
+                patch.object(audio_layers, 'start_local') as start, patch.object(audio_layers, 'control') as control:
+            return audio_layers.follow_presentation(), start, control
+
+    SAVED = {'kind': 'local', 'source_id': 'rain-glass', 'url': '/old/rain-glass.wav', 'window_open': 35}
+
+    def test_a_playing_bed_is_replaced_by_the_other_file_with_its_level_and_window(self):
+        moved, start, control = self.run_follow(self.SAVED, {'status': 'Playing', 'muted': False})
+        self.assertTrue(moved)
+        start.assert_called_once()
+        self.assertEqual((start.call_args.args, start.call_args.kwargs['volume'], start.call_args.kwargs['window_open']),
+                         (('rain-glass',), 40, 35))
+        control.assert_not_called()
+
+    def test_a_paused_bed_stays_paused(self):
+        moved, start, control = self.run_follow(self.SAVED, {'status': 'Paused', 'muted': False})
+        self.assertTrue(moved)
+        control.assert_called_once_with('pause')
+
+    def test_nothing_moves_when_nothing_plays_the_file_is_already_right_or_it_is_not_a_bed(self):
+        self.assertFalse(self.run_follow(self.SAVED, None)[0])
+        self.assertFalse(self.run_follow(self.SAVED, {'status': 'Playing'}, url='/old/rain-glass.wav')[0])
+        self.assertFalse(self.run_follow(dict(self.SAVED, kind='radio'), {'status': 'Playing'})[0])
 
 
 class Presentations(Isolated):
