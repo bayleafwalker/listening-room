@@ -71,6 +71,90 @@ placement change cannot avoid restarting the stream.
 Escalate when: a room's painting gives no defensible open-air region (say which), or the
 budget cannot reach a convincing density.
 
+### O20W acceptance revisions
+
+#### 2026-12-06, acceptance author: no criterion changed; how each is measured
+
+Files: `tests/test_listening_o20w_oracles.py` (oracles, their negative controls, and the product tests on
+`room_hours.compose`), `tests/probes/listening-o20w-acceptance.py` (the same oracles on the real window's layer;
+manifest name `o20w`), `tests/probes/o20w_contact_sheet.py` (criterion 8). The oracles measure; none reads the
+implementation's masks, tables or seeds. Particle pixels are the difference between a frame with the weather and
+the same frame without it (same plate, room, season, hour and instant).
+
+Oracle contract (the only surface assumed beyond what main has; change it only by recording a revision here):
+
+- OC1. `room_hours.compose(image, phase, season=None, room_id=None, t=0.0)` renders what Now draws, weather
+  included, as a pure deterministic function of its arguments and `t` (any `t >= 0`, no wall clock, frame counter or
+  state kept between calls); `season=None` is weather off with the hour grade unchanged; any image size. The
+  `regions` argument is not used. Long chant's image is the painting without letterbox bars (about 2.33:1).
+- OC2. `room_hours.MAX_PARTICLES` (the ceiling at 3440x1440) and `room_hours.FRAME_BUDGET_MS` (the weather draw
+  budget at 3440x1440 that set it, at most 16.7) exist, and `room_hours` states the reasoning (it mentions 3440).
+- OC3. `src/bundled_scenes/long-chant-ritual/{sky,envelope,depth}.png` are the release's maps: 8-bit grayscale,
+  the painting's native aspect and at least 1915 px wide, sky 255 = open air, depth 255 = nearest. The weather
+  follows them.
+- OC4. Local light is sampled from the plate image given to `compose` (blurred), not from a precomputed map.
+- Probe only: `HoursLayer.started` is the monotonic origin of the weather clock, `do_snapshot` draws the weather
+  at `monotonic() - started`, `_weather(snapshot, width, height)` builds one frame, `layer.motion` False draws none.
+
+Reference masks (criterion 1, 6): drawn by hand from the paintings as polygons under a 5 % grid (Long chant from
+`still.png` rows 96-713, the painting without its bars; Northern quiet and After hours from `src/artwork`). `air` is every
+defensible open-air pixel (sky, haze, water, distant trees; not towers, the island, branches, trunks, frames,
+walls, rails, figures or foreground), `sky` the unmistakable part. A particle pixel outside `air` dilated by
+1 px plus 0.4 % of the width (antialiasing plus the hand-drawing tolerance) fails; the weather must also cover
+at least 0.05 % of `sky` per frame. If the implementation's mask is better than my drawing the tolerance is the
+place to revise, here, with the evidence.
+
+One test per criterion (`O20W*` classes; the probe checks `W*` repeat them on the window):
+
+1. `test_1_*`: mask on Long chant (four seasons, 958 px and 1915 px), Northern quiet and After hours; rain windows
+   (Midnight library, Night drive) show no particle pixel at all.
+2. `test_2_*`: three or more layers by tracked-flake size terciles; near/far size >= 1.6, speed >= 1.4, opacity
+   >= 1.15, rank correlation size-speed >= 0.4 and size-opacity >= 0.3, near blurred more than far (softer edge or
+   elongation); Long chant's flakes follow `depth.png` where it varies under the weather.
+3. `test_3_*`: tracked sway per flake in 0.25-1.6 Hz for 80 % of flakes (median 0.4-1.2, spread, random phase,
+   concentration <= 0.5) after removing the shared wind (the per-frame median step), wind power mostly below
+   0.3 Hz; petals and leaves change aspect while falling; no rows (Rayleigh periodicity <= 0.5) and no lattice
+   or copy (autocorrelation peak off the origin <= 0.25) in eight frames over 24 s.
+4. `test_4_*`: night flakes <= 0.88 of day brightness and golden-evening flakes redder (+0.04 red/blue); over a
+   plate that rises from near black to bright, flake luminance tracks the plate's blurred luminance (rank
+   correlation >= 0.5, shadow quartile <= 0.65 of the lit quartile, which plain alpha blending of white does not meet).
+5. `test_5_*`: births of tracked flakes are at the upper edge of where the weather falls (read from the union of
+   its pixels) or fade in over 0.5 s or more; at most 3 % of tracks may be unexplained (tracking noise); density
+   varies by at least 5 % but never by more than 30 % of its mean in one second.
+6. `test_6_*`: the three maps exist at native size, `sky.png` contains the unmistakable sky and claims at most 3 %
+   outside the painting's open air, and the weather stays inside it.
+7. `test_7_*`: ceiling and budget stated; at least 100 flakes seen at once on Long chant (the old 60 reads as
+   too few; revisable by the operator's look); never above `MAX_PARTICLES`; the grade-only render of a fixed
+   image is byte-identical to 2.9.2 (digest pinned); rain windows get none. Probe: one frame at 3440x1440 builds
+   within `FRAME_BUDGET_MS` at p95, the frame clock keeps 17 frames a second, reduced motion stills the weather.
+8. `test_8_*`: `tests/probes/o20w_contact_sheet.py OUTDIR` writes one sheet per season (every room by day and by
+   night) and a winter motion strip per room; the probe writes them into its output. The look is the operator's.
+
+Negative controls (`OracleControls`) pass without the feature: a spill, a flat-size field, no or too fast sway, no
+wind, a grid, mid-air births, steady and flickering density are each rejected, and compliant synthetic weather accepted.
+
+On main the product tests fail cleanly (assertions, no errors): rectangle masks spill onto towers and branches,
+no depth, sway at 0.1 Hz, 60 flakes, the grade not applied to flakes, no maps, no budget constants. Passing on main
+and kept as regressions: rain windows get none, the grade pin, After hours' cloud rectangle inside its sky.
+
+#### Superseded 2.9.0 million checks (revised, not deleted)
+
+| Check | Status | Reason |
+| --- | --- | --- |
+| probe H4c "snow changes pixels only inside the painting's sky" | revised in place (same name) | The allowed area was the layer's own rectangles with a 1-2 px margin, so a rectangle over a tower passed. Now the hand-drawn After hours `air` mask plus the oracle tolerance. |
+| probe H4b "at most 60 particles" | kept; its bound follows `room_hours.MAX_PARTICLES` | The ceiling is set by the frame-time budget (criterion 7); the old number lives in a constant, not in the check. |
+| probe H4e "no snow in windows that already show rain" (reads `layer.seeds`, `layer.regions`) | kept while those attributes exist; replaced by `W7e` (pixels, Midnight library) | An implementation without regions or seeds needs the pixel form. The implementer may re-express the attribute check in the new API and keeps its intent. |
+| `test_listening_million.py` `test_regions_come_from_the_paintings_own_skies`, `test_outdoor_sky_overrides_tuning_smoke` | superseded by `test_1_*` and `test_6_*` | They pin rectangle tables (`OUTDOOR`, tuning clouds). Per-room masks replace the tables. |
+| `test_particles_never_leave_their_regions`, `test_the_window_draw_path_never_leaves_its_regions` | superseded by `test_1_*` and probe `W1*` | They test confinement to rectangles through the `regions=` argument and a clip recorder. They stay green while that API exists; when the implementer removes it they re-express the assertion (no changed pixel outside the allowed mask) in the new API rather than drop it. |
+| `test_particle_counts_are_bounded_and_fireflies_glow_slowly` | kept | Its bound reads `MAX_PARTICLES`; the glow-rate check is unchanged. |
+
+#### Notes
+
+- The suite renders about 10 minutes of frames under load (a few minutes idle); the heavy cases share cached renders.
+  If the operator wants it off the default run, list it in `tests/suites-manual.txt` with that reason.
+- `compose` is the Pillow rendition of what the window draws; the probe applies the same oracles to the real layer,
+  so a drift between the two shows as a probe failure.
+
 ## O20K: Long chant at the painting's resolution
 
 1. worldwindow-kernel's `long-chant-ritual` scene gains a delivery output at the
