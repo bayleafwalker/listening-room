@@ -6,6 +6,8 @@ checked by eye against the painting (``--review DIR`` writes the overlays):
 * open: polygons of open air (sky, panes, the view past a railing);
 * sky: polygons inside which only sky-like pixels stay open: the painting itself decides where
   foliage, branches and wires cross the sky (greener than the sky, or darker than the sky near it);
+* canopy: polygons taken out of the open polygons before the sky rule, so tree crowns are solid
+  but the sky between them (found by a sky rule over them) stays open;
 * solid: polygons taken out again (frames, lamps, figures, foreground objects);
 * bars: thick polylines taken out ({"points": [[x, y], ...], "width": w}), for mullions, rails, trunks;
 * depth: a vertical profile ({"rows": [[y, d], ...]}, 0 near .. 1 far) with polygons painted over it.
@@ -79,6 +81,8 @@ def derive(name, spec, image):
     draw = ImageDraw.Draw(canvas)
     for points in spec.get('open', []):
         _poly(draw, points, big, 255)
+    for points in spec.get('canopy', []):
+        _poly(draw, points, big, 0)
     open_map = canvas.resize(size, Image.Resampling.BOX)
     for region in spec.get('sky', []):
         area = Image.new('L', big, 0)
