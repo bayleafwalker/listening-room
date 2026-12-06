@@ -58,10 +58,18 @@ def settings():
     output = value.get('preferred_output')
     return {'preferred_output': output if isinstance(output, str) and output and not any(ord(c) < 32 for c in output) else None,
             'pause_on_disconnect': value.get('pause_on_disconnect') is True,
-            'duck_on_call': value.get('duck_on_call') is True}
+            'duck_on_call': value.get('duck_on_call') is True,
+            # Off unless chosen: nothing here can tell headphones from speakers, and the conservative
+            # presentation is the safe one for any output (O16S).
+            'headphones': value.get('headphones') is True}
 
 
-def configure(preferred_output=Ellipsis, pause_on_disconnect=None, duck_on_call=None):
+def spatial_profile():
+    """The sound presentation for the next bed or score: 'headphones' (spatial) or 'speakers' (conservative)."""
+    return 'headphones' if settings()['headphones'] else 'speakers'
+
+
+def configure(preferred_output=Ellipsis, pause_on_disconnect=None, duck_on_call=None, headphones=None):
     with _lock:
         result = settings()
         if preferred_output is not Ellipsis:
@@ -69,7 +77,8 @@ def configure(preferred_output=Ellipsis, pause_on_disconnect=None, duck_on_call=
                     or any(ord(c) < 32 for c in preferred_output)):
                 raise DeviceError('Choose an audio output from the device list')
             result['preferred_output'] = preferred_output
-        for key, value in (('pause_on_disconnect', pause_on_disconnect), ('duck_on_call', duck_on_call)):
+        for key, value in (('pause_on_disconnect', pause_on_disconnect), ('duck_on_call', duck_on_call),
+                           ('headphones', headphones)):
             if value is not None:
                 if not isinstance(value, bool):
                     raise DeviceError('Audio policies must be on or off')

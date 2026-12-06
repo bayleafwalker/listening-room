@@ -42,6 +42,7 @@ let
     ps.pycairo
     ps.pillow
     ps.pyyaml
+    ps.numpy # the spatial presentation of the sound beds (render_atmospheres.py)
   ]);
   python = python3.withPackages (ps: [
     ps.pygobject3

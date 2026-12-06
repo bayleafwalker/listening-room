@@ -97,6 +97,16 @@ and never louder than the room volume allows; they are silent at volume 0 or wit
 nothing for the room already on Now, a preview, a cancelled timer or Stop. `listening-roomctl chime arrival --out
 FILE.wav` writes one to a file.
 
+**Spatial sound.** The sound beds and room scores are stereo. Turn on **Headphones** (Preferences > Sound and
+output) and the events of a bed (droplets, crackles, clacks, cups and talkers) sit left and right with a level and
+a tiny time difference between the ears, and the whole scene drifts slowly, a whole number of times per loop;
+the scores spread their voices wider. With it off, the default and what an unknown output gets, the image stays
+almost mono (small level differences, no time cue), so loudspeakers in a room do not smear it; the speaker
+scores are exactly the scores of version 2.9, while the beds are now stereo files in both presentations. Either way the mono fold-down (a phone speaker, a
+mono bluetooth link) loses neither level nor events and has no comb filtering. Each presentation has its own
+file (scores are cached once per presentation), the switch takes effect on a running bed or score within a few
+seconds without stopping it, and nothing else about the session changes.
+
 **Preferences.** Connections, sound and output, scene and motion (including Living light and the Arrival chimes switch, on by default), phone and desktop, and recordings, in the same window.
 
 ![Preferences](docs/screenshots/07-preferences.png)

@@ -56,7 +56,7 @@ class AtmosphereTests(unittest.TestCase):
             for item in catalogue.presets():
                 self.assertTrue(item['available'])
                 with wave.open(item['url']) as source:
-                    self.assertEqual(source.getparams()[:4], (1, 2, 8000, 16000))
+                    self.assertEqual(source.getparams()[:4], (2, 2, 8000, 16000))   # stereo since O16S
             with self.assertRaisesRegex(ValueError, 'Choose'):
                 catalogue.source('../../etc/passwd')
 
