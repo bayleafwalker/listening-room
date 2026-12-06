@@ -57,6 +57,10 @@ PLAY_SESSION_ACTIONS = {'enter', 'station.start', 'music'}
 TRANSPORT_SESSION_ACTIONS = {'transport', 'quiet', 'resume', 'stop', 'leave', 'station.play_next'}
 STARTUP_S, CONNECT_S, OFFLINE_S, SILENT_S = 15, 10, 3, 10
 TOKEN_MIN_CHARS = 22
+MID_PING = b'mid-message-ping'
+HEAD_BODY_S = 30          # a request's head and body must arrive within 30 s, or the connection is closed
+IDLE_BURST = 256          # idle connections opened before an authenticated request must still be served
+SERVED_S = 5              # ... within 5 s
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
 # Canaries (criterion 13): locators of local-only sources and a credential, planted in the session snapshot.
@@ -114,10 +118,10 @@ def ws_accept(key):
     return base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
 
 
-def ws_frame(opcode, payload, mask):
+def ws_frame(opcode, payload, mask, fin=True):
     if isinstance(payload, str):
         payload = payload.encode()
-    head = bytes([0x80 | opcode])
+    head = bytes([(0x80 if fin else 0) | opcode])
     length = len(payload)
     bit = 0x80 if mask else 0
     if length < 126:
@@ -142,8 +146,12 @@ def _read_exact(stream, count):
     return data
 
 
-def ws_read(stream):
-    """One frame: (opcode, payload bytes, masked). Fragments are joined (continuation frames)."""
+def ws_read(stream, on_control=None):
+    """One message: (opcode, payload bytes, masked). Fragments are joined (continuation frames). A control frame
+    (close, ping, pong) outside a message is returned; one that arrives BETWEEN fragments is handed to
+    `on_control(opcode, data)` and the message keeps assembling (RFC 6455 5.4: control frames may be injected in
+    the middle of a fragmented message). Revision 2026-12-06: the first version returned such a control frame and
+    dropped the fragments read so far."""
     payload, first_opcode = b'', None
     while True:
         b0, b1 = _read_exact(stream, 2)
@@ -156,8 +164,13 @@ def ws_read(stream):
         data = _read_exact(stream, length)
         if key:
             data = bytes(b ^ key[i % 4] for i, b in enumerate(data))
-        if opcode >= 8:                       # control frames may arrive between fragments
-            return opcode, data, masked
+        if opcode >= 8:
+            if first_opcode is None:
+                return opcode, data, masked
+            if on_control is None:
+                raise AssertionError('control frame %d between fragments and no handler for it' % opcode)
+            on_control(opcode, data)
+            continue
         first_opcode = opcode if first_opcode is None else first_opcode
         payload += data
         if final:
@@ -184,9 +197,10 @@ def read_http_head(stream):
 class FakeDesktop:
     """A desktop that speaks the link protocol to the real service: hello, then answers each request (or not)."""
 
-    def __init__(self, port, token, hello_session=None, answer=True, available=True, extra_headers=None):
-        self.requests, self.frames, self.closed = [], [], threading.Event()
-        self.answer = answer
+    def __init__(self, port, token, hello_session=None, answer=True, available=True, extra_headers=None,
+                 fragment=False):
+        self.requests, self.frames, self.pongs, self.closed = [], [], [], threading.Event()
+        self.answer, self.fragment = answer, fragment
         self.sock = socket.create_connection(('127.0.0.1', port), timeout=10)
         self.stream = self.sock.makefile('rb')
         key = base64.b64encode(os.urandom(16)).decode()
@@ -216,16 +230,28 @@ class FakeDesktop:
         threading.Thread(target=self._run, daemon=True).start()
 
     def send(self, message):
-        self.sock.sendall(ws_frame(1, json.dumps(message), mask=True))
+        data = json.dumps(message).encode()
+        if self.fragment:            # first half, a ping, then the rest (RFC 6455 5.4)
+            half = len(data) // 2
+            self.sock.sendall(ws_frame(1, data[:half], True, fin=False) + ws_frame(9, MID_PING, True)
+                              + ws_frame(0, data[half:], True))
+        else:
+            self.sock.sendall(ws_frame(1, data, mask=True))
+
+    def _control(self, opcode, data):
+        if opcode == 9:
+            self.sock.sendall(ws_frame(10, data, mask=True))
+        elif opcode == 10:
+            self.pongs.append(data)
 
     def _run(self):
         try:
             while True:
-                opcode, data, _ = ws_read(self.stream)
+                opcode, data, _ = ws_read(self.stream, self._control)
                 if opcode == 8:
                     break
-                if opcode == 9:
-                    self.sock.sendall(ws_frame(10, data, mask=True))
+                if opcode in (9, 10):
+                    self._control(opcode, data)
                     continue
                 if opcode != 1:
                     continue
@@ -259,9 +285,10 @@ class FakeLinkService:
 
     def __init__(self, token, port=None, refuse=False):
         self.token, self.refuse = token, refuse
-        self.attempts, self.heads, self.frames, self.responses = [], [], [], {}
+        self.attempts, self.heads, self.frames, self.responses, self.pongs = [], [], [], {}, []
         self.connections = []
         self.hello = threading.Event()
+        self.play_body = {}
         self.listener = socket.socket()
         self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.listener.bind(('127.0.0.1', port or 0))
@@ -291,6 +318,13 @@ class FakeLinkService:
             return
         self.attempts.append(time.monotonic())
         self.heads.append((start, headers))
+        if start.startswith('GET /desktop/play'):
+            body = json.dumps(self.play_body).encode()
+            status = b'200 OK' if headers.get('authorization') == 'Bearer ' + self.token else b'401 Unauthorized'
+            connection.sendall(b'HTTP/1.1 ' + status + b'\r\nContent-Type: application/json\r\nContent-Length: '
+                               + str(len(body)).encode() + b'\r\nConnection: close\r\n\r\n' + body)
+            connection.close()
+            return
         good = headers.get('authorization') == 'Bearer ' + self.token and 'websocket' in headers.get('upgrade', '').lower()
         if self.refuse or not good:
             connection.sendall(b'HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer\r\nContent-Length: 0\r\n'
@@ -300,13 +334,19 @@ class FakeLinkService:
         connection.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
                             'Sec-WebSocket-Accept: %s\r\n\r\n' % ws_accept(headers.get('sec-websocket-key', ''))).encode())
         self.connections.append(connection)
+
+        def control(opcode, data):
+            if opcode == 9:
+                connection.sendall(ws_frame(10, data, mask=False))
+            elif opcode == 10:
+                self.pongs.append(data)
         try:
             while True:
-                opcode, data, _ = ws_read(stream)
+                opcode, data, _ = ws_read(stream, control)
                 if opcode == 8:
                     break
-                if opcode == 9:
-                    connection.sendall(ws_frame(10, data, mask=False))
+                if opcode in (9, 10):
+                    control(opcode, data)
                     continue
                 if opcode != 1:
                     continue
@@ -326,12 +366,17 @@ class FakeLinkService:
     def hellos(self):
         return [json.loads(frame) for frame in self.frames if b'"hello"' in frame]
 
-    def request(self, op, args, timeout=5):
+    def request(self, op, args, timeout=5, fragment=False):
         if not self.connections:
             raise AssertionError('no desktop link is connected')
         identity = 'r%d' % len(self.responses) + os.urandom(3).hex()
-        self.connections[-1].sendall(ws_frame(1, json.dumps({'type': 'request', 'id': identity, 'op': op,
-                                                             'args': args}), mask=False))
+        data = json.dumps({'type': 'request', 'id': identity, 'op': op, 'args': args}).encode()
+        if fragment:                 # first half, a ping, then the rest (RFC 6455 5.4)
+            half = len(data) // 2
+            self.connections[-1].sendall(ws_frame(1, data[:half], False, fin=False) + ws_frame(9, MID_PING, False)
+                                         + ws_frame(0, data[half:], False))
+        else:
+            self.connections[-1].sendall(ws_frame(1, data, mask=False))
         return wait_until(lambda: self.responses.get(identity), timeout)
 
     def drop(self):
@@ -775,6 +820,17 @@ class WebSocketOracle(unittest.TestCase):
         with self.assertRaises(EOFError):
             ws_read(io.BytesIO(ws_frame(1, b'hello world', False)[:-3]))
 
+    def test_ping_between_fragments_is_handed_over_and_the_message_assembles(self):
+        import io
+        data = ws_frame(1, b'{"half": ', False, fin=False) + ws_frame(9, MID_PING, False) + ws_frame(0, b'1}', False)
+        seen = []
+        self.assertEqual(ws_read(io.BytesIO(data), lambda op, payload: seen.append((op, payload)))[:2],
+                         (1, b'{"half": 1}'))
+        self.assertEqual(seen, [(9, MID_PING)])
+        with self.assertRaises(AssertionError, msg='negative control: no handler, no silent loss'):
+            ws_read(io.BytesIO(data))
+        self.assertEqual(ws_read(io.BytesIO(ws_frame(9, b'p', True)))[:2], (9, b'p'), 'a ping outside a message returns')
+
     def test_fake_desktop_and_fake_service_talk(self):
         service = FakeLinkService('desk-token')
         self.addCleanup(service.stop)
@@ -925,7 +981,13 @@ class Authentication(ServiceCase):
         service = self.start()
         for raw in (b'{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "method": "x"}', b'[{"jsonrpc": "2.0"}]',
                     b'not json', b'{"id": NaN}', b'x' * 70000):
-            status, _, _ = http_request(service.port, 'POST', '/mcp', raw, {'Content-Type': 'application/json'})
+            # Revision 2026-12-06: the service may close after its 401 without draining a large unauthenticated
+            # body; the client then sees the 401 or a closed connection, never a success.
+            try:
+                status, _, _ = http_request(service.port, 'POST', '/mcp', raw, {'Content-Type': 'application/json'})
+            except (ConnectionError, http.client.RemoteDisconnected, http.client.BadStatusLine) as error:
+                self.assertGreater(len(raw), 65536, 'only an oversized body may meet a closed connection: %r' % error)
+                continue
             self.assertEqual(status, 401, 'an unauthenticated malformed body gets 401 first: %r' % raw[:40])
 
     def test_revocation_on_the_next_request_and_rotation(self):
@@ -1494,6 +1556,445 @@ class LinkPrivacy(LinkCase):
             self.assertEqual(contains_canary(frame), [], 'a frame carries a local-only locator or a credential: %s'
                              % frame[:300])
         self.assertTrue(any(b'"status"' in frame for frame in service.frames), 'status was reported')
+
+
+# ================================================================================================= STRENGTHENING 2026-12-06
+# Source: independent review of the implementation, 2026-12-06. Recorded in the plan's Acceptance revisions.
+
+class CanaryListener:
+    """A loopback port that hostile URLs point at: any connection to it is a fetch that must not happen."""
+
+    def __init__(self):
+        self.accepted = []
+        self.sock = socket.socket()
+        self.sock.bind(('127.0.0.1', 0))
+        self.sock.listen(16)
+        self.url = 'http://127.0.0.1:%d' % self.sock.getsockname()[1]
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while True:
+            try:
+                connection, _ = self.sock.accept()
+            except OSError:
+                return
+            self.accepted.append(time.monotonic())
+            connection.close()
+
+    def stop(self):
+        self.sock.close()
+
+
+def hostile_definitions(canary_url):
+    """(label, op args) pairs: play definitions a compromised service could send. Every one must be refused whole."""
+    library = station_definition()['sources'][0]
+
+    def station(sources, **extra):
+        return dict({'id': 'svc-hostile', 'name': 'Hostile station', 'sources': sources}, **extra)
+    clip = {'source': 'fixture', 'allowed_placement': 'between_tracks'}
+    stations = {
+        'custom stream to loopback': station([{'source_id': 'custom-stream', 'url': canary_url + '/stream'}]),
+        'custom stream to the LAN': station([{'source_id': 'custom-stream', 'url': 'http://192.168.1.20:8000/stream'}]),
+        'catalogue id with a url override': station([{'source_id': 'somafm-drone-zone', 'id': 'somafm-drone-zone',
+                                                      'url': canary_url + '/radio'}]),
+        'library source with a url': station([dict(library, url=canary_url + '/x.flac')]),
+        'library source with a file url': station([dict(library, url='file:///etc/passwd')]),
+        'resolver flag with a url': station([dict(library, resolver=True, url='https://example.test/page')]),
+        'resolver flag alone': station([dict(library, resolver='yt-dlp')]),
+        'unknown source id': station([{'source_id': 'evil-provider', 'url': 'https://example.test/a.mp3'}]),
+        'youtube id on another host': station([{'source_id': 'youtube-video', 'url': canary_url + '/watch?v=x'}]),
+        'youtube id over http to the LAN': station([{'source_id': 'youtube-video', 'url': 'http://10.0.0.5/watch?v=x'}]),
+        'twitch id on another host': station([{'source_id': 'twitch-channel', 'url': 'https://twitch.example.test/x'}]),
+        'hostile fallback': station([library], fallbacks=[{'source_id': 'custom-stream', 'url': canary_url + '/f'}]),
+        'presenter clip from a file': station([library], preferences={'presenter_clips': [dict(clip, audio='/etc/passwd')]}),
+        'presenter clip from a url': station([library], presenter_clips=[dict(clip, audio=canary_url + '/clip.wav')]),
+    }
+    cases = [(label, {'station': definition}) for label, definition in stations.items()]
+    cases.append(('room carrying a hostile station', {'room': {
+        'id': 'svc-room', 'name': 'Hostile room', 'room_id': ROOM_TEMPLATE,
+        'station': stations['custom stream to loopback']}}))
+    return cases
+
+
+class HostileDefinitions(LinkCase):
+    """Criterion 11, strengthened: a play definition from the service is checked by the desktop, on the link path
+    and on the Play here path. Loopback, LAN, other-host or non-https URLs, unknown source ids, resolver flags and
+    presenter clip audio are refused whole: no session action and no fetch."""
+
+    def setUp(self):
+        super().setUp()
+        self.canary = CanaryListener()
+        self.addCleanup(self.canary.stop)
+
+    def test_link_path_refuses_hostile_definitions(self):
+        session = self.session()
+        service = self.fake_service()
+        link = self.link(service.url, session.path)
+        self.connected(service, link)
+        for label, args in hostile_definitions(self.canary.url):
+            answer = service.request('play', args)
+            self.assertTrue(answer is not None and answer.get('ok') is False, '%s: %r' % (label, answer))
+        time.sleep(1)
+        self.assertEqual(session.controller.acted(), [], 'a hostile definition reached the session: %r'
+                         % session.controller.dispatched)
+        self.assertEqual(self.canary.accepted, [], 'a hostile URL was fetched')
+        answer = service.request('play', {'station': station_definition()})
+        self.assertTrue(answer and answer.get('ok'), 'positive control: a library station plays: %r' % answer)
+        self.assertTrue(wait_until(lambda: set(session.controller.acted()) & PLAY_SESSION_ACTIONS, 3))
+
+    def resolve(self, service, uri, token_path=None):
+        import desktop_link
+        return desktop_link.resolve(uri, service=service.url, token_file=str(token_path or self.token_path))
+
+    def test_play_here_path_refuses_hostile_definitions(self):
+        session = self.session()
+        service = self.fake_service()
+        os.environ['LISTENING_SESSION_SOCKET'] = str(session.path)
+        self.addCleanup(os.environ.pop, 'LISTENING_SESSION_SOCKET', None)
+        for label, args in hostile_definitions(self.canary.url):
+            kind = 'station' if 'station' in args else 'room'
+            service.play_body = args
+            uri = 'listening-room://play?%s=%s' % (kind, args[kind]['id'])
+            try:
+                resolved = self.resolve(service, uri)
+            except Exception:
+                continue
+            self.fail('%s: Play here resolved a hostile definition: %r' % (label, resolved))
+        service.play_body = {'station': station_definition()}
+        resolved = self.resolve(service, 'listening-room://play?station=svc-station-1')
+        self.assertEqual(resolved.get('name'), 'O18M fixture station', 'positive control: a library station resolves')
+        self.assertIn('enter', resolved)
+        time.sleep(.5)
+        self.assertEqual(self.canary.accepted, [], 'a hostile URL was fetched')
+        self.assertEqual(session.controller.acted(), [], 'resolving a Play here link started something')
+
+
+class PlayHere(ServiceCase):
+    """Criterion 7, strengthened: the Play here flow end to end. GET /desktop/play with the desktop token,
+    desktop_link.resolve() starts nothing, and the window plays only when the listener chooses Play; the
+    confirmation's default and close responses play nothing."""
+
+    def test_service_play_definition_and_resolve_start_nothing(self):
+        if not LINK.is_file():
+            self.fail(missing(LINK))
+        service = self.start()
+        compose = McpClient(service.port, service.token('compose', ('compose',)))
+        station = tool_value(compose.call('create_station', {'name': 'Play here fixture', 'sources': [
+            {'source_id': 'library', 'reference': station_definition()['sources'][0]['reference']}]})[1]) or {}
+        room = tool_value(compose.call('create_room', {'name': 'Play here room', 'room_id': ROOM_TEMPLATE})[1]) or {}
+        desktop_path = token_file(self.dir, service.token('alpha-desktop', desktop='alpha'), name='desktop-token')
+        client_path = token_file(self.dir, service.token('client', GRANTS), name='client-token')
+        session = FakeSession(self.dir)
+        self.addCleanup(session.stop)
+        os.environ['LISTENING_SESSION_SOCKET'] = str(session.path)
+        self.addCleanup(os.environ.pop, 'LISTENING_SESSION_SOCKET', None)
+        import desktop_link
+        url = 'http://127.0.0.1:%d' % service.port
+        resolved = desktop_link.resolve(station.get('play_here', ''), service=url, token_file=str(desktop_path))
+        self.assertEqual(resolved.get('name'), 'Play here fixture')
+        self.assertIn('enter', resolved)
+        resolved = desktop_link.resolve(room.get('play_here', ''), service=url, token_file=str(desktop_path))
+        self.assertEqual(resolved.get('name'), 'Play here room')
+        with self.assertRaises(Exception, msg='a client token cannot resolve a Play here link'):
+            desktop_link.resolve(station.get('play_here', ''), service=url, token_file=str(client_path))
+        status, _, _ = http_request(service.port, 'GET', '/desktop/play?station=%s' % station.get('id'), None,
+                                    {'Authorization': 'Bearer ' + client_path.read_text().strip()})
+        self.assertIn(status, (401, 403), 'GET /desktop/play refuses a client token')
+        status, _, _ = http_request(service.port, 'GET', '/desktop/play?station=%s' % station.get('id'), None, {})
+        self.assertEqual(status, 401, 'GET /desktop/play refuses no token')
+        time.sleep(.3)
+        self.assertEqual(session.controller.acted(), [], 'resolving started something on the session')
+
+    CONFIRM_CHILD = r'''
+import json, sys, types
+sys.path.insert(0, sys.argv[1])
+import gi
+gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
+import next_listen, desktop_link
+dialogs, calls = [], []
+
+class Dialog:
+    def __init__(self, *args, **kwargs):
+        self.responses, self.default, self.close, self.handlers = [], None, None, []
+        dialogs.append(self)
+    @classmethod
+    def new(cls, *args, **kwargs):
+        return cls()
+    def add_response(self, identity, label): self.responses.append(identity)
+    def add_responses(self, *pairs): self.responses.extend(pairs[0::2])
+    def set_default_response(self, identity): self.default = identity
+    def set_close_response(self, identity): self.close = identity
+    def connect(self, signal, handler, *extra): self.handlers.append((signal, handler, extra))
+    def __getattr__(self, name): return lambda *args, **kwargs: None
+    def emit_response(self, identity):
+        for signal, handler, extra in self.handlers:
+            if signal.startswith('response'):
+                handler(self, identity, *extra)
+
+class FakeAdw:
+    AlertDialog = MessageDialog = Dialog
+    def __getattr__(self, name): return getattr(next_listen.Adw, name)
+real_adw = next_listen.Adw
+fake = FakeAdw(); fake.ResponseAppearance = real_adw.ResponseAppearance
+next_listen.Adw = fake
+next_listen.run_async = lambda fn, on_ok=None, on_err=None, pool=None: on_ok(fn()) if on_ok else fn()
+desktop_link.resolve = lambda uri, *a, **k: {'name': 'Fixture station',
+                                             'enter': {'music': {'source_id': 'library', 'name': 'Fixture station'}}}
+
+class Window:
+    def get_visible_dialog(self): return None
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: calls.append([name, json.loads(json.dumps(args, default=str))])
+
+page = types.SimpleNamespace(window=Window(), closed=False)
+next_listen.ListenPage.open_play_here(page, 'listening-room://play?station=abc')
+
+def entered():
+    return [call for call in calls if 'enter' in json.dumps(call[1])]
+report = {'dialogs': len(dialogs)}
+if dialogs:
+    dialog = dialogs[-1]
+    report.update(responses=dialog.responses, default=dialog.default, close=dialog.close, before=len(entered()))
+    for key in ('default', 'close'):
+        if report[key] is not None:
+            dialog.emit_response(report[key])
+        report['after_' + key] = len(entered())
+    play = [r for r in dialog.responses if r not in (dialog.default, dialog.close)]
+    report['play_response'] = play[0] if play else None
+    if play:
+        dialog.emit_response(play[0])
+    report['after_play'] = len(entered())
+print(json.dumps(report))
+'''
+
+    def test_window_confirms_and_cancel_is_the_default(self):
+        listen = SOURCE / 'next_listen.py'
+        if not LINK.is_file():
+            self.fail(missing(LINK))
+        result = subprocess.run([sys.executable, '-c', self.CONFIRM_CHILD, str(SOURCE)], capture_output=True,
+                                text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, 'the Play here path of %s could not be driven: %s'
+                         % (listen.name, result.stderr[-1500:]))
+        report = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertGreaterEqual(report['dialogs'], 1, 'opening a Play here link asks the listener first')
+        self.assertEqual(report['before'], 0, 'nothing plays before the listener answers')
+        self.assertIsNotNone(report['default'], 'the confirmation has a default response')
+        self.assertEqual(report['after_default'], 0, 'the default response (%r) plays nothing: Cancel is the default'
+                         % report['default'])
+        self.assertIsNotNone(report['close'], 'closing the confirmation has a response')
+        self.assertEqual(report['after_close'], 0, 'closing the confirmation plays nothing')
+        self.assertEqual(report['after_play'], 1, 'choosing Play (%r) enters once' % report['play_response'])
+
+
+class FramedRequests(ServiceCase):
+    """Criterion 3, strengthened: request framing a proxy could read differently is refused, and has no effect."""
+
+    def raw(self, port, head_lines, body):
+        connection = socket.create_connection(('127.0.0.1', port), timeout=10)
+        try:
+            connection.sendall(('\r\n'.join(head_lines) + '\r\n\r\n').encode() + body)
+            data = b''
+            while b'\r\n' not in data:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+        except (ConnectionError, socket.timeout) as error:
+            return 0, repr(error)
+        finally:
+            connection.close()
+        line = data.split(b'\r\n', 1)[0].decode('latin-1')
+        parts = line.split()
+        return (int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0), line
+
+    def test_transfer_encoding_and_duplicate_content_length_refused(self):
+        service = self.start()
+        token = service.token('full', GRANTS)
+        reader = McpClient(service.port, token)
+
+        def body(name):
+            return json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {
+                'name': 'create_station', 'arguments': {'name': name, 'sources': [
+                    {'source_id': 'library', 'reference': station_definition()['sources'][0]['reference']}]}}}).encode()
+        head = ['POST /mcp HTTP/1.1', 'Host: 127.0.0.1:%d' % service.port, 'Authorization: Bearer ' + token,
+                'Content-Type: application/json', 'Accept: application/json, text/event-stream']
+        control = body('Framing control')
+        status, line = self.raw(service.port, head + ['Content-Length: %d' % len(control)], control)
+        self.assertEqual(status, 200, 'positive control: a plainly framed call is served (%s)' % line)
+        payloads = {}
+        data = body('Smuggled chunked')
+        payloads['chunked'] = (head + ['Transfer-Encoding: chunked'],
+                               b'%x\r\n' % len(data) + data + b'\r\n0\r\n\r\n')
+        data = body('Smuggled chunked with length')
+        chunked = b'%x\r\n' % len(data) + data + b'\r\n0\r\n\r\n'
+        payloads['chunked and Content-Length'] = (head + ['Content-Length: %d' % len(chunked),
+                                                          'Transfer-Encoding: chunked'], chunked)
+        data = body('Smuggled identity encoding')
+        payloads['Transfer-Encoding identity'] = (head + ['Content-Length: %d' % len(data),
+                                                          'Transfer-Encoding: identity'], data)
+        data = body('Smuggled equal lengths')
+        payloads['two equal Content-Length'] = (head + ['Content-Length: %d' % len(data)] * 2, data)
+        data = body('Smuggled unequal lengths')
+        payloads['two different Content-Length'] = (head + ['Content-Length: %d' % len(data),
+                                                            'Content-Length: %d' % (len(data) + 7)], data + b' ' * 7)
+        data = body('Smuggled list length')
+        payloads['Content-Length list'] = (head + ['Content-Length: %d, %d' % (len(data), len(data))], data)
+        for label, (lines, raw) in payloads.items():
+            status, line = self.raw(service.port, lines, raw)
+            self.assertTrue(400 <= status < 500 or status == 501 or status == 0,
+                            '%s is refused (got %s)' % (label, line))
+        listed = json.dumps(tool_value(reader.call('list_stations', {})[1]))
+        self.assertIn('Framing control', listed)
+        self.assertNotIn('Smuggled', listed, 'a refused request created a station')
+
+
+class SlowClients(ServiceCase):
+    """Criterion 2, strengthened: a reachable client cannot hold the service. A request whose head and body have not
+    arrived within HEAD_BODY_S of the connection opening is closed, whether it sends nothing, part of a head, a head
+    and a short body, or drips a byte at a time; and IDLE_BURST idle connections do not stop an authenticated request
+    being served within SERVED_S."""
+
+    def closed_by(self, connection, deadline):
+        """True if the service closed `connection` before `deadline` (any answer, such as a 408, may come first)."""
+        connection.settimeout(.5)
+        while time.monotonic() < deadline:
+            try:
+                if connection.recv(4096) == b'':
+                    return True
+            except socket.timeout:
+                continue
+            except OSError:
+                return True
+        return False
+
+    def test_slow_partial_and_idle_connections(self):
+        service = self.start()
+        token = service.token('full', GRANTS)
+        opened = time.monotonic()
+        slow = {}
+        slow['nothing sent'] = socket.create_connection(('127.0.0.1', service.port))
+        slow['part of a head'] = socket.create_connection(('127.0.0.1', service.port))
+        slow['part of a head'].sendall(b'POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n')
+        slow['head and a short body'] = socket.create_connection(('127.0.0.1', service.port))
+        slow['head and a short body'].sendall(('POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %s\r\n'
+                                               'Content-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"jsonrpc"'
+                                               % token).encode())
+        slow['a byte every 2 s'] = socket.create_connection(('127.0.0.1', service.port))
+        drip = b'POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Padding: ' + b'a' * 200
+        stop = threading.Event()
+
+        def dripper(connection):
+            for byte in drip:
+                if stop.wait(2):
+                    return
+                try:
+                    connection.sendall(bytes([byte]))
+                except OSError:
+                    return
+        threading.Thread(target=dripper, args=(slow['a byte every 2 s'],), daemon=True).start()
+        self.addCleanup(stop.set)
+        burst = []
+        for _ in range(IDLE_BURST):
+            try:
+                burst.append(socket.create_connection(('127.0.0.1', service.port), timeout=5))
+            except OSError:
+                break
+        for connection in list(slow.values()) + burst:
+            self.addCleanup(connection.close)
+        self.assertEqual(len(burst), IDLE_BURST, 'the service accepted the idle burst')
+        started = time.monotonic()
+        result = {}
+
+        def served():
+            try:
+                result['tools'] = McpClient(service.port, token).tools()
+            except Exception as error:
+                result['error'] = error
+        worker = threading.Thread(target=served, daemon=True)
+        worker.start()
+        worker.join(SERVED_S + 25)
+        self.assertIn('tools', result, 'an authenticated request was not served beside %d idle connections: %r'
+                      % (IDLE_BURST, result.get('error', 'still waiting')))
+        self.assertLess(time.monotonic() - started, SERVED_S, 'served within %d s' % SERVED_S)
+        deadline = opened + HEAD_BODY_S + 5
+        for label, connection in slow.items():
+            self.assertTrue(self.closed_by(connection, deadline),
+                            '%s: the connection was still open %d s after it opened' % (label, HEAD_BODY_S + 5))
+        self.assertIsNone(service.process.poll(), 'the service is still running')
+
+
+class FragmentedFrames(LinkCase):
+    """Criterion 12 (link side), strengthened: a ping between fragments of a text message is answered and the
+    message still assembles."""
+
+    def test_link_answers_a_ping_between_fragments(self):
+        session = self.session()
+        service = self.fake_service()
+        link = self.link(service.url, session.path)
+        self.connected(service, link)
+        answer = service.request('status', {}, fragment=True)
+        self.assertTrue(answer and answer.get('ok'), 'a fragmented request with a ping inside is answered: %r' % answer)
+        self.assertTrue(wait_until(lambda: MID_PING in service.pongs, 3), 'the ping between fragments got its pong')
+        self.assertTrue(link.alive())
+
+
+class FragmentedFramesService(ServiceCase):
+    """Criterion 12 (service side), strengthened: the service assembles a desktop's fragmented response with a ping
+    inside, and answers the ping."""
+
+    def test_service_answers_a_ping_between_fragments(self):
+        service = self.start()
+        desktop = self.desktop(service, service.token('alpha-desktop', desktop='alpha'), fragment=True)
+        client = McpClient(service.port, service.token('client', ('read', 'perform'), ['desktop:alpha']))
+        self.assertTrue(self.connected(service, client, 'desktop:alpha'), 'a fragmented hello is assembled')
+        status, body = client.call('transport', {'target': 'desktop:alpha', 'action': 'pause'})
+        self.assertTrue(succeeded(status, body), 'a fragmented response with a ping inside completes the call: %r' % body)
+        self.assertTrue(wait_until(lambda: MID_PING in desktop.pongs, 3), 'the ping between fragments got its pong')
+
+
+class StateModes(ServiceCase):
+    """Criterion 5, strengthened: the state directory is 0700 and every file with content in it is 0600, also when
+    the directory or its files existed before with looser modes (tightened, or refused with a message naming
+    the mode)."""
+
+    def assert_private(self, state, when):
+        mode = state.stat().st_mode & 0o777
+        self.assertEqual(mode & 0o077, 0, '%s: the state directory is %o' % (when, mode))
+        for path in state.rglob('*'):
+            if path.is_file() and path.stat().st_size:
+                mode = path.stat().st_mode & 0o777
+                self.assertEqual(mode & 0o077, 0, '%s: %s is %o' % (when, path.name, mode))
+
+    def test_modes_fresh_and_preexisting(self):
+        fresh = self.start()
+        fresh.token('client', GRANTS)
+        McpClient(fresh.port, fresh.token('compose', ('compose',))).call('create_station', {
+            'name': 'Mode fixture', 'sources': [{'source_id': 'library',
+                                                 'reference': station_definition()['sources'][0]['reference']}]})
+        self.assert_private(fresh.state, 'a new state directory')
+        fresh.stop()
+        loose = self.dir / 'loose-state'
+        loose.mkdir()
+        os.chmod(loose, 0o755)
+        for path in fresh.state.iterdir():
+            if path.is_file():
+                shutil.copy(path, loose / path.name)
+                os.chmod(loose / path.name, 0o644)
+        try:
+            service = RunningService(self.dir, (), state=loose)
+        except AssertionError as error:
+            self.assertRegex(str(error).lower(), r'mode|permission|0700|0600', 'a refusal over loose modes says so')
+            return
+        self.addCleanup(service.stop)
+        result = service.cli('add', 'second', '--grants', 'read', check=False)
+        if result.returncode != 0:
+            self.assertRegex((result.stdout + result.stderr).lower(), r'mode|permission|0700|0600',
+                             'a refusal over loose modes says so')
+            return
+        McpClient(service.port, service.token('compose2', ('compose',))).call('create_station', {
+            'name': 'Mode fixture 2', 'sources': [{'source_id': 'library',
+                                                   'reference': station_definition()['sources'][0]['reference']}]})
+        self.assert_private(loose, 'a pre-existing 0755 directory with 0644 files')
 
 
 # ================================================================================================= PRODUCT: packaging and documents
