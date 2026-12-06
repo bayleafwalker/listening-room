@@ -92,6 +92,7 @@
               p.mpv
               p.gitleaks
               p.ffmpeg
+              p.openssl
             ];
             nativeBuildInputs = [
               p.gobject-introspection
