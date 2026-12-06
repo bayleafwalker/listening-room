@@ -1,221 +1,172 @@
-"""Play history with a mark for who started each play, and the preferences inferred from it.
+"""Play history with a mark for who picked each play, and the taste taken from the chosen ones.
 
-Every play carries one mark:
+The contract is docs/plans/listening-room-history.md. Every item that starts sounding as the session's music is one
+play, with one mark:
 
-* ``chosen``  the desktop listener started it (a room, an album, a track, a station they tuned in);
-* ``station`` a station or the presenter started it (the next track of a running station);
-* ``other``   someone else started it: an MCP client, or another person.
+* ``chosen``        the listener named the item (a library item, a stream, an item queued into a station);
+* ``station``       a programme picked it in a run the listener started (every station track, a room's own music);
+* ``someone_else``  it arrived over the desktop link, or follows such a play in the same run.
 
-A track that simply follows in an album or queue keeps the mark of the play before it and is flagged
-``continued``, so one chosen album counts once as evidence, not once per track.
+``attributed`` is the mark the session gave and never changes; ``mark`` is what counts now, and the listener (or an
+MCP client with the configure grant, recorded as ``corrected_by``) can correct it. Taste is small and exact: the
+artists of chosen plays, counted by chosen plays, and the distinct chosen items ("From what I chose"). Removing an
+artist is the listener's standing word: later chosen plays do not bring it back.
 
-Preferences are inferred from **chosen plays only** ("from what I chose"): what a station played, and what somebody
-else started, never teach the app the listener's taste. The listener can inspect them (each lists its evidence) and
-correct them: ``keep`` pins one, ``remove`` switches it off, and clearing the verdict returns it to what the history
-says. A play's mark can be corrected too, and a play can be forgotten. Corrections are stored beside the plays and
-survive every later derivation.
-
-The file is ``play-history.json`` in the session's state directory. The first load builds it from the station history
-that earlier versions kept in ``session.json`` (which stays where it is, untouched).
+The file is ``play-history.json`` beside ``session.json``. The first load builds it from the station history that
+earlier versions kept in ``session.json`` (which stays as it is): every old track becomes a ``station`` play flagged
+``migrated``.
 """
 import hashlib
-import re
+import secrets
 
-MARKS = ('chosen', 'station', 'other')
-MARK_WORDS = {'chosen': 'Chosen', 'station': 'Played by a station', 'other': 'Chosen by someone else'}
-VERDICTS = ('keep', 'remove')
+MARKS = ('chosen', 'station', 'someone_else')
 VERSION = 1
-MAX_PLAYS = 5000
-INFER_AT = 2          # chosen plays of an artist or genre before it is inferred as a preference
-_LINK = re.compile(r'[a-z][a-z0-9+.-]*://|www\.|youtu|twitch', re.I)
+MAX_PLAYS = 5000          # the contract's floor is 1000
+PLAY_FIELDS = ('id', 'time', 'mark', 'attributed', 'corrected', 'corrected_by', 'by', 'name', 'artist', 'station',
+               'may_leave', 'migrated')
 
 
 class HistoryError(ValueError):
     pass
 
 
-def _text(value, limit=160):
+def _text(value, limit=200):
     return ' '.join(value.split())[:limit] if isinstance(value, str) and value.strip() else None
 
 
-def _labels(value):
-    return [text for text in (_text(x, 60) for x in (value if isinstance(value, list) else [])) if text][:8]
+def client_name(value):
+    """A client's name as a play may carry it: printable text of 1 to 64 characters, or None."""
+    return value if isinstance(value, str) and 1 <= len(value) <= 64 and value.isprintable() and value.strip() else None
 
 
-def describe(recipe, may_leave=False):
-    """What a session recipe plays, as the fields of a play (no mark yet)."""
-    music = recipe.get('music') if isinstance(recipe.get('music'), dict) else {}
+def describe(music, may_leave):
+    """The item a session music selection plays: its name, artist, station and a private key for the item."""
     reference = music.get('reference') if isinstance(music.get('reference'), dict) else {}
     station = music.get('station') if isinstance(music.get('station'), dict) else {}
-    kind = {'Audio': 'track', 'MusicAlbum': 'album', 'Playlist': 'playlist'}.get(reference.get('type'))
-    if not kind:
-        kind = 'music' if (reference or music.get('url') or music.get('source_id') not in (None, 'none', 'silence')) else 'room'
-    item = None
+    name = _text(reference.get('name')) or _text(music.get('name'))
     if reference.get('id') is not None:
-        item = '%s:%s' % (reference.get('provider') or 'library', reference['id'])
-    title = _text(reference.get('name')) or (_text(music.get('name')) if kind != 'room' else None)
-    return {'kind': kind, 'title': title, 'artist': _text(reference.get('artist')), 'album': _text(reference.get('album')),
-            'genres': _labels(reference.get('genres')), 'station': _text(station.get('name')),
-            'room': _text(recipe.get('name')), 'room_id': _text(recipe.get('room_id'), 100),
-            'source_id': _text(music.get('source_id') or music.get('id'), 100), 'item': item,
-            'may_leave': bool(may_leave)}
+        key = 'ref:%s:%s' % (reference.get('provider'), reference['id'])
+    else:
+        key = 'src:%s:%s' % (music.get('source_id') or music.get('id'), music.get('url') or name)
+    return {'name': name, 'artist': _text(reference.get('artist')), 'station': _text(station.get('name')),
+            'may_leave': bool(may_leave), 'item': hashlib.sha256(key.encode()).hexdigest()[:16]}
 
 
-def _legacy(track, entry, index):
-    """A play for one track of the station history that versions before 2.12 kept."""
-    station = entry.get('station') if isinstance(entry.get('station'), dict) else {}
-    moment = entry.get('time') if isinstance(entry.get('time'), (int, float)) and not isinstance(entry.get('time'), bool) else 0
-    fields = describe({'music': {'reference': track, 'station': station, 'source_id': 'library'}},
-                      may_leave=track.get('provider') in (None, 'jellyfin', 'library'))
-    return dict(fields, id=_identity('legacy', entry.get('id'), index, fields['item']), at=moment, mark='station',
-                by=None, continued=False, corrected=False, migrated=True)
+def artist_id(name):
+    return 'artist-' + hashlib.sha256(name.casefold().encode()).hexdigest()[:16]
 
 
-def _identity(*parts):
-    return hashlib.sha256(repr(parts).encode()).hexdigest()[:12]
+def public(play, leaving=False):
+    """A play as an action answers it. `leaving` applies Decision 5: a play whose source may not leave the machine
+    keeps its id, time and mark and loses its name, artist and station."""
+    shown = {key: play.get(key) for key in PLAY_FIELDS}
+    if leaving and not play.get('may_leave'):
+        shown.update(name=None, artist=None, station=None)
+    return shown
 
 
 def _valid(play):
     return (isinstance(play, dict) and isinstance(play.get('id'), str) and play.get('mark') in MARKS
-            and isinstance(play.get('at'), (int, float)) and not isinstance(play.get('at'), bool))
+            and play.get('attributed') in MARKS
+            and isinstance(play.get('time'), (int, float)) and not isinstance(play.get('time'), bool))
 
 
 class History:
-    """The plays (oldest first) and the listener's corrections. Not thread-safe: the session holds its lock."""
+    """The plays (oldest first) and the removed artists. Not thread-safe: the session holds its lock."""
 
-    def __init__(self, stored=None, legacy_station_history=None):
-        stored = stored if isinstance(stored, dict) else None
-        self.plays, self.verdicts, self.migrated = [], {}, False
-        if stored is not None:
-            self.plays = [play for play in stored.get('plays') or [] if _valid(play)]
-            verdicts = stored.get('verdicts') if isinstance(stored.get('verdicts'), dict) else {}
-            self.verdicts = {key: value for key, value in verdicts.items() if isinstance(key, str) and value in VERDICTS}
-            self.migrated = True
+    def __init__(self, stored=None, legacy_station_history=None, may_leave=lambda track: False):
+        self.plays, self.removed = [], {}
+        self.fresh = not isinstance(stored, dict)      # True: built now, to be written
+        if self.fresh:
+            self._migrate(legacy_station_history, may_leave)
         else:
-            self.migrate(legacy_station_history)
+            self.plays = [play for play in stored.get('plays') or [] if _valid(play)]
+            removed = stored.get('removed') if isinstance(stored.get('removed'), dict) else {}
+            self.removed = {key: name for key, name in removed.items() if isinstance(key, str) and isinstance(name, str)}
 
-    def migrate(self, station_history):
-        """Once: every track the old station history holds becomes a play marked `station`, oldest first. The mark
-        is what is known: a station picked each of those tracks. Nothing is removed from the old history."""
-        entries = [entry for entry in (station_history if isinstance(station_history, list) else []) if isinstance(entry, dict)]
-        for entry in reversed(entries):      # the old list is newest first
-            tracks = [track for track in entry.get('tracks') or [] if isinstance(track, dict)]
-            self.plays.extend(_legacy(track, entry, index) for index, track in enumerate(tracks))
-        self.migrated = True
+    def _migrate(self, station_history, may_leave):
+        """Every track of every old run becomes one `station` play at its run's time, oldest run first."""
+        runs = [run for run in (station_history if isinstance(station_history, list) else []) if isinstance(run, dict)]
+        def moment(run):
+            value = run.get('time')
+            return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+        for run in sorted(runs, key=moment):      # stable: runs of one instant keep their order
+            station = run.get('station') if isinstance(run.get('station'), dict) else {}
+            for track in run.get('tracks') if isinstance(run.get('tracks'), list) else []:
+                if isinstance(track, dict):
+                    fields = describe({'reference': track, 'station': station}, may_leave(track))
+                    self.plays.append(dict(fields, id=secrets.token_hex(8), time=moment(run), mark='station',
+                                           attributed='station', corrected=False, corrected_by=None, by=None,
+                                           migrated=True))
 
     def stored(self):
-        return {'version': VERSION, 'plays': self.plays, 'verdicts': self.verdicts}
+        return {'version': VERSION, 'plays': self.plays, 'removed': self.removed}
 
     # ------------------------------------------------------------------------------------------ plays
 
-    def record(self, fields, mark, at, by=None, continued=False):
+    def record(self, fields, mark, time, by=None):
         if mark not in MARKS:
-            raise HistoryError('A play is marked chosen, station or other')
-        play = dict(fields, id=_identity(at, len(self.plays), fields.get('item'), fields.get('title'), mark), at=at,
-                    mark=mark, by=_text(by, 80) if mark == 'other' else None, continued=bool(continued), corrected=False)
+            raise HistoryError('A mark is chosen, station or someone_else')
+        play = dict(fields, id=secrets.token_hex(8), time=time, mark=mark, attributed=mark, corrected=False,
+                    corrected_by=None, by=client_name(by) if mark == 'someone_else' else None, migrated=False)
         self.plays.append(play)
         del self.plays[:-MAX_PLAYS]
         return play
 
-    def last(self):
-        return self.plays[-1] if self.plays else None
+    def _newest_first(self):
+        # Stable, so plays recorded in the same instant keep their order.
+        return sorted(self.plays, key=lambda play: -play['time'])
 
-    def find(self, identity):
+    def listing(self, limit=None, leaving=False):
+        plays = self._newest_first()
+        if limit is not None:
+            plays = plays[:max(0, int(limit))]
+        return {'plays': [public(play, leaving) for play in plays], 'total': len(self.plays)}
+
+    def correct(self, identity, mark, client=None, leaving=False):
+        if not isinstance(identity, str) or not isinstance(mark, str) or mark not in MARKS:
+            raise HistoryError('A correction names a play and one of the marks chosen, station or someone_else')
         play = next((play for play in self.plays if play['id'] == identity), None)
         if play is None:
             raise HistoryError('That play is not in the history')
-        return play
-
-    def mark(self, identity, mark):
-        """Correct who started a play."""
-        if mark not in MARKS:
-            raise HistoryError('A play is marked chosen, station or other')
-        play = self.find(identity)
-        if play['mark'] != mark:
-            play.update(mark=mark, corrected=True)
-            if mark != 'other':
-                play['by'] = None
-        return play
-
-    def forget(self, identity):
-        play = self.find(identity)
-        self.plays.remove(play)
-        return play
-
-    def listing(self, limit=100, mark=None):
-        """Newest first."""
-        if mark is not None and mark not in MARKS:
-            raise HistoryError('A play is marked chosen, station or other')
-        plays = [play for play in reversed(self.plays) if mark is None or play['mark'] == mark]
-        return [dict(play, mark_label=MARK_WORDS[play['mark']]) for play in plays[:max(1, min(int(limit), MAX_PLAYS))]]
+        play['mark'] = mark
+        play['corrected'] = mark != play['attributed']
+        play['corrected_by'] = client_name(client) if play['corrected'] else None
+        return {'play': public(play, leaving)}
 
     def counts(self):
         return {mark: sum(play['mark'] == mark for play in self.plays) for mark in MARKS}
 
-    # ------------------------------------------------------------------------------------------ preferences
+    # ------------------------------------------------------------------------------------------ taste
 
-    def preferences(self):
-        """Every preference the history supports or the listener ruled on, strongest first. `active` says whether
-        the app uses it: inferred from at least INFER_AT chosen plays or kept, and not removed."""
-        found = {}
-        for play in self.plays:
-            if play['mark'] != 'chosen' or play.get('continued'):
+    def taste(self, leaving=False):
+        """{artists, from_chosen, counts}. With `leaving`, only what may leave the machine is named."""
+        artists, items = {}, {}
+        for play in self._newest_first():
+            if play['mark'] != 'chosen' or (leaving and not play.get('may_leave')):
                 continue
-            names = [('artist', play.get('artist'))] + [('genre', genre) for genre in play.get('genres') or []]
-            for kind, name in names:
-                if not name:
-                    continue
-                key = '%s:%s' % (kind, name.casefold())
-                row = found.setdefault(key, {'key': key, 'kind': kind, 'name': name, 'plays': 0, 'last': 0, 'evidence': []})
+            artist = play.get('artist')
+            if artist:
+                row = artists.setdefault(artist.casefold(), {'id': artist_id(artist), 'name': artist, 'plays': 0})
                 row['plays'] += 1
-                row['last'] = max(row['last'], play['at'])
-                row['evidence'] = ([{'id': play['id'], 'title': play.get('title'), 'at': play['at']}] + row['evidence'])[:5]
-        for key, verdict in self.verdicts.items():
-            kind, _, name = key.partition(':')
-            found.setdefault(key, {'key': key, 'kind': kind, 'name': name, 'plays': 0, 'last': 0, 'evidence': []})
-        rows = []
-        for key, row in found.items():
-            verdict = self.verdicts.get(key)
-            inferred = row['plays'] >= INFER_AT
-            if not inferred and verdict is None:
-                continue
-            rows.append(dict(row, verdict=verdict, inferred=inferred, basis='chosen',
-                             active=verdict == 'keep' or (inferred and verdict != 'remove')))
-        rows.sort(key=lambda row: (not row['active'], -row['plays'], row['name'].casefold()))
-        return rows
+            if not (artist and artist.casefold() in self.removed):
+                items.setdefault(play.get('item') or play['id'], {
+                    'name': play.get('name'), 'artist': artist, 'play': play['id'], 'may_leave': bool(play.get('may_leave'))})
+        if not leaving:
+            for key, name in self.removed.items():
+                artists.setdefault(key, {'id': artist_id(name), 'name': name, 'plays': 0})
+        rows = [dict(row, removed=key in self.removed) for key, row in artists.items()]
+        rows.sort(key=lambda row: (row['removed'], -row['plays'], row['name'].casefold()))
+        return {'artists': rows, 'from_chosen': list(items.values()), 'counts': self.counts()}
 
-    def correct(self, key, verdict):
-        """`keep` pins a preference, `remove` switches it off, None returns it to what the history says."""
-        if verdict is not None and verdict not in VERDICTS:
-            raise HistoryError('A preference is kept, removed or cleared')
-        if not isinstance(key, str) or not re.fullmatch(r'(artist|genre):\S.{0,159}', key):
-            raise HistoryError('Name a preference as artist:<name> or genre:<name>')
-        kind, _, name = key.partition(':')
-        key = '%s:%s' % (kind, ' '.join(name.split()).casefold())
-        known = {row['key'] for row in self.preferences()}
-        if verdict is None:
-            self.verdicts.pop(key, None)
-        elif verdict == 'remove' and key not in known:
-            raise HistoryError('That preference is not in the list')
+    def correct_taste(self, identity, removed):
+        if not isinstance(identity, str) or not isinstance(removed, bool):
+            raise HistoryError('A taste correction names an artist and says removed true or false')
+        artist = next((row for row in self.taste()['artists'] if row['id'] == identity), None)
+        if artist is None:
+            raise HistoryError('That artist is not in your taste')
+        if removed:
+            self.removed[artist['name'].casefold()] = artist['name']
         else:
-            self.verdicts[key] = verdict
-        return next((row for row in self.preferences() if row['key'] == key), {'key': key, 'active': False, 'verdict': None})
-
-    def chosen_artists(self):
-        """Casefolded artists the app treats as the listener's own taste."""
-        return {row['key'].partition(':')[2] for row in self.preferences() if row['active'] and row['kind'] == 'artist'}
-
-
-def outward(play):
-    """A play as it may leave the machine (Decision 4): one from a local-only source keeps its mark and time and
-    loses what names the source; nothing that looks like a link leaves."""
-    def name(value):
-        return value if isinstance(value, str) and not _LINK.search(value) else None
-    shared = {key: play.get(key) for key in ('id', 'at', 'mark', 'by', 'kind', 'continued', 'corrected')}
-    shared['room'] = name(play.get('room'))
-    local = not play.get('may_leave') and play.get('kind') != 'room'
-    shared['local_only'] = local
-    for key in ('title', 'artist', 'album', 'station'):
-        shared[key] = None if local else name(play.get(key))
-    shared['genres'] = [] if local else [genre for genre in play.get('genres') or [] if name(genre)]
-    return shared
+            self.removed.pop(artist['name'].casefold(), None)
+        return {'artist': dict(artist, removed=removed)}

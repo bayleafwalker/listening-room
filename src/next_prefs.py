@@ -1125,17 +1125,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         files.add(button_row('Import recording notes', 'Import…', self.import_notes))
         files.add(paragraph(RECORDINGS_NOTE))
         page.add(files)
-
-        played = Adw.PreferencesGroup(title='History', description=(
-            'Each play is marked by who started it: you, a station, or someone else.'))
-        played.add(button_row('What you played', 'Open…', self.open_history,
-                              subtitle='See the plays and the preferences taken from what you chose, and correct them.'))
-        page.add(played)
         return page
-
-    def open_history(self):
-        import next_history
-        self.history_page = next_history.HistoryPage(self)
 
     def save_acoustid(self, clear=False):
         value = '' if clear else self.acoustid_key.get_text().strip()
