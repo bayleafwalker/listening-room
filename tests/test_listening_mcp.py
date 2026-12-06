@@ -186,6 +186,35 @@ class RemoteVocabulary(unittest.TestCase):
         self.assertTrue(remote_sources.received(dict(good, sources=[{'source_id': 'somafm-drone-zone'}])))
 
 
+class LinkRetries(unittest.TestCase):
+    def test_an_unexpected_exception_is_retried_with_backoff(self):
+        desktop = type('Desktop', (), {'first': threading.Event(), 'status': {'available': False}})()
+        desktop.first.set()
+        link = desktop_link.Link('https://localhost:1', 'token', desktop)
+        attempts, waits = [], []
+
+        def session():
+            attempts.append(1)
+            raise NotImplementedError("Can't dup() SSLSocket instances")
+
+        class Stop(Exception):
+            pass
+
+        def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 3:
+                raise Stop
+        link.session = session
+        original, desktop_link.time.sleep = desktop_link.time.sleep, sleep
+        try:
+            with self.assertRaises(Stop):
+                link.run()
+        finally:
+            desktop_link.time.sleep = original
+        self.assertEqual(len(attempts), 3)
+        self.assertTrue(all(wait >= 1 for wait in waits) and waits[2] > waits[0], waits)
+
+
 class Framing(unittest.TestCase):
     def test_a_ping_between_fragments_keeps_the_message(self):
         pings = []

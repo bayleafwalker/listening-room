@@ -5,6 +5,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The desktop link works with the deployed (TLS) service: it no longer tries to duplicate a TLS socket, which made it
+  exit at once. One loop now does every read and write on the link, and the link retries after any failure instead
+  of exiting.
+
 ## [2.10.0] - 2026-12-06
 
 ### Added
