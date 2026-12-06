@@ -1,0 +1,33 @@
+# O19H acceptance (tests/probes/listening-o19h-acceptance.py), written by the independent acceptance author.
+# This is the TARGET: every check passes on the finished outcome. P0-P2 are the probe's premises (the fixture plays
+# what the checks assume) and the "C ..." checks say each scenario ran without crashing; they pass on any build.
+# Against main 6a920fa (no play history, no taste): 6 pass (P0, P1, P2 and the three C checks), 20 fail.
+# Checks that hold trivially while nothing is recorded (F3, R2, T5) are judged only once the feature has been seen.
+# Author-set limits: 2 s for a correction to show, 1.5 s for a page to settle. How the surface is read: the probe's
+# docstring. Not exercised: a play started over MCP and the client's name on its row, keyboard-only operation.
+P0 the fixture's chosen library piece is playing (probe premise)
+S1 the session lists the play as chosen (history.list)
+F1 Listen shows a "From what I chose" section that lists the chosen piece
+H1 with only a chosen play, a History link on Listen opens the History page and the play is on it
+C s_only_a_choice ran its checks without crashing
+P1 the station played two of its pieces and the second choice is playing (probe premise)
+S2 the session marks the station's pieces station and the listener's picks chosen, newest first
+H2 History lists every play by name, newest at the top
+H3 each row says who chose it: "You chose", "Station" or "Someone else", and only that one
+H3b a station row names its station
+H5 each row offers exactly the two other marks as corrections ("I chose this", "A station played this", "Someone else chose this")
+T1 History has a section "Inferred from what you chose" listing Probe Quartet and Probe Singer, each with "Not my taste", and no station artist
+T2 "Not my taste" sends taste.correct and the session removes the artist
+T3 the removed artist stays listed, now with "Restore"
+F2 "From what I chose" drops the removed artist's piece and keeps the other, with no station piece
+T4 "Restore" brings the artist back
+H6 "Someone else chose this" sends history.correct for that play and the session changes its mark
+H7 the row shows the new mark within 2 s
+H4 a corrected row says it was corrected
+T5 the taste section follows the correction: Probe Quartet has no chosen play left and is no longer listed
+F3 with no chosen play left, "From what I chose" lists nothing (or is not shown)
+C s_history_and_taste ran its checks without crashing
+P2 entering Midnight library started the room's own music (probe premise)
+R1 the room's own music is one play marked station, not the listener's choice
+R2 it adds nothing to "From what I chose"
+C s_room ran its checks without crashing
