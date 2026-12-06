@@ -43,6 +43,16 @@ Try again appears in a row's menu only when that layer failed. Starting anything
 with "Connecting to X…" and a spinner; if it fails, a plain-words card offers
 Try again or Back and the previous state is kept.
 
+**Watch.** Watch on a YouTube result plays the video with sound right in the
+window: Now shows it above the room's title, with Play/Pause, a seek bar, Volume,
+Stop and **Pop out**. Pop out (or Ctrl+Shift+P) moves the same playback into a
+window of its own without restarting it; **Bring back**, the same key, or closing
+that window puts it back in the main window, still playing. The choice is
+remembered for the next video (Preferences > Scene and motion > Video placement).
+The room pauses while you watch and offers Resume afterwards. Without the window
+running (`listening-roomctl video URL` alone), the video opens in a separate
+player window.
+
 While music plays on Now, **Living light** lets the room's lamps, neon, candles
 and firelight swell with the music's loudness and catch its onsets. It reads the
 music player's own level, so the room's sound bed and the presenter never drive
@@ -257,6 +267,7 @@ station plays music only and says so quietly.
 | Ctrl+F | Search (or just start typing) |
 | Ctrl+L, Ctrl+V | Add a link |
 | Ctrl+M | Mini player |
+| Ctrl+Shift+P | Pop out the playing video, or bring it back into the window |
 | Ctrl+, | Preferences |
 | Up, Down | Room volume in Now and the mini player |
 | Esc | Close a sheet, then go back where you came from: Now returns to Rooms or Listen, Listen to Now or Rooms; leaves "choose an ambience" |

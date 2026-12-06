@@ -28,7 +28,7 @@ from next_mini import MINI_CSS, MiniPlayer, MiniWindow
 from next_hours import HoursLayer
 from next_mix import MIX_SHORTCUTS, MixSheet
 from next_rooms import RoomsPage
-from next_watching import Watching
+from next_watching import CSS as WATCHING_CSS, Watching
 from next_widgets import (FocalPicture, choose_renderer, hold_main_context, show_texture, OutputPopover, Scene, TimerPopover, TitleDissolve, accent_css, icon_button,
                           install_css, label, menu_item, name_it, pop_button)
 
@@ -77,6 +77,8 @@ SHORTCUT_PAGES = (
     ('Now', (
         Shortcut('space', 'Space', 'Pause or play the room'),
         Shortcut('Up Down', 'Up / Down', 'Room volume, in Now and the mini player'),
+        Shortcut('<Control><Shift>p', 'Ctrl+Shift+P', 'Pop out the video, or bring it back into this window',
+                 'win.video-pop'),
     )),
     ('Mix', tuple(Shortcut(*row) for row in MIX_SHORTCUTS)),   # read by the Mix's key controller
     ('Listen', (
@@ -149,6 +151,7 @@ class NextWindow(Adw.ApplicationWindow):
         display = Gdk.Display.get_default()
         install_css(display)
         install_css(display, MINI_CSS, 1)
+        install_css(display, WATCHING_CSS, 1)
         self.accent_provider = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(display, self.accent_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         self.actions = RoomActions(self.command, self.toast, lambda: self.snapshot)
@@ -415,6 +418,7 @@ class NextWindow(Adw.ApplicationWindow):
             text.append(widget)
         self.title_dissolve = TitleDissolve(text)
         self.scene.dissolve_listener = self.title_dissolve
+        column.append(self.watching.stage)     # the video, when it plays in this window, above the title
         column.append(self.title_dissolve.overlay)
         self.now_overlay, self.now_column, self.now_text = overlay, column, text
         self.controls = Gtk.CenterBox()
@@ -1224,7 +1228,8 @@ class NextWindow(Adw.ApplicationWindow):
         for name, callback in (('show-rooms', self.show_rooms), ('show-listen', self.show_listen),
                                ('show-now', self.show_now), ('preferences', self.open_preferences),
                                ('mini-player', self.open_mini), ('shortcuts', self.shortcuts_dialog),
-                               ('toggle-room', self.toggle_room)):
+                               ('toggle-room', self.toggle_room),
+                               ('video-pop', lambda: self.watching.toggle_placement())):
             action = Gio.SimpleAction.new(name, None)
             action.connect('activate', lambda *_, cb=callback: cb())
             self.add_action(action)
@@ -1668,6 +1673,7 @@ class NextWindow(Adw.ApplicationWindow):
             self.set_visible(False)  # the mini player keeps the session in view; closing it ends the app
             return True
         self.closed = True
+        self.watching.close()
         self.mini_player.close()
         for source in (self.poll_source, self.volume_timer, self.idle_timer):
             if source:
@@ -1711,6 +1717,12 @@ def launch_arguments(arguments):
 class NextApp(Adw.Application):
     def __init__(self):
         choose_renderer()
+        try:
+            # Before GStreamer loads its libav plugin: the process then shares mpv's own FFmpeg.
+            import libmpv
+            libmpv.load()
+        except Exception:
+            pass
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.window = None
 

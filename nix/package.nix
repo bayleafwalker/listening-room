@@ -73,6 +73,7 @@ let
       --add-flags "$out/share/listening-hub/${script}" \
       --set LISTENING_HUB_CATALOG "$out/share/listening-hub/catalogue.json" \
       --set LISTENING_HUB_ASSETS "$out/share/listening-hub/assets" \
+      --set LISTENING_LIBMPV "${mpv.unwrapped or mpv}/lib/libmpv.so.2" \
       --set LISTENING_VOICE_MODEL "$out/share/listening-hub/models/voice-instrumental.onnx" \
       --set LISTENING_EMBED_MODEL "$out/share/listening-hub/models/msd-musicnn.onnx" \
       --prefix PATH : "$out/bin:${runtimePath}"
@@ -165,6 +166,7 @@ stdenvNoCC.mkDerivation {
     export PYTHONDONTWRITEBYTECODE=1
     # Every tests/test_*.py runs unless tests/suites-manual.txt names it; the window suites and
     # station EOF below need their own environment and run after.
+    export LISTENING_LIBMPV="${mpv.unwrapped or mpv}/lib/libmpv.so.2"
     python3 tests/run_suites.py --except test_listening_window_smoke.py test_listening_o10_control.py test_listening_station_eof.py
     # The sandbox has no /etc/dbus-1, so the private bus gets its config explicitly; the test sees
     # it is already isolated (LISTENING_PROBE_ISOLATED) and does not re-execute itself.

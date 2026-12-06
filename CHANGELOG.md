@@ -5,6 +5,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Watch plays the video in the main window: Now shows it above the room's title with Play/Pause, a seek
+  bar, Volume, Stop and Pop out. Pop out (Ctrl+Shift+P) moves the same playback into its own window
+  without restarting it or interrupting its sound; Bring back, the same key, or closing that window puts
+  it back in the main window, still playing. The placement is remembered between videos and launches
+  (Preferences > Scene and motion > Video placement). Nothing is drawn while the video is not on screen
+  (another page, a hidden window); its sound plays on.
+- `listening-roomctl video pop-out` and `video bring-back` move the playing video; `inspect` reports its
+  `placement` (`window` or `popped`), `position`, `rendering`, `frames` and the last move's cost.
+
 ## [2.9.2] - 2026-12-05
 
 ### Fixed

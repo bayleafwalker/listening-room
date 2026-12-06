@@ -169,6 +169,9 @@ def output_choices(outputs, preferred):
     return labels, names, names.index(preferred) if preferred in names else 0
 
 
+VIDEO_PLACEMENT_WORDS = {'window': 'In this window', 'popped': 'Popped out'}
+
+
 def placement_words():
     return [label for _key, label in next_model.PLACEMENTS]
 
@@ -890,6 +893,13 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.display_row.connect('notify::selected', self.display_chosen)
         scene.add(self.display_row)
         page.add(scene)
+        video = Adw.PreferencesGroup(title='Video')
+        self.video_row = Adw.ComboRow(title='Video placement', model=Gtk.StringList.new(list(VIDEO_PLACEMENT_WORDS.values())),
+                                      subtitle='Where Watch plays: in this window, or popped out into its own window. '
+                                               'Pop out and Bring back (Ctrl+Shift+P) change it.')
+        self.video_row.connect('notify::selected', self.video_placement_chosen)
+        video.add(self.video_row)
+        page.add(video)
         motion = Adw.PreferencesGroup(title='Motion')
         self.moving_switch = Adw.SwitchRow(title='Moving picture',
                                           subtitle='Play the reviewed scene loop instead of still art.')
@@ -933,6 +943,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.updating = True
         try:
             self.placement_row.set_selected(placement_index(settings.get('placement', '9')))
+            keys = list(VIDEO_PLACEMENT_WORDS)
+            current = settings.get('video_placement', 'window')
+            self.video_row.set_selected(keys.index(current) if current in keys else 0)
             self.moving_switch.set_active(not settings.get('still', False))
             self.reduced_switch.set_active(bool(settings.get('reduced_motion')))
             self.living_switch.set_active(bool(settings.get('living_light', True)))
@@ -969,6 +982,16 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.display_row.set_sensitive(len(names) > 1)
         self.display_row.set_subtitle('' if len(names) > 1 else 'No extra displays found; the current one is used.')
         self.updating = False
+
+    def video_placement_chosen(self, *_):
+        if self.updating:
+            return
+        keys = list(VIDEO_PLACEMENT_WORDS)
+        chosen = keys[self.video_row.get_selected()] if self.video_row.get_selected() < len(keys) else 'window'
+        previous = self.settings().get('video_placement', 'window')
+        if chosen != previous:
+            self.apply_settings({'video_placement': chosen}, 'Videos play ' + VIDEO_PLACEMENT_WORDS[chosen].lower(),
+                                {'video_placement': previous})
 
     def placement_chosen(self, *_):
         if self.updating:

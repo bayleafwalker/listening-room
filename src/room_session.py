@@ -73,6 +73,8 @@ def _copy(value):
 
 # Protocol 2 adds the action registry, `version` in inspect and the `subscribe` stream.
 PROTOCOL_VERSION = 2
+# Where Watch plays: in the main window, or popped out into its own window (the `video_placement` setting).
+VIDEO_PLACEMENTS = ('window', 'popped')
 # An idle subscriber receives one line per this many seconds and nothing else.
 HEARTBEAT_SECONDS = 15
 MAX_SUBSCRIBERS = 64
@@ -524,10 +526,19 @@ class Backend:
 
     # Watch: the video-with-sound window (ambience mode 'video'), a player beside the room, never a layer.
     def start_video(self, item, placement='here', display=None, cancel=None):
-        kwargs = {'mode': 'video', 'placement': placement, 'cancel_event': cancel}
+        kwargs = {'mode': 'video', 'placement': placement, 'cancel_event': cancel,
+                  'video_placement': getattr(self, '_video_placement', 'window')}
         if display:
             kwargs['display'] = display
         return ambience.start(item, **kwargs)
+
+    def set_video_placement(self, where):
+        """Where the window shows Watch: the next video opens there, and a playing one moves."""
+        self._video_placement = where
+        return ambience.place_video(where)
+
+    def seek_video(self, position):
+        ambience.control('seek', 'video', position)
 
     def stop_video(self):
         ambience.control('stop', 'video')
@@ -580,7 +591,8 @@ class Controller:
         # The scene opens where you are ("here"). Workspace 9 stays only when it was chosen explicitly:
         # older state stored the default without the placement_chosen mark, so that default is moved.
         self.settings = dict(placement='here', still=False, reduced_motion=False, living_light=True,
-                             pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True)
+                             pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True,
+                             video_placement='window')
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
         # Placement bookkeeping lives beside the settings, not in them (the snapshot shows settings).
         marks = stored.get('placement') if isinstance(stored, dict) and isinstance(stored.get('placement'), dict) else {}
@@ -1915,10 +1927,20 @@ class Controller:
                 self.live[layer]['status'] = 'Paused'
             self.errors.update(errors)
             self.errors.pop('video', None)
+            placement = self.settings.get('video_placement', 'window')
+            if placement not in VIDEO_PLACEMENTS:
+                placement = 'window'
             video = self.video = {'status': 'Opening', 'name': name, 'url': url, 'started_at': started,
-                                  'room_paused': bool(self.resume_offer)}
+                                  'room_paused': bool(self.resume_offer), 'placement': placement,
+                                  'position': 0., 'rendering': False, 'frames': {'shown': 0, 'dropped': 0}}
             self.video_epoch += 1
         self._changed()
+        mover = getattr(self.backend, 'set_video_placement', None)
+        if mover is not None:
+            try:
+                mover(placement)    # where the window shows it once it loads (the remembered placement)
+            except (OSError, ValueError, hub.HubError):
+                pass
         try:
             self.backend.start_video({'id': 'youtube-watch', 'name': name, 'url': url},
                                      placement=self.settings.get('placement', 'here'),
@@ -1954,6 +1976,66 @@ class Controller:
         self._changed()
         return {'message': 'Stopped watching', 'resume_offer': offer, 'errors': {'video': error} if error else {}}
 
+    def place_video(self, value):
+        """Move the playing video between the main window and its own window ('toggle' flips it). The stream is
+        not reopened: the window moves the same picture. The choice is remembered as ``video_placement``."""
+        if value not in VIDEO_PLACEMENTS + ('toggle',):
+            raise SessionError('Choose a video placement: window, popped or toggle')
+        with self.lock:
+            video = self.video
+            if video is None:
+                raise SessionError('No video is playing')
+            if value == 'toggle':
+                value = 'window' if video.get('placement') == 'popped' else 'popped'
+        self.apply_settings({'video_placement': value})     # moves the video (_move_video) and remembers it
+        return {'message': 'Video popped out' if value == 'popped' else 'Video back in the window', 'placement': value}
+
+    def _move_video(self, target):
+        with self.lock:
+            video = self.video
+            before = (video or {}).get('placement', 'window')
+        if video is None or before == target:
+            return
+        report = {}
+        mover = getattr(self.backend, 'set_video_placement', None)
+        if mover is not None:
+            try:
+                report = mover(target) or {}
+            except (OSError, ValueError, hub.HubError) as error:
+                raise SessionError(str(error)) from None
+        with self.lock:
+            if self.video is video:
+                video['placement'] = target
+                # The window measures the move itself and its report replaces this one at the next refresh;
+                # until then: nothing was reopened, so no gap and no shift.
+                video['last_move'] = {'from': before, 'to': target, 'audio_gap_ms': 0, 'position_shift_s': 0.,
+                                      'restarted': False, **{key: report[key] for key in
+                                                             ('audio_gap_ms', 'position_shift_s', 'restarted')
+                                                             if key in report}}
+                self.video_epoch += 1
+        self._changed()
+
+    def seek_video(self, position):
+        if not isinstance(position, (int, float)) or isinstance(position, bool) or not math.isfinite(position) \
+                or position < 0:
+            raise SessionError('Choose a video position in seconds')
+        with self.lock:
+            video = self.video
+            if video is None:
+                raise SessionError('No video is playing')
+        seeker = getattr(self.backend, 'seek_video', None)
+        if seeker is not None:
+            try:
+                seeker(float(position))
+            except (OSError, ValueError, hub.HubError) as error:
+                raise SessionError(str(error)) from None
+        with self.lock:
+            if self.video is video:
+                video['position'] = float(position)
+                self.video_epoch += 1
+        self._changed()
+        return {'message': 'Video position %.0f s' % position}
+
     def _refresh_video(self):
         """Notice the Watch window closing or its video ending; an ended video's window is closed."""
         with self.lock:
@@ -1977,6 +2059,9 @@ class Controller:
                 self.video = None
             else:
                 video['status'] = state.get('status') or video['status']
+                for key in ('position', 'rendering', 'frames', 'last_move'):
+                    if state.get(key) is not None:
+                        video[key] = state[key]
                 if video['status'] == 'Playing':
                     video.pop('transport_paused', None)   # played again in its own window
 
@@ -2554,11 +2639,15 @@ class Controller:
             restore = values.pop('undo') is True
         allowed = {'placement', 'still', 'reduced_motion', 'living_light', 'preferred_output',
                    'pause_on_disconnect', 'duck_on_call', 'preferred_display', 'display',
-                   'lighting_sequence', 'keep_controls', 'follow_hours'}
+                   'lighting_sequence', 'keep_controls', 'follow_hours', 'video_placement'}
         if not isinstance(values, dict) or set(values) - allowed:
             raise SessionError('Unknown room setting')
         if values.get('placement', self.settings['placement']) not in ('9', 'here', 'pin', 'pip'):
             raise SessionError('Choose a supported picture location')
+        if 'video_placement' in values and values['video_placement'] not in VIDEO_PLACEMENTS:
+            raise SessionError('Choose where videos play: window or popped')
+        if 'video_placement' in values and self.video is not None:
+            self._move_video(values['video_placement'])      # Preferences moves a playing video too
         routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call') if key in values}
         adapter, prior_routing = None, None
         try:
@@ -2994,13 +3083,17 @@ class Controller:
 
     # Start opens a window (seconds): it is queued. Stop, and anything else, answers at once.
     @action('video', immediate=lambda args: args.get('action') != 'start',
-            args={'action': 'text', 'url': 'text', 'name': 'text'})
+            args={'action': 'text', 'url': 'text', 'name': 'text', 'placement': 'text', 'position': 'number'})
     def _act_video(self, args):
         if args.get('action') == 'start':
             return self.start_video(args)
         if args.get('action') == 'stop':
             return self.stop_video()
-        raise SessionError('Choose video start or stop')
+        if args.get('action') == 'placement':
+            return self.place_video(args.get('placement'))
+        if args.get('action') == 'seek':
+            return self.seek_video(args.get('position'))
+        raise SessionError('Choose video start, stop, placement or seek')
 
     # Cancel a start still connecting (the Mix's Cancel): it answers at once, like Stop.
     @action('entry.cancel', args={'id': 'number'})

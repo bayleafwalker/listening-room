@@ -1,4 +1,10 @@
-"""Independent, movable mpv windows for silent vistas and regular video."""
+"""Independent, movable mpv windows for silent vistas, and the player that plays Watch.
+
+Watch (mode ``video``) plays in the window's own player when the window runs: the GTK process
+hosts libmpv (``embedded_video``) behind the private socket ``video-window.sock``, so this module
+drives it with the same JSON IPC as a player unit, and the window shows the picture in the main
+window or popped out. Without a running window, Watch falls back to a standalone mpv window.
+"""
 import json
 import fcntl
 import uuid
@@ -182,8 +188,44 @@ def source(value):
     return {'id': str(value.get('id', 'custom')), 'name': name, 'url': url}
 
 
+HOST_SOCKET = 'video-window.sock'     # the window's own player (embedded_video)
+
+
+def _socket(mode):
+    """The socket of ``mode``'s player. For Watch a standalone player window wins while it runs (it was
+    opened before the window was), else the window's own player."""
+    runtime = _runtime()
+    standalone = runtime / (_mode(mode) + '.sock')
+    if mode != 'video':
+        return standalone
+    host = runtime / HOST_SOCKET
+    if host.exists() and standalone.exists():
+        try:
+            mpv_ipc.call(standalone, ['get_property', 'idle-active'], .3)
+            return standalone
+        except (OSError, ValueError, mpv_ipc.Rejected, mpv_ipc.Closed):
+            return host
+    return host if host.exists() else standalone
+
+
+def _in_window():
+    """True when Watch plays in the window's own player."""
+    try:
+        return _socket('video').name == HOST_SOCKET
+    except AmbienceError:
+        return False
+
+
+def _host_available():
+    try:
+        path = _runtime() / HOST_SOCKET
+        return path.exists() and mpv_ipc.call(path, ['get_property', 'user-data/listening/host'], 1) == 'window'
+    except (OSError, ValueError, AmbienceError, mpv_ipc.Rejected, mpv_ipc.Closed):
+        return False
+
+
 def _ipc(command, mode='ambience', timeout=1):
-    path = _runtime() / (_mode(mode) + '.sock')
+    path = _socket(mode)
     try:
         return mpv_ipc.call(path, command, timeout)
     except mpv_ipc.Rejected as error:
@@ -211,9 +253,52 @@ def state(mode='ambience'):
                 result['ended'] = _ipc(['get_property', 'eof-reached'], mode) is True
             except (OSError, ValueError):
                 result['ended'] = False
+            result.update(_video_report())
         return result
     except (OSError, ValueError):
         return None
+
+
+def _video_report():
+    """Where Watch shows and what it drew: placement, position, rendering, frames and the last move."""
+    result = {}
+    try:
+        position = _ipc(['get_property', 'time-pos'], 'video')
+        if isinstance(position, (int, float)) and not isinstance(position, bool):
+            result['position'] = float(position)
+    except (OSError, ValueError, LookupError):
+        pass
+    if _in_window():
+        try:
+            report = json.loads(_ipc(['get_property', 'user-data/listening/report'], 'video') or '{}')
+        except (OSError, ValueError, TypeError, LookupError):
+            report = {}
+        if isinstance(report, dict):
+            result.update({key: report[key] for key in ('placement', 'rendering', 'frames', 'last_move')
+                           if key in report})
+        result['embedded'] = True
+    else:
+        # A standalone player window: always its own window, drawing while it is open.
+        result.update(placement='popped', rendering=True, embedded=False)
+        try:
+            result['frames'] = {'shown': int(_ipc(['get_property', 'estimated-frame-number'], 'video') or 0),
+                                'dropped': int(_ipc(['get_property', 'frame-drop-count'], 'video') or 0)}
+        except (OSError, ValueError, TypeError, LookupError):
+            pass
+    return result
+
+
+def place_video(where):
+    """Ask the window's player to show Watch in the main window or popped out (it moves the same playback)."""
+    if where not in ('window', 'popped'):
+        raise AmbienceError('Choose window or popped')
+    if not _in_window():
+        return {}       # a standalone player window stays where it is; the next video uses the placement
+    try:
+        _ipc(['set_property', 'user-data/listening/placement', where], 'video')
+    except (OSError, ValueError):
+        pass            # the window is gone: nothing to move
+    return {}
 
 
 def _window(mode):
@@ -319,7 +404,7 @@ def _generation(mode, write=False):
         return None
 
 
-def start(value, mode='ambience', placement='9', cancel_event=None, display=None):
+def start(value, mode='ambience', placement='9', cancel_event=None, display=None, video_placement='window'):
     _mode(mode)
     if cancel_event is not None and cancel_event.is_set():
         raise AmbienceError('Picture opening cancelled')
@@ -334,6 +419,8 @@ def start(value, mode='ambience', placement='9', cancel_event=None, display=None
                 break
             except BlockingIOError:
                 time.sleep(.05)
+        if mode == 'video' and _host_available():
+            return _start_in_window(value, cancel_event, identity, video_placement)
         return _start(value, mode, placement, cancel_event, display, identity)
     finally:
         os.close(descriptor)
@@ -396,6 +483,48 @@ def _start(value, mode='ambience', placement='9', cancel_event=None, display=Non
         raise AmbienceError(str(error)) from error
 
 
+def _start_in_window(value, cancel_event, generation, video_placement):
+    """Watch in the window's own player: no new process, the same IPC, the window decides where it shows."""
+    def cancelled():
+        if (cancel_event is not None and cancel_event.is_set()) or _generation('video') != generation:
+            raise AmbienceError('Picture opening cancelled')
+    cancelled()
+    item = source(value)
+    host = _runtime() / HOST_SOCKET
+    unit = 'listening-hub-video.service'
+    # One player for Watch: a standalone window left from before the window ran closes first.
+    standalone = _runtime() / 'video.sock'
+    try:
+        alive = standalone.exists() and mpv_ipc.call(standalone, ['get_property', 'idle-active'], .5) is not None
+    except (OSError, ValueError, mpv_ipc.Rejected, mpv_ipc.Closed):
+        alive = False
+    if alive and not mpv_ipc.ensure_stopped(_run, unit):
+        raise AmbienceError('The existing window could not be stopped; its controls have been preserved')
+    import audio_devices
+    device = next((option.split('=', 1)[1] for option in audio_devices.player_options()
+                   if option.startswith('--audio-device=')), 'auto')
+    audio = _video_audio()
+    try:
+        for name, setting in (('audio-device', device), ('volume', audio.get('volume', 100)),
+                              ('mute', bool(audio.get('muted', False))), ('force-media-title', item['name']),
+                              ('user-data/listening/placement', video_placement if video_placement in ('window', 'popped') else 'window')):
+            mpv_ipc.call(host, ['set_property', name, setting], 2)
+        cancelled()
+        try:
+            mpv_ipc.load(host, item['url'], time.monotonic() + 35, cancelled)
+        except mpv_ipc.LoadError as failure:
+            raise AmbienceError(_LOAD_FAILURES[failure.reason]) from None
+        cancelled()
+        _save('video', dict(item, placement='window', audio=audio))
+        return state('video')
+    except (OSError, ValueError, mpv_ipc.Rejected, mpv_ipc.Closed) as error:
+        try:
+            mpv_ipc.call(host, ['stop'], 1)
+        except (OSError, ValueError, mpv_ipc.Rejected, mpv_ipc.Closed):
+            pass
+        raise AmbienceError(str(error) or 'The video could not be played') from error
+
+
 _LOAD_FAILURES = {
     'start': 'The video window did not open',
     'rejected': 'The video URL could not be loaded',
@@ -414,7 +543,22 @@ def control(action, mode='ambience', value=None):
         _generation(mode, write=True)
         if mode == 'video':
             _video_audio()
+            if _in_window():
+                # The window's player stays, idle, for the next video; only the video stops.
+                try:
+                    _ipc(['stop'], mode)
+                except (AmbienceError, OSError):
+                    pass        # the window closed: its player is gone with it
+                return
         mpv_ipc.stop(_run, 'listening-hub-' + mode + '.service', check=True)
+    elif action == 'seek' and mode == 'video':
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            raise AmbienceError('Choose a video position in seconds') from None
+        if not math.isfinite(value) or value < 0:
+            raise AmbienceError('Choose a video position in seconds')
+        _ipc(['seek', value, 'absolute'], mode)
     elif action == 'volume' and mode == 'video':
         try:
             value = float(value)

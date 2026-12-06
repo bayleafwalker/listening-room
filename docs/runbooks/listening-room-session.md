@@ -64,9 +64,13 @@ Jellyfin library picker.
 Every YouTube result, suggestion and pasted YouTube link offers three ways to use it:
 
 - **Play** sends the audio to the room's Music (Tune in only for a live stream).
-- **Watch** opens the video with sound in its own player window: the `video` mode of
-  the picture engine (`ambience.py`, app id `org.kotona.ListeningVideo`), placed like
-  the scene. It is not a layer. The room's Music and Ambience pause the way Pause does
+- **Watch** plays the video with sound in the main window: the window's own player
+  (`embedded_video.py`, libmpv behind the private socket `video-window.sock`, driven by
+  `ambience.py`'s `video` mode over the same IPC as a player unit). Now shows it with
+  Play/Pause, Seek, Volume, Stop and Pop out; Pop out (Ctrl+Shift+P) moves the same
+  playback into a window titled "Video · ‹title›", and Bring back or closing that window
+  moves it back without stopping it. Without a running window it opens a standalone mpv
+  window (app id `org.kotona.ListeningVideo`) as before. It is not a layer. The room's Music and Ambience pause the way Pause does
   and the Scene keeps going; Now shows "Watching · ‹title›" with Stop watching. When the
   video stops (Stop watching, the window closed, or the video ended, which closes the
   window), a toast offers Resume. The room never resumes on its own. Leaving the room
@@ -78,8 +82,13 @@ Every YouTube result, suggestion and pasted YouTube link offers three ways to us
 The controller action is `video`: `{"action": "start", "url": "https://www.youtube.com/watch?v=…",
 "name": "…"}` is queued behind other room changes (Pause and Leave cancel it while it
 opens); `{"action": "stop"}` answers at once. Only public YouTube video links are
-accepted. While the window is open, the snapshot carries `video` with `status`
-(Opening, Playing or Paused), `name`, `url`, `started_at` and `room_paused`; the room's
+accepted. `{"action": "placement", "placement": "window" | "popped" | "toggle"}` moves the
+playing video and remembers the choice as the setting `video_placement`; `{"action": "seek",
+"position": SECONDS}` seeks. While a video plays, the snapshot carries `video` with `status`
+(Opening, Playing or Paused), `name`, `url`, `started_at`, `room_paused`, `placement`,
+`position`, `rendering` (frames are being drawn on a visible surface), `frames`
+(`shown`, `dropped`) and, after a move, `last_move` (`from`, `to`, `audio_gap_ms`,
+`position_shift_s`, `restarted`); the room's
 resume offer then has `reason: "video"`. A failed start leaves `errors.video` and keeps
 the room paused with its resume offer.
 
