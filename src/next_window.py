@@ -29,6 +29,7 @@ from next_hours import HoursLayer
 from next_mix import MIX_SHORTCUTS, MixSheet
 from next_rooms import RoomsPage
 from next_watching import CSS as WATCHING_CSS, Watching
+from next_vista import Vista
 from next_widgets import (FocalPicture, choose_renderer, hold_main_context, show_texture, OutputPopover, Scene, TimerPopover, TitleDissolve, accent_css, icon_button,
                           install_css, label, menu_item, name_it, pop_button)
 
@@ -77,7 +78,7 @@ SHORTCUT_PAGES = (
     ('Now', (
         Shortcut('space', 'Space', 'Pause or play the room'),
         Shortcut('Up Down', 'Up / Down', 'Room volume, in Now and the mini player'),
-        Shortcut('<Control><Shift>p', 'Ctrl+Shift+P', 'Pop out the video, or bring it back into this window',
+        Shortcut('<Control><Shift>p', 'Ctrl+Shift+P', 'Pop out the video or vista, or bring it back into this window',
                  'win.video-pop'),
     )),
     ('Mix', tuple(Shortcut(*row) for row in MIX_SHORTCUTS)),   # read by the Mix's key controller
@@ -419,6 +420,8 @@ class NextWindow(Adw.ApplicationWindow):
         self.title_dissolve = TitleDissolve(text)
         self.scene.dissolve_listener = self.title_dissolve
         column.append(self.watching.stage)     # the video, when it plays in this window, above the title
+        self.vista = Vista(self)                # the picture layer's vista: Now's scene, or a link above the title
+        column.append(self.vista.stage)
         column.append(self.title_dissolve.overlay)
         self.now_overlay, self.now_column, self.now_text = overlay, column, text
         self.controls = Gtk.CenterBox()
@@ -1229,7 +1232,7 @@ class NextWindow(Adw.ApplicationWindow):
                                ('show-now', self.show_now), ('preferences', self.open_preferences),
                                ('mini-player', self.open_mini), ('shortcuts', self.shortcuts_dialog),
                                ('toggle-room', self.toggle_room),
-                               ('video-pop', lambda: self.watching.toggle_placement())):
+                               ('video-pop', self.toggle_pop_out)):
             action = Gio.SimpleAction.new(name, None)
             action.connect('activate', lambda *_, cb=callback: cb())
             self.add_action(action)
@@ -1668,12 +1671,20 @@ class NextWindow(Adw.ApplicationWindow):
         self.scene._visibility(minimized=bool(surface.get_state() & hidden))
         self.hours.set_hidden(bool(surface.get_state() & hidden))
 
+    def toggle_pop_out(self):
+        """Ctrl+Shift+P: the video when one plays, else the vista."""
+        if self.watching.playing() or self.watching.shown or not self.vista.playing():
+            self.watching.toggle_placement()
+        else:
+            self.vista.toggle_placement()
+
     def on_close(self, *_):
         if self.mini_window is not None and not self.closed:
             self.set_visible(False)  # the mini player keeps the session in view; closing it ends the app
             return True
         self.closed = True
         self.watching.close()
+        self.vista.close()
         self.mini_player.close()
         for source in (self.poll_source, self.volume_timer, self.idle_timer):
             if source:

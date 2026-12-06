@@ -12,6 +12,13 @@ All notable changes are recorded here. The format follows
   it back in the main window, still playing. The placement is remembered between videos and launches
   (Preferences > Scene and motion > Video placement). Nothing is drawn while the video is not on screen
   (another page, a hidden window); its sound plays on.
+- A room's vista shows in the main window too, never in a separate "Vista" player window unless you pop
+  it out. A local vista is Now's own scene (decoded once); a vista from a link plays in the window's own
+  player above the room's title. Both have the same controls and Pop out / Bring back (Ctrl+Shift+P when
+  no video plays), remembered as Preferences > Scene and motion > Vista placement. The scene placement
+  (Workspace 9, Here, On top, Small) now places the popped-out vista window.
+- `listening-roomctl vista pop-out` and `vista bring-back` move the vista; the picture layer reports
+  `view` (`window` or `popped`), `embedded` and `source` (`scene` or `player`).
 - `listening-roomctl video pop-out` and `video bring-back` move the playing video; `inspect` reports its
   `placement` (`window` or `popped`), `position`, `rendering`, `frames` and the last move's cost.
 

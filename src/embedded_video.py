@@ -40,8 +40,9 @@ def enabled():
     return os.environ.get('LISTENING_EMBEDDED_VIDEO', '1') != '0'
 
 
-def options(socket_path):
-    """libmpv options: the standalone Watch window's, with the window as the video output."""
+def options(socket_path, mode='video'):
+    """libmpv options: the standalone player window's, with the window as the video output. A vista
+    (mode ``ambience``) is silent and loops."""
     result = {
         'vo': 'libmpv', 'idle': 'yes', 'keep-open': 'yes', 'config': 'no', 'terminal': 'no',
         'input-default-bindings': 'no', 'input-vo-keyboard': 'no', 'osc': 'no', 'osd-level': '0',
@@ -50,6 +51,9 @@ def options(socket_path):
         'ytdl-format': 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best',
         'input-ipc-server': str(socket_path),
     }
+    if mode == 'ambience':
+        result.update({'aid': 'no', 'mute': 'yes', 'loop-file': 'inf', 'audio-client-name': 'ListeningRoomVista',
+                       'ytdl-format': 'bestvideo[height<=1080]/best[height<=1080]/best'})
     resolver = shutil.which('yt-dlp')
     if resolver:
         result['script-opts'] = 'ytdl_hook-ytdl_path=' + resolver
@@ -107,8 +111,10 @@ class EmbeddedPlayer(GObject.Object):
     __gsignals__ = {'changed': (GObject.SignalFlags.RUN_FIRST, None, ()),
                     'placement': (GObject.SignalFlags.RUN_FIRST, None, (str,))}
 
-    def __init__(self, runtime):
+    def __init__(self, runtime, mode='video'):
         super().__init__()
+        self.mode = mode
+        self.scene = None            # a vista Now's own scene shows (ambience), set by the session
         self.paintable = VideoPaintable()
         self.state = {'idle': True, 'pause': False, 'time-pos': None, 'duration': None, 'volume': 100.,
                       'mute': False, 'media-title': '', 'seekable': False, 'eof-reached': False}
@@ -128,16 +134,18 @@ class EmbeddedPlayer(GObject.Object):
         self._report_last = None
         self._entry = None
         self._lockfile = None
-        lock = os.open(runtime / 'video-window.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        import ambience
+        name = ambience.HOST_SOCKETS[mode][:-len('.sock')]
+        lock = os.open(runtime / (name + '.lock'), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             os.close(lock)
-            raise libmpv.Error('another window already plays Watch') from None
+            raise libmpv.Error('another window already hosts this player') from None
         self._lockfile = lock
-        socket_path = runtime / 'video-window.sock'
+        socket_path = runtime / ambience.HOST_SOCKETS[mode]
         socket_path.unlink(missing_ok=True)
-        settings = options(socket_path)
+        settings = options(socket_path, mode)
         settings.pop('input-ipc-server')     # served once the renderer exists: a load before it would lose the video
         try:
             self.mpv = libmpv.Handle(settings)
@@ -147,7 +155,7 @@ class EmbeddedPlayer(GObject.Object):
         for name, kind in (('idle-active', bool), ('pause', bool), ('time-pos', float), ('duration', float),
                            ('volume', float), ('mute', bool), ('media-title', str), ('seekable', bool),
                            ('eof-reached', bool), ('dwidth', float), ('dheight', float),
-                           ('user-data/listening/placement', str)):
+                           ('user-data/listening/placement', str), ('user-data/listening/scene', str)):
             self.mpv.observe(name, kind)
         self.mpv.on_wakeup(self._wakeup)
         ready = threading.Event()
@@ -259,6 +267,18 @@ class EmbeddedPlayer(GObject.Object):
                         pass
                     if value in PLACEMENTS and value != self.placement:
                         self.emit('placement', value)
+                    continue
+                if name == 'user-data/listening/scene':
+                    try:
+                        value = json.loads(value) if value else None
+                        if isinstance(value, str):      # the session sets JSON text; it reads back quoted
+                            value = json.loads(value)
+                    except (TypeError, ValueError):
+                        value = None
+                    value = value if isinstance(value, dict) and value.get('url') else None
+                    if value != self.scene:
+                        self.scene = value
+                        changed = True
                     continue
                 if name in ('dwidth', 'dheight'):
                     if value:
@@ -408,14 +428,15 @@ import atexit  # noqa: E402
 atexit.register(_close_all)
 
 
-def create():
-    """The window's player, or None (no runtime directory, no libmpv, or another window hosts it)."""
+def create(mode='video'):
+    """The window's player for Watch (``video``) or a vista (``ambience``), or None (no runtime
+    directory, no libmpv, or another window hosts it)."""
     if not enabled():
         return None
     try:
         import ambience
         runtime = ambience._runtime()
-        player = EmbeddedPlayer(runtime)
+        player = EmbeddedPlayer(runtime, mode)
     except (libmpv.Unavailable, libmpv.Error, OSError, ValueError) as error:
         print('listening-room: video plays in a separate window (%s)' % error, flush=True)
         return None

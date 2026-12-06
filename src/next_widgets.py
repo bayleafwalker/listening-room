@@ -1243,7 +1243,7 @@ class Scene(Gtk.Overlay):
     closed = False
     status_owner = False    # only Now's scene publishes inspect's living-light report
     # Class defaults, so a Scene made without __init__ (the scene-cost suites' fakes) still works.
-    on_now = mapped = minimized = False
+    on_now = mapped = minimized = held = False
     living_enabled, living_reduced, living_music = True, False, False
     living_player = None    # which music player the level comes from (living_light.player_identity)
     _living_assets = _living_zones = _living_zones_key = _living_applied = _living_request = None
@@ -1637,8 +1637,14 @@ class Scene(Gtk.Overlay):
         self.mapped = self.mapped if mapped is None else mapped
         self.minimized = self.minimized if minimized is None else minimized
         if self.loop is not None:
-            self.loop.want(self, self.mapped and not self.minimized)
+            self.loop.want(self, self.mapped and not self.minimized and not self.held)
         self._update_living()
+
+    def hold(self, held):
+        """Pause the loop (the vista is paused) or let it play again while on screen."""
+        if bool(held) != self.held:
+            self.held = bool(held)
+            self._visibility()
 
     @property
     def playing_motion(self):

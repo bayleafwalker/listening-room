@@ -39,6 +39,30 @@ def clock(seconds):
     return ('%d:%02d:%02d' % (hours, rest // 60, rest % 60)) if hours else ('%d:%02d' % (rest // 60, rest % 60))
 
 
+def on_screen(picture):
+    """True when ``picture`` is mapped on a toplevel that is neither minimized nor suspended."""
+    if not picture.get_mapped() or picture.get_paintable() is None:
+        return False
+    native = picture.get_native()
+    surface = native.get_surface() if native is not None else None
+    return not (isinstance(surface, Gdk.Toplevel)
+                and surface.get_state() & (Gdk.ToplevelState.SUSPENDED | Gdk.ToplevelState.MINIMIZED))
+
+
+def target(picture, video_size, playing):
+    """(visible, device-pixel size) for a player's render thread: what ``picture`` shows the video at."""
+    if not playing or not on_screen(picture):
+        return False, None
+    native = picture.get_native()
+    surface = native.get_surface() if native is not None else None
+    width, height = picture.get_width(), picture.get_height()
+    video_w, video_h = video_size
+    fit = min(width / video_w, height / video_h) if video_w and video_h else 0
+    scale = surface.get_scale() if surface is not None else picture.get_scale_factor()
+    size = (video_w * fit * scale, video_h * fit * scale) if fit > 0 else None
+    return size is not None, size
+
+
 class VideoControls(Gtk.Box):
     """Play/Pause, the seek bar with the times, Volume, Pop out (Bring back) and Stop, for one surface."""
 
@@ -122,15 +146,15 @@ class VideoControls(Gtk.Box):
 class VideoWindow(Gtk.Window):
     """The popped-out video: the same picture and controls in a window of its own."""
 
-    def __init__(self, watching):
-        super().__init__(application=watching.window.get_application(), title='Video', default_width=960,
+    def __init__(self, watching, title='Video'):
+        super().__init__(application=watching.window.get_application(), title=title, default_width=960,
                          default_height=600)
         self.add_css_class('next')
         self.add_css_class('video-window')
         self.watching = watching
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True, vexpand=True)
-        name_it(self.picture, 'Video')
+        name_it(self.picture, title)
         box.append(self.picture)
         self.controls = VideoControls(watching)
         self.controls.set_margin_start(12)
@@ -253,21 +277,7 @@ class Watching:
         if self.player is None or self.closed:
             return
         picture = self.popped.picture if self.popped is not None else self.picture
-        visible = self.playing() and picture.get_mapped() and picture.get_paintable() is not None
-        native = picture.get_native()
-        surface = native.get_surface() if native is not None else None
-        if visible and isinstance(surface, Gdk.Toplevel):
-            if surface.get_state() & (Gdk.ToplevelState.SUSPENDED | Gdk.ToplevelState.MINIMIZED):
-                visible = False
-        size = None
-        if visible:
-            width, height = picture.get_width(), picture.get_height()
-            video_w, video_h = self.player.paintable.size
-            fit = min(width / video_w, height / video_h) if video_w and video_h else 0
-            scale = surface.get_scale() if surface is not None else picture.get_scale_factor()
-            size = (video_w * fit * scale, video_h * fit * scale) if fit > 0 else None
-            visible = size is not None
-        self.player.set_target(visible, size)
+        self.player.set_target(*target(picture, self.player.paintable.size, self.playing()))
 
     # ---- placement -----------------------------------------------------------------------
 

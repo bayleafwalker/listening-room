@@ -143,5 +143,81 @@ class EmbeddedPlayer(unittest.TestCase):
         self.assertIsNone(embedded_video.create())
 
 
+@unittest.skipUnless(AVAILABLE, 'libmpv or ffmpeg is unavailable')
+class Vista(unittest.TestCase):
+    """The picture layer's vista: no separate window while the app window hosts its player."""
+
+    setUpClass = EmbeddedPlayer.__dict__['setUpClass']
+    tearDownClass = EmbeddedPlayer.__dict__['tearDownClass']
+    run_command = EmbeddedPlayer.run_command
+
+    def setUp(self):
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        runtime = Path(self.home.name) / 'run'
+        runtime.mkdir(mode=0o700)
+        for patcher in (mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(runtime), 'LISTENING_EMBEDDED_VIDEO': '1'}),
+                        mock.patch.object(ambience, 'STATE_HOME', Path(self.home.name) / 'state'),
+                        mock.patch.object(ambience, '_run', side_effect=self.run_command)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.commands = []
+        self.player = embedded_video.create('ambience')
+        self.assertIsNotNone(self.player)
+        self.addCleanup(self.player.close)
+        self.placements = []
+        self.player.connect('placement', lambda _player, where: self.placements.append(where))
+
+    def start(self, url):
+        result = {}
+
+        def work():
+            try:
+                result['state'] = ambience.start({'id': 'vista', 'name': 'Harbour', 'url': url}, mode='ambience',
+                                                 placement='here', video_placement='window')
+            except Exception as error:      # reported below
+                result['error'] = error
+        thread = threading.Thread(target=work)
+        thread.start()
+        self.assertTrue(pump(lambda: not thread.is_alive(), 30), 'start did not finish')
+        self.assertNotIn('error', result)
+        return result['state']
+
+    def test_a_local_vista_is_nows_scene_and_nothing_decodes_it_again(self):
+        state = self.start(str(self.clip))
+        self.assertEqual((state['status'], state['source'], state['view'], state['embedded']),
+                         ('Playing', 'scene', 'window', True))
+        self.assertFalse(any(args[:1] == ['systemd-run'] for args in self.commands), 'no vista window is spawned')
+        self.assertTrue(pump(lambda: self.player.scene is not None))
+        self.assertEqual(self.player.scene['url'], str(self.clip))
+        self.assertTrue(self.player.state['idle'], 'the vista player does not decode the scene')
+        ambience.control('toggle', 'ambience')
+        self.assertEqual(ambience.state('ambience')['status'], 'Paused')
+        self.assertTrue(pump(lambda: self.player.scene.get('paused')))
+        ambience.place_video('popped', 'ambience')
+        self.assertTrue(pump(lambda: self.placements[-1:] == ['popped']))
+        self.player.move('popped')
+        self.assertTrue(pump(lambda: ambience.state('ambience')['view'] == 'popped'))
+        ambience.place('pip', 'ambience')       # shown in the window: kept for the popped window
+        self.assertEqual(ambience._saved()['ambience']['placement'], 'pip')
+        ambience.control('stop', 'ambience')
+        self.assertIsNone(ambience.state('ambience'))
+        self.assertTrue(pump(lambda: self.player.scene is None))
+
+    def test_a_vista_from_a_link_plays_in_the_window_player(self):
+        link = {'id': 'pasted-link', 'name': 'Harbour', 'url': self.clip.as_uri()}     # a link: not Now's scene
+        with mock.patch.object(ambience, 'source', return_value=link):
+            state = self.start(link['url'])
+        self.assertEqual((state['status'], state['source'], state['has_audio']), ('Playing', 'player', False))
+        self.assertFalse(any(args[:1] == ['systemd-run'] for args in self.commands), 'no vista window is spawned')
+        self.assertTrue(pump(lambda: not self.player.state['idle']))
+        self.assertIsNone(self.player.scene)
+        self.player.set_target(True, (320, 180))
+        self.assertTrue(pump(lambda: self.player.rendered > 3))
+        ambience.control('stop', 'ambience')
+        self.assertTrue(pump(lambda: self.player.state['idle']))
+        self.assertIsNone(ambience.state('ambience'))
+
+
 if __name__ == '__main__':
     unittest.main()

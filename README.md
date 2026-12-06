@@ -53,6 +53,13 @@ The room pauses while you watch and offers Resume afterwards. Without the window
 running (`listening-roomctl video URL` alone), the video opens in a separate
 player window.
 
+A room's **vista** shows in the window the same way: a local vista is Now's own
+scene, and a vista from a pasted link plays above the room's title. Its controls
+(Play/Pause, Seek, Stop and **Pop out**) sit on Now; Pop out (Ctrl+Shift+P when no
+video plays) moves it into a "Vista · ‹name›" window, placed by the scene placement
+(Workspace 9, Here, On top, Small). The choice is remembered (Preferences > Scene
+and motion > Vista placement).
+
 While music plays on Now, **Living light** lets the room's lamps, neon, candles
 and firelight swell with the music's loudness and catch its onsets. It reads the
 music player's own level, so the room's sound bed and the presenter never drive
@@ -267,7 +274,7 @@ station plays music only and says so quietly.
 | Ctrl+F | Search (or just start typing) |
 | Ctrl+L, Ctrl+V | Add a link |
 | Ctrl+M | Mini player |
-| Ctrl+Shift+P | Pop out the playing video, or bring it back into the window |
+| Ctrl+Shift+P | Pop out the playing video (or the vista), or bring it back into the window |
 | Ctrl+, | Preferences |
 | Up, Down | Room volume in Now and the mini player |
 | Esc | Close a sheet, then go back where you came from: Now returns to Rooms or Listen, Listen to Now or Rooms; leaves "choose an ambience" |
