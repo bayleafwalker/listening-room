@@ -11,8 +11,8 @@ picture layer plays through it:
   title like Watch, and Pop out moves that paintable.
 
 Both have the same controls (Play/Pause, Seek, Volume (a vista is silent), Pop out / Bring back, Stop).
-Pop out and Bring back go through the session's ``vista placement`` action, remembered as the
-``vista_placement`` setting; closing the popped window brings the vista back and keeps it playing.
+Pop out and Bring back go through the session's ``video placement`` action (it moves the vista when
+no video plays), remembered as the ``video_placement`` setting Watch uses too; closing the popped window brings the vista back and keeps it playing.
 The picture layer's Hyprland placement (Workspace 9, Here, On top, Small) places the popped window.
 """
 from pathlib import Path
@@ -184,7 +184,7 @@ class Vista:
             return
         target_placement = 'window' if self.placement == 'popped' else 'popped'
         self.apply(target_placement)
-        self.window.command('vista', {'action': 'placement', 'placement': target_placement}, urgent=True)
+        self.window.command('video', {'action': 'placement', 'placement': target_placement}, urgent=True)
 
     def apply(self, placement):
         """Show the vista where ``placement`` says, moving the same paintable."""
@@ -225,7 +225,7 @@ class Vista:
             return False
         self.apply('window')
         if self.playing():
-            self.window.command('vista', {'action': 'placement', 'placement': 'window'}, urgent=True)
+            self.window.command('video', {'action': 'placement', 'placement': 'window'}, urgent=True)
         return False
 
     def _close_popped(self):

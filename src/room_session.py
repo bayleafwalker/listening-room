@@ -506,7 +506,7 @@ class Backend:
                 raise SessionError('Still artwork is unavailable for this view')
             preset = dict(preset, url=preset['still_url'], name=preset['name'] + ' · still artwork')
         kwargs = {'mode': 'ambience', 'placement': settings.get('placement', '9'),
-                  'video_placement': getattr(self, '_vista_placement', 'window')}
+                  'video_placement': getattr(self, '_video_placement', 'window')}
         if 'cancel_event' in inspect.signature(ambience.start).parameters:
             kwargs['cancel_event'] = cancel
         if 'display' in inspect.signature(ambience.start).parameters and settings.get('display'):
@@ -517,8 +517,7 @@ class Backend:
         return result
 
     def set_vista_placement(self, where):
-        """Where the window shows a vista: the next one opens there, and one showing moves."""
-        self._vista_placement = where
+        """The vista follows the same placement as Watch: one showing in the window moves."""
         return ambience.place_video(where, 'ambience')
 
     def vista_state(self):
@@ -601,10 +600,10 @@ class Controller:
         # older state stored the default without the placement_chosen mark, so that default is moved.
         self.settings = dict(placement='here', still=False, reduced_motion=False, living_light=True,
                              pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True,
-                             video_placement='window', vista_placement='window')
+                             video_placement='window')
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
         if isinstance(self.backend, Backend):
-            self.backend._vista_placement = self.settings.get('vista_placement', 'window')
+            self.backend._video_placement = self.settings.get('video_placement', 'window')
         # Placement bookkeeping lives beside the settings, not in them (the snapshot shows settings).
         marks = stored.get('placement') if isinstance(stored, dict) and isinstance(stored.get('placement'), dict) else {}
         self.placement_chosen = bool(marks.get('chosen') or self.settings.pop('placement_chosen', False))
@@ -1994,30 +1993,33 @@ class Controller:
             raise SessionError('Choose a video placement: window, popped or toggle')
         with self.lock:
             video = self.video
-            if video is None:
+        if video is None:
+            # No video: the room's vista, when it shows in the window, moves instead (the same toggle).
+            reader = getattr(self.backend, 'vista_state', None)
+            picture = (reader() if reader else None) or {}
+            if picture.get('status') not in ('Playing', 'Paused') or not picture.get('embedded'):
                 raise SessionError('No video is playing')
+            current = picture.get('view', 'window')
             if value == 'toggle':
-                value = 'window' if video.get('placement') == 'popped' else 'popped'
+                value = 'window' if current == 'popped' else 'popped'
+            self.apply_settings({'video_placement': value})
+            return {'message': 'Vista popped out' if value == 'popped' else 'Vista back in the window',
+                    'placement': value, 'moved': 'vista'}
+        if value == 'toggle':
+            value = 'window' if video.get('placement') == 'popped' else 'popped'
         self.apply_settings({'video_placement': value})     # moves the video (_move_video) and remembers it
         return {'message': 'Video popped out' if value == 'popped' else 'Video back in the window', 'placement': value}
 
-    def place_vista(self, value):
-        """Move the vista between Now and its own window ('toggle' flips it), remembered as ``vista_placement``.
-        The window moves the same picture; nothing is reopened."""
-        if value not in VIDEO_PLACEMENTS + ('toggle',):
-            raise SessionError('Choose a vista placement: window, popped or toggle')
-        reader = getattr(self.backend, 'vista_state', None)
-        picture = (reader() if reader else (self.live or {}).get('picture')) or {}
-        if picture.get('status') not in ('Playing', 'Paused') or not picture.get('embedded'):
-            raise SessionError('No vista is showing in the window')
-        if value == 'toggle':
-            value = 'window' if picture.get('view') == 'popped' else 'popped'
-        self.apply_settings({'vista_placement': value})
-        return {'message': 'Vista popped out' if value == 'popped' else 'Vista back in the window', 'placement': value}
-
     def _move_vista(self, target):
-        mover = getattr(self.backend, 'set_vista_placement', None)
-        if mover is None:
+        """The room's vista follows ``video_placement`` too: one showing in the window moves, the next opens there."""
+        if isinstance(self.backend, Backend):
+            self.backend._video_placement = target
+        reader, mover = getattr(self.backend, 'vista_state', None), getattr(self.backend, 'set_vista_placement', None)
+        try:
+            shown = reader() if reader is not None else None
+        except (OSError, ValueError, hub.HubError):
+            shown = None
+        if mover is None or not isinstance(shown, dict) or not shown.get('embedded'):
             return
         try:
             mover(target)
@@ -2691,7 +2693,7 @@ class Controller:
             restore = values.pop('undo') is True
         allowed = {'placement', 'still', 'reduced_motion', 'living_light', 'preferred_output',
                    'pause_on_disconnect', 'duck_on_call', 'preferred_display', 'display',
-                   'lighting_sequence', 'keep_controls', 'follow_hours', 'video_placement', 'vista_placement'}
+                   'lighting_sequence', 'keep_controls', 'follow_hours', 'video_placement'}
         if not isinstance(values, dict) or set(values) - allowed:
             raise SessionError('Unknown room setting')
         if values.get('placement', self.settings['placement']) not in ('9', 'here', 'pin', 'pip'):
@@ -2700,10 +2702,8 @@ class Controller:
             raise SessionError('Choose where videos play: window or popped')
         if 'video_placement' in values and self.video is not None:
             self._move_video(values['video_placement'])      # Preferences moves a playing video too
-        if values.get('vista_placement', 'window') not in VIDEO_PLACEMENTS:
-            raise SessionError('Choose where vistas show: window or popped')
-        if 'vista_placement' in values:
-            self._move_vista(values['vista_placement'])
+        if 'video_placement' in values:
+            self._move_vista(values['video_placement'])      # a vista in the window follows the same placement
         routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call') if key in values}
         adapter, prior_routing = None, None
         try:
@@ -3150,13 +3150,6 @@ class Controller:
         if args.get('action') == 'seek':
             return self.seek_video(args.get('position'))
         raise SessionError('Choose video start, stop, placement or seek')
-
-    # Pop out / Bring back for the picture layer's vista when it shows in the window.
-    @action('vista', immediate=True, args={'action': 'text', 'placement': 'text'})
-    def _act_vista(self, args):
-        if args.get('action') == 'placement':
-            return self.place_vista(args.get('placement'))
-        raise SessionError('Choose vista placement')
 
     # Cancel a start still connecting (the Mix's Cancel): it answers at once, like Stop.
     @action('entry.cancel', args={'id': 'number'})

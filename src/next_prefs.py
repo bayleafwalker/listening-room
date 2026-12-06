@@ -895,15 +895,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
         page.add(scene)
         video = Adw.PreferencesGroup(title='Video')
         self.video_row = Adw.ComboRow(title='Video placement', model=Gtk.StringList.new(list(VIDEO_PLACEMENT_WORDS.values())),
-                                      subtitle='Where Watch plays: in this window, or popped out into its own window. '
-                                               'Pop out and Bring back (Ctrl+Shift+P) change it.')
+                                      subtitle='Where Watch and a room’s vista play: in this window, or popped out into '
+                                               'their own window. Pop out and Bring back (Ctrl+Shift+P) change it.')
         self.video_row.connect('notify::selected', self.video_placement_chosen)
         video.add(self.video_row)
-        self.vista_row = Adw.ComboRow(title='Vista placement', model=Gtk.StringList.new(list(VIDEO_PLACEMENT_WORDS.values())),
-                                      subtitle='Where a room’s vista shows: in this window (Now’s scene), or popped '
-                                               'out into its own window. Pop out and Bring back change it.')
-        self.vista_row.connect('notify::selected', self.vista_placement_chosen)
-        video.add(self.vista_row)
         page.add(video)
         motion = Adw.PreferencesGroup(title='Motion')
         self.moving_switch = Adw.SwitchRow(title='Moving picture',
@@ -951,8 +946,6 @@ class PreferencesDialog(Adw.PreferencesDialog):
             keys = list(VIDEO_PLACEMENT_WORDS)
             current = settings.get('video_placement', 'window')
             self.video_row.set_selected(keys.index(current) if current in keys else 0)
-            current = settings.get('vista_placement', 'window')
-            self.vista_row.set_selected(keys.index(current) if current in keys else 0)
             self.moving_switch.set_active(not settings.get('still', False))
             self.reduced_switch.set_active(bool(settings.get('reduced_motion')))
             self.living_switch.set_active(bool(settings.get('living_light', True)))
@@ -997,18 +990,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
         chosen = keys[self.video_row.get_selected()] if self.video_row.get_selected() < len(keys) else 'window'
         previous = self.settings().get('video_placement', 'window')
         if chosen != previous:
-            self.apply_settings({'video_placement': chosen}, 'Videos play ' + VIDEO_PLACEMENT_WORDS[chosen].lower(),
+            self.apply_settings({'video_placement': chosen}, 'Video and vistas play ' + VIDEO_PLACEMENT_WORDS[chosen].lower(),
                                 {'video_placement': previous})
-
-    def vista_placement_chosen(self, *_):
-        if self.updating:
-            return
-        keys = list(VIDEO_PLACEMENT_WORDS)
-        chosen = keys[self.vista_row.get_selected()] if self.vista_row.get_selected() < len(keys) else 'window'
-        previous = self.settings().get('vista_placement', 'window')
-        if chosen != previous:
-            self.apply_settings({'vista_placement': chosen}, 'Vistas show ' + VIDEO_PLACEMENT_WORDS[chosen].lower(),
-                                {'vista_placement': previous})
 
     def placement_chosen(self, *_):
         if self.updating:

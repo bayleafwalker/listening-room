@@ -57,8 +57,8 @@ A room's **vista** shows in the window the same way: a local vista is Now's own
 scene, and a vista from a pasted link plays above the room's title. Its controls
 (Play/Pause, Seek, Stop and **Pop out**) sit on Now; Pop out (Ctrl+Shift+P when no
 video plays) moves it into a "Vista · ‹name›" window, placed by the scene placement
-(Workspace 9, Here, On top, Small). The choice is remembered (Preferences > Scene
-and motion > Vista placement).
+(Workspace 9, Here, On top, Small). It shares Watch's remembered placement
+(Preferences > Scene and motion > Video placement).
 
 While music plays on Now, **Living light** lets the room's lamps, neon, candles
 and firelight swell with the music's loudness and catch its onsets. It reads the

@@ -79,9 +79,9 @@ Every YouTube result, suggestion and pasted YouTube link offers three ways to us
   destination `picture`). With the window running the picture layer never opens a player
   window of its own: the window hosts its player (`ambience-window.sock`, mode `ambience`).
   A local vista is only marked there (`user-data/listening/scene`) and Now's scene loop is
-  the vista; a link plays in that player. `listening-roomctl vista pop-out|bring-back` (or
-  Pop out on Now) moves it into a "Vista · ‹name›" window placed by the scene placement;
-  the choice is the `vista_placement` setting. A saved or catalogue room is then marked Changed, with Save
+  the vista; a link plays in that player. With no video playing, `listening-roomctl video
+  pop-out|bring-back` (or Pop out on Now) moves it into a "Vista · ‹name›" window placed by
+  the scene placement; Watch and the vista share the `video_placement` setting. A saved or catalogue room is then marked Changed, with Save
   as my room.
 
 The controller action is `video`: `{"action": "start", "url": "https://www.youtube.com/watch?v=…",
