@@ -90,8 +90,8 @@ def ensure_service(path=None, timeout=3):
     raise SessionUnavailable('Listening controller unavailable; retry or check listening-session.service')
 
 
-def request(action, args=None, timeout=3, start=True):
-    path = socket_path()
+def request(action, args=None, timeout=3, start=True, path=None):
+    path = Path(path) if path else socket_path()
     try:
         return _exchange(path, action, args, timeout)
     except (FileNotFoundError, ConnectionRefusedError):

@@ -7,6 +7,8 @@ supports. Previewing is local and starts nothing.
 import os
 import urllib.parse
 
+from remote_sources import host, non_public  # noqa: F401  (GTK-free, shared with the desktop link)
+
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
@@ -45,6 +47,15 @@ def _uri_url(value):
     return urllib.parse.parse_qs(parsed.query).get('url', [''])[0] or None
 
 
+def play_here(value):
+    """True for a listening-room://play?station=…|room=… link (the MCP service's Play here)."""
+    try:
+        parsed = urllib.parse.urlsplit(str(value))
+    except ValueError:
+        return False
+    return parsed.scheme == 'listening-room' and parsed.netloc == 'play'
+
+
 def launch_link(argv):
     """The link a `listening-room --ui=next …` launch asked to preview, if any."""
     values = list(argv or [])
@@ -58,6 +69,8 @@ def launch_link(argv):
             candidate = arguments[index + 1]
         elif argument.startswith('--preview-link='):
             candidate = argument.split('=', 1)[1]
+        elif play_here(argument):
+            return argument   # a Play here link from the MCP service: resolved and confirmed before anything plays
         elif argument.startswith('listening-room://'):
             candidate = _uri_url(argument)
         elif explicit and not argument.startswith('-'):
@@ -94,38 +107,6 @@ def sheet_destinations(preview):
         return offered
     keys = set(dict(offered)) | {'video'}
     return [(key, text) for key, text in YOUTUBE_ORDER if key in keys]
-
-
-def non_public(value):
-    """True when the link's host is this machine or a private network: localhost, loopback,
-    private, link-local, unspecified or `.local` names, including odd numeric spellings."""
-    import ipaddress
-    import socket
-    name = host(value).strip('[]').rstrip('.')
-    if not name:
-        return True
-    if name == 'localhost' or name.endswith(('.localhost', '.local', '.internal', '.lan', '.home.arpa')):
-        return True
-    if '.' not in name and ':' not in name and not name.isdigit() and not name.startswith('0x'):
-        return True   # a bare machine name such as `intranet`
-    address = None
-    try:
-        address = ipaddress.ip_address(name.split('%', 1)[0])
-    except ValueError:
-        try:
-            address = ipaddress.ip_address(socket.inet_aton(name))
-        except (OSError, ValueError):
-            return False
-    if getattr(address, 'ipv4_mapped', None):
-        address = address.ipv4_mapped
-    return not address.is_global
-
-
-def host(value):
-    try:
-        return (urllib.parse.urlsplit(str(value)).hostname or '').lower()
-    except ValueError:
-        return ''
 
 
 def detail(preview):

@@ -42,11 +42,17 @@
       packages = forSystems (
         system:
         let
-          package = build nixpkgs.legacyPackages.${system};
+          pkgs = nixpkgs.legacyPackages.${system};
+          package = build pkgs;
+          # The MCP service (docs/plans/listening-room-mcp.md): `listening-mcp serve|token|bridge`,
+          # and its OCI image for appservice (`nix build .#listening-mcp-image`, then `docker load < result`).
+          mcp = pkgs.callPackage ./nix/mcp.nix { };
         in
         {
           default = package;
           listening-hub = package;
+          listening-mcp = mcp;
+          listening-mcp-image = mcp.image;
         }
       );
 
@@ -60,10 +66,15 @@
           type = "app";
           program = "${self.packages.${system}.default}/bin/listening-hub";
         };
+        listening-mcp = {
+          type = "app";
+          program = "${self.packages.${system}.listening-mcp}/bin/listening-mcp";
+        };
       });
 
       checks = forSystems (system: {
         listening-hub = self.packages.${system}.default;
+        listening-mcp = self.packages.${system}.listening-mcp;
       });
 
       devShells = forSystems (
