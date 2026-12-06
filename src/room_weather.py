@@ -85,10 +85,10 @@ GUST_DEPTH = .25           # the gusts thin the fall to 1 - GUST_DEPTH of its pa
 # second, parallax scales the shared wind, share is the layer's part of the particles. The nearest
 # layer is many smallish flakes: a few big ones turning over in a thin band of sky jolt the density.
 LAYERS = (
-    {'name': 'far', 'depth': .86, 'radius': .0011, 'speed': .021, 'alpha': .62, 'parallax': .30, 'blur': 1, 'share': .34},
+    {'name': 'far', 'depth': .86, 'radius': .0011, 'speed': .021, 'alpha': .62, 'parallax': .30, 'blur': 1, 'share': .26},
     {'name': 'middle', 'depth': .62, 'radius': .0018, 'speed': .036, 'alpha': .80, 'parallax': .50, 'blur': 0, 'share': .30},
     {'name': 'near', 'depth': .36, 'radius': .0031, 'speed': .062, 'alpha': .95, 'parallax': .75, 'blur': 0, 'share': .20},
-    {'name': 'nearest', 'depth': .12, 'radius': .0040, 'speed': .085, 'alpha': .85, 'parallax': 1.0, 'blur': 2, 'share': .16},
+    {'name': 'nearest', 'depth': .12, 'radius': .0032, 'speed': .070, 'alpha': .85, 'parallax': 1.0, 'blur': 2, 'share': .24},
 )
 DEPTH_SOFTNESS = .04
 
@@ -493,7 +493,7 @@ class Weather:
         }
         if self.kind == 'fireflies':
             # They hover mostly low, near what grows, some up among the treetops.
-            seeds['y0'] = .2 + .8 * seeds['y0'] ** .7
+            seeds['y0'] = .1 + .9 * seeds['y0'] ** .7
             seeds['rate'] = rng.uniform(.15, FIREFLY_MAX_HZ, count)
             seeds['periods'] = rng.uniform(7, 15, (count, 4))
         return seeds
