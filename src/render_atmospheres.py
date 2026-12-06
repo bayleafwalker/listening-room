@@ -496,13 +496,13 @@ PROFILES = ('speakers', 'headphones')
 # steps near the centre (0 to 3 dB) carry a delay of at most one sample, too short to cancel anything below 12 kHz.
 SPATIAL = {
     'headphones': {'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
-                   'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .7, 'forward_db': 0.0, 'lift_db': 3.0, 'talker_db': 3.5,
-                   'forward_beds': {'train-carriage': 2.5, 'rain-glass': 2.0}, 'lift_beds': {'train-carriage': 7.0},
-                   'mid_beds': {'train-carriage': .5, 'cafe-murmur': .5, 'rain-glass': .55},
+                   'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .7, 'forward_db': 0.0, 'lift_db': 3.0, 'talker_db': 3.5, 'drift_db': 0.0, 'drift_beds': {'distant-thunder': -4.5}, 'wash_beds': {},
+                   'forward_beds': {'train-carriage': 1.0, 'rain-glass': 2.0}, 'lift_beds': {'train-carriage': 4.0, 'fireplace': 1.5},
+                   'mid_beds': {'train-carriage': .5, 'cafe-murmur': .5, 'rain-glass': .55, 'distant-thunder': .9},
                    'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15)}, 'air': {'train-carriage': .35, 'forest-wind': .3},
                    'talkers': ((-4.0, .17), (4.0, .17), (-2.0, .17), (2.0, .17))},
     'speakers': {'ild': (0, .4, .8, 1.2, 1.6), 'delay_ms': (0, 0, 0, 0, 0), 'weights': (.35, .45, .2, 0, 0),
-                 'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'forward_db': 0.0, 'lift_db': 0.0, 'talker_db': 1.5, 'forward_beds': {}, 'lift_beds': {}, 'mid_beds': {}, 'weights_beds': {}, 'air': {},
+                 'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'forward_db': 0.0, 'lift_db': 0.0, 'talker_db': 1.5, 'drift_db': 0.0, 'drift_beds': {}, 'wash_beds': {}, 'forward_beds': {}, 'lift_beds': {}, 'mid_beds': {}, 'weights_beds': {}, 'air': {},
                  'talkers': ((-1.0, 0), (.8, 0), (-.4, 0), (.4, 0))},
 }
 ORBIT_WHOLE = {'rain-glass': 2, 'fireplace': 4, 'distant-thunder': 1, 'forest-wind': 1,
@@ -589,7 +589,7 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
     # placed sounds a little ahead of the diffuse part (not on speakers, except where the fold-down needs it:
     # raising the events lowers the low roar and the slow sway of the wash after levelling)
     forward = 10 ** (spec['forward_beds'].get(identity, spec['forward_db']) / 20)
-    wash = np.asarray(layers['wash'], float)
+    wash = 10 ** (spec['wash_beds'].get(identity, 0.0) / 20) * np.asarray(layers['wash'], float)
     lift = 10 ** (spec['lift_beds'].get(identity, spec['lift_db']) / 20)
     if lift != 1:
         # placed sounds carry more power than their wash once they are placed (a level difference adds power on
@@ -612,7 +612,7 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
         l, r = place_step(np, placed, spec, rate, index - 4)
         left += steps[index] * l
         right += steps[index] * r
-    drift = forward * np.asarray(layers['drift'], float)
+    drift = 10 ** (spec['drift_beds'].get(identity, spec['drift_db']) / 20) * np.asarray(layers['drift'], float)
     steps = event_steps(np, rng, n, rate, spec, orbit, hold=DRIFT_HOLD, fade=.8, bias=spec['drift_bias'])
     for index in range(STEPS):
         l, r = place_step(np, drift, spec, rate, index - 4)
