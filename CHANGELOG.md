@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-06
+
 ### Added
 - Accessibility: every built-in room has a written scene description, exposed on Now as the scene's accessible
   description for screen readers such as Orca. An imported WorldWindow scene uses the release's optional

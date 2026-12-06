@@ -10,7 +10,7 @@
   cacert,
 }:
 let
-  version = "2.9.2";
+  version = "2.10.0";
   package = stdenvNoCC.mkDerivation {
     pname = "listening-mcp";
     inherit version;
