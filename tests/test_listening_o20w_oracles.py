@@ -43,8 +43,16 @@ Author-set numbers (the criteria say "slowly", "convincing", "at most 1 px"; eac
   SWAY_BAND 0.25-1.6 Hz            the criterion's 0.3-1.5 Hz with a tolerance for a short FFT
   DENSITY 100 flakes at once       "convincing density" on Long chant at 1915 px, reading the old 60 as too few
   POP_ALLOWED 3 % of tracks        tracking noise (merging and separating flakes) is not a pop-in
+  VISIBLE_PEAK 24                  a flake is visible when it moves a channel by 24/255 or more (below that it only
+                                   flickers across THRESHOLD: the same number as the pop-in revision's faint flakes)
+  PRESENCE_FLAKES 60 at once       the weather is there to see: visible flakes in the median frame; the old ceiling,
+                                   which the operator's look found too little and criterion 7 replaces
+  PRESENCE_SPREAD 60 % of cells    ... across the open air: cells of 5 % of the width that are at least half open air
+                                   (my reference) and get a visible flake in 12 frames over 45 s; 60 % is the share
+                                   of my unmistakable sky that a conservative release map must keep (criterion 6)
 """
 import hashlib
+import itertools
 import math
 import os
 from pathlib import Path
@@ -69,6 +77,9 @@ FPS = 20
 SWAY_BAND = (0.25, 1.6)
 DENSITY = 100
 POP_ALLOWED = 0.03
+VISIBLE_PEAK = 24
+PRESENCE_FLAKES = 60
+PRESENCE_SPREAD = 0.6
 TRACK_SECONDS = 12
 LONG_CHANT = 'scene-long-chant-ritual'
 CHANT_DIR = SRC / 'bundled_scenes' / 'long-chant-ritual'
@@ -89,7 +100,9 @@ REFERENCE = {
         # Dark storm sky and haze between the castle (left), the great tower (x 0.25-0.405), the middle tower, the
         # floating island (x 0.61-0.745, canopy from y 0.12 on its left half and y 0.07 on its right) and the right
         # tower (from y 0.22). Valley floor and everything below the horizon silhouette is excluded.
-        'air': [rect(0.0, 0.0, 0.153, 0.012),
+        # O20W revision (third entry): the top-left corner is storm cloud down to the far ridge (x 0-0.05, to
+        # y 0.026); the first drawing closed it at y 0.012 with the strip over the castle's spires, which stays.
+        'air': [rect(0.0, 0.0, 0.153, 0.012), rect(0.0, 0.0, 0.05, 0.026),
                 [(0.153, 0.0), (0.248, 0.0), (0.248, 0.222), (0.19, 0.222), (0.19, 0.178), (0.175, 0.178),
                  (0.173, 0.24), (0.158, 0.24), (0.153, 0.085)],
                 rect(0.408, 0.0, 0.485, 0.25), rect(0.485, 0.0, 0.545, 0.11), rect(0.545, 0.0, 0.612, 0.24),
@@ -222,6 +235,7 @@ class SyntheticRig:
     """A weather renderer of our own, for the oracles' negative controls: ``particles(t)`` returns dicts with x, y
     (pixels), r (radius), a (alpha 0-1), blur (extra radius), colour (0-1 RGB)."""
     kind = 'synthetic'
+    serial = itertools.count()      # the cache key: never id(self), which a later rig reuses once this one is freed
 
     def __init__(self, particles, width=480, height=240, air=None, plate_value=60):
         self.particles = particles
@@ -229,7 +243,7 @@ class SyntheticRig:
         self.plate = np.full((height, width, 3), plate_value, np.uint8)
         self.air = np.ones((height, width), bool) if air is None else air
         self.sky = self.air
-        self.key = ('synthetic', id(self))
+        self.key = ('synthetic', next(SyntheticRig.serial))
 
     def render(self, season, phase, t):
         off = self.plate
@@ -736,6 +750,38 @@ def oracle_density(rig, season, phase):
     return most >= DENSITY, 'at most %d flakes seen at once (needs %d; the old ceiling was 60)' % (most, DENSITY)
 
 
+def oracle_presence(rig, season, phase, times=None):
+    """Criteria 1 and 7 (O20W strengthening, third revision entry): the weather is there to see, across the open
+    air. A flake counts when it is visible (peak difference from the plate of VISIBLE_PEAK/255 or more). The median
+    frame shows at least PRESENCE_FLAKES of them, and over the frames they reach at least PRESENCE_SPREAD of the
+    cells (5 % of the width) that are at least half open air by the reference mask."""
+    times = times or sample_times(12)
+    cell = max(4, int(round(0.05 * rig.width)))
+    rows, cols = -(-rig.height // cell), -(-rig.width // cell)
+    share = np.zeros((rows, cols))
+    for r in range(rows):
+        for c in range(cols):
+            share[r, c] = rig.air[r * cell:(r + 1) * cell, c * cell:(c + 1) * cell].mean()
+    is_open = share >= 0.5
+    reached = np.zeros((rows, cols), bool)
+    counts, faint = [], []
+    for t in times:
+        d = detect(*rig.render(season, phase, t))
+        seen = d['peak'] >= VISIBLE_PEAK
+        counts.append(int(seen.sum()))
+        faint.append(int((~seen).sum()))
+        reached[np.clip(d['y'][seen].astype(int) // cell, 0, rows - 1),
+                np.clip(d['x'][seen].astype(int) // cell, 0, cols - 1)] = True
+    median = float(np.median(counts))
+    spread = float((reached & is_open).sum() / max(1, is_open.sum()))
+    ok = is_open.any() and median >= PRESENCE_FLAKES and spread >= PRESENCE_SPREAD
+    return bool(ok), ('visible flakes (peak >= %d/255) per frame: median %.0f, least %d, most %d (median needs %d); '
+                      'they reach %.0f %% of the %d open-air cells in %d frames (needs %.0f); fainter flakes per '
+                      'frame: median %.0f' % (VISIBLE_PEAK, median, min(counts), max(counts), PRESENCE_FLAKES,
+                                              100 * spread, int(is_open.sum()), len(counts), 100 * PRESENCE_SPREAD,
+                                              float(np.median(faint))))
+
+
 def oracle_follows_map(rig, season, phase, sky_map, times=None):
     """Criterion 6: the weather stays inside the release's own sky map."""
     allowed = dilate(np.asarray(Image.fromarray(sky_map).resize(rig.size, Image.BILINEAR)) > 127,
@@ -788,7 +834,8 @@ def drifting(count, seed, layered=True, sway=0.8, entry=True, wind=7.0, lateral=
 
 
 class OracleControls(unittest.TestCase):
-    """The oracles reject what they exist to reject and accept what they should. These pass without the feature."""
+    """The oracles reject what they exist to reject and accept what they should. These pass without the feature.
+    The controls of the tracking oracles (depth, sway, pop-in) are in test_listening_o20w_tracking.py."""
 
     def rig(self, **kw):
         return SyntheticRig(drifting(kw.pop('count', 90), 5, **kw))
@@ -804,41 +851,11 @@ class OracleControls(unittest.TestCase):
         self.assertFalse(oracle_mask(spill, 'winter', 'day', [1.0, 2.0])[0])
         self.assertFalse(oracle_nothing(inside, 'winter', 'day')[0])
 
-    def test_depth_control(self):
-        good = oracle_depth(self.rig(), 'winter', 'day', seconds=12)
-        self.assertTrue(good[0], good[1])
-        flat = oracle_depth(self.rig(layered=False, flat_size=2.0), 'winter', 'day', seconds=12)
-        self.assertFalse(flat[0], flat[1])
-
-    def test_sway_control(self):
-        good = oracle_sway(self.rig(), 'winter', 'day', seconds=12)
-        self.assertTrue(good[0], good[1])
-        still = oracle_sway(self.rig(sway=0.0), 'winter', 'day', seconds=12)
-        self.assertFalse(still[0], still[1])
-        calm = oracle_sway(self.rig(wind=0.0), 'winter', 'day', seconds=12)
-        self.assertFalse(calm[0], calm[1])               # no shared wind at all
-        fast = oracle_sway(SyntheticRig(self.fast()), 'winter', 'day', seconds=12)
-        self.assertFalse(fast[0], fast[1])
-
-    @staticmethod
-    def fast():
-        base = drifting(60, 9, sway=0.0)
-
-        def particles(t):
-            return [dict(p, x=p['x'] + 1.4 * math.sin(2 * math.pi * 3.5 * t + i)) for i, p in enumerate(base(t))]
-        return particles
-
     def test_lattice_control(self):
         poisson = oracle_lattice(self.rig(count=150), 'winter', 'day')
         self.assertTrue(poisson[0], poisson[1])
         lattice = oracle_lattice(self.rig(count=150, grid=True), 'winter', 'day')
         self.assertFalse(lattice[0], lattice[1])
-
-    def test_popin_control(self):
-        good = oracle_popin(self.rig(count=60), 'winter', 'day', seconds=12)
-        self.assertTrue(good[0], good[1])
-        bad = oracle_popin(self.rig(entry=False, mid_air=0.6, count=120), 'winter', 'day', seconds=12)
-        self.assertFalse(bad[0], bad[1])
 
     def test_gust_and_density_controls(self):
         steady = lambda t: [{'x': 20 + 4 * i, 'y': 30 + (i * 7) % 150, 'r': 2, 'a': 0.9} for i in range(100)]  # noqa
@@ -856,6 +873,34 @@ class OracleControls(unittest.TestCase):
         self.assertTrue(oracle_density(SyntheticRig(lambda t: [{'x': 20 + 4 * (i % 100), 'y': 30 + 6 * (i // 100),
                                                                 'r': 1.5, 'a': 0.9} for i in range(120)]),
                                        'winter', 'day')[0])
+
+    def test_presence_control(self):
+        def field(count, alpha=0.9, right=480, seed=3):
+            rng = np.random.default_rng(seed)
+            base = [(rng.uniform(5, right - 5), rng.uniform(0, 240), rng.uniform(8, 20)) for _ in range(count)]
+            return SyntheticRig(lambda t: [{'x': x, 'y': (y + v * t) % 240, 'r': 1.5, 'a': alpha} for x, y, v in base])
+        good = oracle_presence(field(150), 'winter', 'day')
+        self.assertTrue(good[0], good[1])
+        sparse = oracle_presence(field(12), 'winter', 'day')
+        self.assertFalse(sparse[0], sparse[1])                      # a handful of flakes
+        faint = oracle_presence(field(150, alpha=0.07), 'winter', 'day')
+        self.assertFalse(faint[0], faint[1])                        # plenty, but none can be seen
+        self.assertGreater(len(detect(*field(150, alpha=0.07).render('winter', 'day', 1.0))['x']), 100,
+                           'the faint field is still detected: it fails on visibility, not on absence')
+        corner = oracle_presence(field(150, right=120), 'winter', 'day')
+        self.assertFalse(corner[0], corner[1])                      # all in one quarter of the open air
+        none = oracle_presence(SyntheticRig(lambda t: []), 'winter', 'day')
+        self.assertFalse(none[0], none[1])
+
+    def test_rig_cache_keys_are_never_reused(self):
+        """The measurement cache is keyed by rig. A key from id() is reused when a freed rig's address is, and a
+        control then reads another rig's tracks (test_sway_control on 488664f): keys are serial numbers."""
+        keys = set()
+        for _ in range(200):
+            rig = self.rig()
+            self.assertNotIn(rig.key, keys)
+            keys.add(rig.key)
+            del rig
 
     def test_reference_masks_are_well_formed(self):
         for room, kinds in REFERENCE.items():
@@ -878,7 +923,10 @@ def verdict(test, result):
 
 
 class O20WWeatherTests(unittest.TestCase):
-    """Criteria 1-5 and 7 on the Pillow rendition of Now (room_hours.compose)."""
+    """Criteria 1-7 on the Pillow rendition of Now (room_hours.compose). This file runs in every build, so of the
+    tracking oracles (240 frames a series) it runs one series only: Long chant in winter, for depth, sway and
+    pop-in. The painted rooms, the other seasons, tumbling and the tracking controls are the manual suite
+    test_listening_o20w_tracking.py (tests/suites-manual.txt); the window probe repeats them on every room."""
 
     @classmethod
     def setUpClass(cls):
@@ -926,11 +974,6 @@ class O20WWeatherTests(unittest.TestCase):
     def test_2_depth_layers_long_chant(self):
         verdict(self, oracle_depth(self.chant, 'winter', 'day'))
 
-    def test_2_depth_layers_painted_rooms(self):
-        for room, rig in self.rooms.items():
-            with self.subTest(room=room):
-                verdict(self, oracle_depth(rig, 'winter', 'day'))
-
     def test_2_long_chant_layers_follow_its_depth_map(self):
         path = CHANT_DIR / 'depth.png'
         self.assertTrue(path.exists(), 'oracle contract OC3: %s missing' % path)
@@ -939,17 +982,6 @@ class O20WWeatherTests(unittest.TestCase):
     # criterion 3
     def test_3_sway_and_wind_long_chant(self):
         verdict(self, oracle_sway(self.chant, 'winter', 'day'))
-
-    def test_3_sway_and_wind_painted_rooms(self):
-        for room, rig in self.rooms.items():
-            with self.subTest(room=room):
-                verdict(self, oracle_sway(rig, 'winter', 'day'))
-
-    def test_3_leaves_and_petals_tumble(self):
-        rig = PillowRig(LONG_CHANT, 1915)
-        for season in ('autumn', 'spring'):
-            with self.subTest(season=season):
-                verdict(self, oracle_tumble(rig, season, 'day'))
 
     def test_3_no_rows_grid_or_repetition(self):
         for season in ('winter', 'autumn', 'spring'):
@@ -969,11 +1001,8 @@ class O20WWeatherTests(unittest.TestCase):
         verdict(self, oracle_local_light('room-after-hours', 'winter'))
 
     # criterion 5
-    def test_5_nothing_pops_in_mid_air(self):
-        for season, phase in (('winter', 'day'), ('autumn', 'day')):
-            with self.subTest(season=season):
-                verdict(self, oracle_popin(self.chant, season, phase))
-        verdict(self, oracle_popin(self.rooms['room-after-hours'], 'winter', 'day'))
+    def test_5_nothing_pops_in_mid_air(self):     # Long chant in winter; autumn and After hours: the tracking suite
+        verdict(self, oracle_popin(self.chant, 'winter', 'day'))
 
     def test_5_density_changes_slowly_in_gusts(self):
         verdict(self, oracle_gusts(self.chant, 'winter', 'day'))
@@ -1030,6 +1059,13 @@ class O20WWeatherTests(unittest.TestCase):
         for season, phase in (('winter', 'day'), ('autumn', 'day'), ('summer', 'night')):
             with self.subTest(season=season):
                 verdict(self, oracle_follows_map(self.chant, season, phase, sky))
+
+    def test_7_the_weather_is_there_to_see_across_the_open_air(self):
+        rigs = [self.chant] + [PillowRig(room) for room in PAINTED]
+        for rig in rigs:
+            for phase in ('day', 'night'):
+                with self.subTest(room=rig.room, phase=phase):
+                    verdict(self, oracle_presence(rig, 'winter', phase))
 
 
 # Grade-only compose() digests of the fixed ramp image, taken on main at 2.9.2 (criterion 7: grade unchanged).

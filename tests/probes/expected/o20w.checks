@@ -1,4 +1,5 @@
 # O20W acceptance (tests/probes/listening-o20w-acceptance.py), written by the independent acceptance author. This is the TARGET: every check passes on the finished outcome; on main the failing ones are the work to do (docs/plans/listening-room-feedback-2026-12-06.md, O20W acceptance revisions).
+W0 after-hours: the window itself runs the weather (motion allowed, snow, frame clock on)
 W1a weather stays in after-hours's open air (winter, day)
 W1a weather stays in after-hours's open air (autumn, day)
 W1a weather stays in after-hours's open air (spring, day)
@@ -7,6 +8,9 @@ W2 after-hours: distance layers scale size, speed, opacity and blur
 W3a after-hours: shared slow wind and 0.3-1.5 Hz sway at random phase
 W3b after-hours: no rows, grid or repetition
 W5a after-hours: nothing pops into view mid-air
+W1p after-hours: snow is there to see across the open air (winter, night)
+W1p after-hours: snow is there to see across the open air (winter, day)
+W0 northern-quiet: the window itself runs the weather (motion allowed, snow, frame clock on)
 W1b weather stays in northern-quiet's open air (winter, day)
 W1b weather stays in northern-quiet's open air (autumn, day)
 W1b weather stays in northern-quiet's open air (spring, day)
@@ -15,6 +19,9 @@ W2 northern-quiet: distance layers scale size, speed, opacity and blur
 W3a northern-quiet: shared slow wind and 0.3-1.5 Hz sway at random phase
 W3b northern-quiet: no rows, grid or repetition
 W5a northern-quiet: nothing pops into view mid-air
+W1p northern-quiet: snow is there to see across the open air (winter, night)
+W1p northern-quiet: snow is there to see across the open air (winter, day)
+W0 long-chant: the window itself runs the weather (motion allowed, snow, frame clock on)
 W1c weather stays in long-chant's open air (winter, day)
 W1c weather stays in long-chant's open air (autumn, day)
 W1c weather stays in long-chant's open air (spring, day)
@@ -23,6 +30,8 @@ W2 long-chant: distance layers scale size, speed, opacity and blur
 W3a long-chant: shared slow wind and 0.3-1.5 Hz sway at random phase
 W3b long-chant: no rows, grid or repetition
 W5a long-chant: nothing pops into view mid-air
+W1p long-chant: snow is there to see across the open air (winter, night)
+W1p long-chant: snow is there to see across the open air (winter, day)
 W3c leaves tumble
 W3d petals tumble
 W4a particles take the hour grade
@@ -32,6 +41,7 @@ W7b flakes seen at once never exceed room_hours.MAX_PARTICLES
 W4b particle luminance rises with the plate's blurred luminance under it
 W7c one frame of weather at 3440x1440 builds within room_hours.FRAME_BUDGET_MS (p95)
 W7d the frame clock keeps at least 17 frames a second with weather on
+W7g Moving picture off stills the weather, as on main: no motion, no frame clock
 W7e a window that already shows rain gets no weather (Midnight library)
 W7f reduced motion stills the weather: no motion, no frame clock
 W8 the contact sheet of every room, season, day and night is written

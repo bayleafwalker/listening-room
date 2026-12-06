@@ -204,6 +204,93 @@ was reading the rendition or my drawing, not the weather.
    no weather in rain windows, bounded count, slow glow); none was weakened. The H4b label is stale but its
    check name is the expected-list key, so it stays.
 
+#### 2026-12-06 (third entry), acceptance author: revisions on 488664f (rig cache key, W7d setup, presence floor, Long chant corner, suite cost)
+
+No criterion changed and no bar was lowered. Two failures on 488664f were ruled on, the coordinator asked for a
+presence floor and two more rulings. Each revision has its original failure and its reason.
+
+1. `OracleControls.test_sway_control` (the only failure of the full suite on 488664f, so the nix build failed).
+   Original failure, identical in every full run since the oracles were merged (and on the base source,
+   64f1fa3, with the fb0c373 file): the compliant rig is rejected with "89 flakes, 88 with measurable sway; 52 %
+   sway inside 0.25-1.6 Hz; median 0.26 Hz". Run alone, or with only its class, the same test passes (115 flakes,
+   99 % inside, median 0.98 Hz; no sway: "only 10 % of 116 flakes move sideways"; no wind: 0 % below 0.3 Hz;
+   3.5 Hz sway: 0 % inside). Ruled: oracle fault, mine, and not the estimator: the trimmed mean is not involved,
+   and no implementation code runs in the rig. `SyntheticRig.key` was `('synthetic', id(self))` and the
+   measurement cache (`_CACHE`) is keyed by it. Controls build a rig, measure it and drop it; CPython hands the
+   freed address to a later rig, which then reads the dead rig's cached series and tracks (same season, hour and
+   12 s). An instrumented full run printed exactly one reuse, at the sway control's compliant rig, and it then
+   reported another control's 89 flakes. Whether an address is reused depends on what was allocated before, so
+   the product tests that run first decide it: deterministic per tree, and wrong on both trees. It never passed in
+   a full-file run; it passed in the class-only runs I made while writing it. Repair: the key is a serial number
+   (`itertools.count`), never an address; `test_rig_cache_keys_are_never_reused` pins that; the sway control also
+   asserts that the swayless rig is rejected as "sway not measurable". Both directions after the repair, in the
+   full run: compliant accepted, no sway / no wind / 3.5 Hz sway rejected. Bars unchanged.
+2. Probe `W7d` (frame clock at least 17 frames a second). Original failure on 488664f: 0.3 frames/s. Ruled:
+   probe fault, as the implementer said. The probe set Moving picture off (`still`), under which
+   `next_model.motion_allowed` is False (on main too), forced `layer.motion` on behind the controller's back,
+   and then pumped the main loop, in which `o6_env.pump` refreshes the controller four times a second; each
+   refresh calls `hours.update(..., motion=False)` and stops the clock. The same fault made the probe's
+   screenshots show no weather at all (`env.shot` pumps first): the 488664f screenshot of Long chant with "almost
+   no snow" was a picture of the weather switched off. Decisions:
+   - Moving picture off does still the weather. That is main's behaviour (`motion_allowed`, unchanged by O20W),
+     criterion 7 asks only that reduced motion stills it and nothing in O20W asks for snow over a picture the
+     listener has stilled. New check `W7g` holds it (no motion, no frame clock under `still`).
+   - Each room is entered with Moving picture on. New check `W0 <room>` requires that the window itself turned
+     the weather on (motion allowed, snow, frame clock running), and the screenshot is taken then.
+   - The oracles then run with Moving picture off as before (`LayerRig` draws the layer itself), so the
+     measurements are the ones already validated and the room's video loop is not decoded during them.
+   - `W7d` turns Moving picture on, waits a second, requires that the window has the weather running and counts
+     frames over the elapsed time of a 3 s pump. Nothing is forced. The budget is unchanged: 17 frames a second.
+     The room's video loop plays during it, as it does whenever a listener sees weather; the check reports the
+     host's load average, because the probe runs at low CPU priority and a busy host slows it.
+   Result of the corrected check on 488664f: it fails, and this time it is the implementation. 13.2 frames/s
+   in the acceptance run (load average 8.8); 11.6-14.5 in fifteen more 3 s windows on Long chant and Northern
+   quiet at load 3-7, at low and at normal priority. Same host, minutes apart, same rooms with their video loops
+   playing: the base source (2.9.2's weather, 64f1fa3) keeps 18.6-20.9. With Moving picture off and motion forced
+   (not a state a listener can reach) 488664f keeps 17.0-19.2, which is the implementer's "about 20 for the layer
+   alone". So the loop is not what costs the clock; the new weather drawn over a playing loop is, on the probe
+   host's software renderer. `W7c` (one frame built in 2.43 ms against 4.0) does not see it because it times
+   building the nodes, not rendering them. `W7d` stays at 17 and stays failing until the window keeps its clock
+   with the weather over a moving picture.
+3. Presence floor (strengthening, asked for by the coordinator after the screenshot above). The criteria had only
+   two floors: 0.05 % of the unmistakable sky covered per frame, and 100 flakes at once on Long chant by day, both
+   counted at a difference of 8/255, which the eye does not see; the painted rooms and the night had none. New
+   oracle `oracle_presence`, set from the criteria and my reference masks before measuring: a flake counts when it
+   moves a channel by 24/255 or more (the second entry's line between a flake and a flicker); the median frame of
+   12 over 45 s shows at least 60 of them (the old ceiling, which criterion 7 replaces because it was too little);
+   and they reach at least 60 % of the cells (5 % of the width) that are at least half open air by my reference
+   (60 % is the share of my unmistakable sky that the second entry lets a conservative release map keep).
+   `test_7_the_weather_is_there_to_see_across_the_open_air` (compose; Long chant, Northern quiet, After hours;
+   winter by day and at night) and probe `W1p <room> (winter, night|day)` on the window. Controls: 12 flakes, 150
+   flakes at 14/255, 150 flakes in one quarter of the air and no flakes are rejected; 150 visible flakes accepted.
+   Measured on 488664f, window (1200x800), winter night / day: Long chant median 144 / 185 visible flakes, 64 % /
+   68 % of 22 cells; Northern quiet 200 / 243, 86 % / 88 % of 139 cells; After hours 284 / 304, 86 % of 162 cells.
+   Compose at 958 px: Long chant 114 / 162, 88 % of 24 cells. So the snow is there on 488664f; it was the probe
+   that hid it. Not settled here, for the coordinator: on Long chant the weather is held to the release's
+   `sky.png` (criterion 6), which is 7.5 % of the painting, a band along the top. Snow in front of the distant
+   plain would need a wider release map (O20K), and my reference would then be redrawn from the painting.
+4. Long chant at the delivery resolution, without the implementer's `MIN_OPENING_RADII` rule (reproduced by
+   setting it to 0): 93 px outside against 66 allowed in ten frames in winter (the review's 46 against 39 in six),
+   all at x 0.004-0.044, y 0.023-0.026. The release's `sky.png` is open there down to y 0.0245 for x 0-0.049; my
+   reference closed the whole top-left strip at y 0.012. Ruled: the painting shows storm cloud in that corner down
+   to the far ridge, so the map is right and my drawing was short. `air` gains `rect(0, 0, 0.05, 0.026)`; the
+   strip over the castle's spires (x 0.05-0.153) stays at y 0.012. With it: 0 px outside at 958 and 1915 px in all
+   four seasons without the runtime rule. No O20K map fix is needed for this.
+5. Suite cost: `test_listening_o20w_oracles.py` took about 300 s in every build. Slowest: tumbling 107 s, depth in
+   the painted rooms 69 s, the sway control 27 s, depth on Long chant 26 s, pop-in 23 s; everything that does not
+   track flakes is under 50 s together. Split, with nothing dropped or loosened:
+   - `test_listening_o20w_oracles.py` stays automatic (26 tests, about 80 s on a loaded host): every criterion
+     keeps a product test in the build. Criteria 1, 4, 6, 7, 8, rows and grid, gusts, density and presence are
+     whole; of the tracking oracles it runs one series, Long chant in winter, for depth, the depth map, sway and
+     pop-in.
+   - `test_listening_o20w_tracking.py` is new and manual (`tests/suites-manual.txt`): depth and sway in the
+     painted rooms, tumbling leaves and petals, pop-in in autumn and on After hours, and the controls of the three
+     tracking oracles (`TrackingControls`, where `test_sway_control` now lives). It is part of O20W acceptance and
+     runs when the weather or an oracle changes: `scripts/listening-dev.sh test test_listening_o20w_tracking.py`.
+   - The window probe still runs depth, sway, rows and pop-in on all three rooms and tumbling in both seasons
+     (`W2`, `W3a`-`W3d`, `W5a`), so the release's acceptance gate covers what left the build. What the build alone
+     no longer catches: a depth, sway or pop-in regression only in a painted room, and tumbling.
+
 #### Superseded 2.9.0 million checks (revised, not deleted)
 
 | Check | Status | Reason |

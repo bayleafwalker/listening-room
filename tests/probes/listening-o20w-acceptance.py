@@ -10,6 +10,14 @@ painting fitted as the picture widget fits it (room_hours.cover_rect). The same 
 tests/test_listening_o20w_oracles.py (the same functions that judge room_hours.compose), against reference
 masks drawn by hand from the paintings, never the implementation's own.
 
+Motion (O20W revisions, third entry): the window runs the weather only when ``next_model.motion_allowed`` says
+so, and that is False under Moving picture off (``still``) on main and here. So each room is entered with Moving
+picture on: W0 checks that the window itself turned the weather on, and the screenshot shows it. The oracles
+then run with Moving picture off (``LayerRig`` draws the layer itself with ``layer.motion`` set, so the room's
+video loop costs nothing while 240-frame series are read). W7d turns Moving picture on again and times the
+frame clock the window started; nothing forces ``layer.motion`` behind the controller's back there. W7g checks
+that Moving picture off still stills the weather.
+
     scripts/listening-dev.sh acceptance OUTDIR o20w
 """
 import io
@@ -119,18 +127,18 @@ def run(env):
             return np.asarray(on.convert('RGB')), np.asarray(off.convert('RGB'))
 
     def enter(room_id, with_view=True):
+        settings(still=False)
         env.service.execute('enter', {'room_id': room_id, 'with_view': with_view})
         env.settle(1.5)
         window.show_now()
         env.pump(1.0)
         layer = window.hours
-        layer.update(layer.view_id, True, True)
         hour['value'] = fixed('night', 'winter')
         layer.refresh()
-        env.pump(.8)
+        env.pump(.8)        # the controller refreshes the window here; whatever motion it allows is what stays
         return layer
 
-    settings(still=True, keep_controls=True)
+    settings(still=False, reduced_motion=False, keep_controls=True)
     window = env.launch(page='rooms')
     judged = []
 
@@ -139,9 +147,13 @@ def run(env):
     rigs = {}
     for room, room_id, tag in rooms:
         layer = enter(room_id)
+        status = layer.status()
+        check('W0 %s: the window itself runs the weather (motion allowed, snow, frame clock on)' % room_id,
+              bool(layer.motion and layer.clock and status.get('weather') == 'snow'), status)
+        env.shot(window, '01-%s-winter-night' % room_id)
+        settings(still=True)
         rig = LayerRig(room, window, layer)
         rigs[room] = rig
-        env.shot(window, '01-%s-winter-night' % room_id)
         for season, phase in (('winter', 'day'), ('autumn', 'day'), ('spring', 'day'), ('summer', 'night')):
             ok, detail = oracles.oracle_mask(rig, season, phase, oracles.sample_times(6))
             check('%s weather stays in %s\'s open air (%s, %s)' % (tag, room_id, season, phase), ok, detail)
@@ -153,6 +165,9 @@ def run(env):
         check('W3b %s: no rows, grid or repetition' % room_id, ok, detail)
         ok, detail = oracles.oracle_popin(rig, 'winter', 'day', seconds=12)
         check('W5a %s: nothing pops into view mid-air' % room_id, ok, detail)
+        for phase in ('night', 'day'):
+            ok, detail = oracles.oracle_presence(rig, 'winter', phase)
+            check('W1p %s: snow is there to see across the open air (winter, %s)' % (room_id, phase), ok, detail)
         judged.append(room_id)
 
     chant = rigs[oracles.LONG_CHANT]
@@ -199,13 +214,25 @@ def run(env):
     p95 = sorted(times)[int(.95 * len(times))]
     check('W7c one frame of weather at 3440x1440 builds within room_hours.FRAME_BUDGET_MS (p95)',
           0 < budget and p95 <= budget, 'p95 %.2f ms against a stated budget of %s ms; ceiling %s' % (p95, budget, ceiling))
-    before = layer.frames
+    # The window's own clock: motion is whatever the controller allows (never forced here), and the controller
+    # refreshes four times a second during the pump as it does in use.
+    settings(still=False)
+    env.pump(1.0)
+    running = bool(layer.motion and layer.clock)
+    before, began = layer.frames, time.monotonic()
     env.pump(3.0)
-    rate = (layer.frames - before) / 3.0
-    check('W7d the frame clock keeps at least 17 frames a second with weather on', rate >= 17, '%.1f frames/s' % rate)
+    rate = (layer.frames - before) / (time.monotonic() - began)
+    check('W7d the frame clock keeps at least 17 frames a second with weather on', running and rate >= 17,
+          '%.1f frames/s; the window had the weather running: %s; load average %s; %s' % (
+              rate, running, ' '.join('%.1f' % v for v in os.getloadavg()), layer.status()))
+    settings(still=True)
+    env.pump(1.0)
+    check('W7g Moving picture off stills the weather, as on main: no motion, no frame clock',
+          not layer.motion and not layer.clock, layer.status())
 
     # Rain window: none. Reduced motion: the weather stills.
     layer = enter('midnight-library')
+    settings(still=True)
     rain = LayerRig('room-midnight-library', window, layer)
     ok, detail = oracles.oracle_nothing(rain, 'winter', 'night')
     check('W7e a window that already shows rain gets no weather (Midnight library)', ok, detail)
@@ -214,7 +241,7 @@ def run(env):
     env.pump(1.0)
     check('W7f reduced motion stills the weather: no motion, no frame clock', not layer.motion and not layer.clock,
           layer.status())
-    settings(reduced_motion=False, still=True)
+    settings(reduced_motion=False, still=False)
 
     # Contact sheet for the operator's look (criterion 8).
     sheet_dir = Path(ENV.args.output) / 'contact-sheet'
