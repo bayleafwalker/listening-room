@@ -126,6 +126,8 @@ stdenvNoCC.mkDerivation {
       ../README.md      # the O13W documentation oracle reads it, and the scene runbook
       ../docs/runbooks
       ../docs/plans/listening-room-visuals.md   # the O14L documentation oracle (C11) reads its Living light note
+      ../docs/plans/listening-room-programme.md   # the O16R documentation oracle reads its P1 note
+      ../docs/plans/listening-room-arrival.md     # and its own plan (the oracle module names it)
     ];
   };
   nativeBuildInputs = [
