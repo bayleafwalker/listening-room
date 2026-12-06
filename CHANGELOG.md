@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-06
+
 ### Added
 - Spatial soundscapes: the six sound beds and the room scores are stereo. A new **Headphones** switch
   (Preferences > Sound and output, off by default) selects the spatial presentation: events placed left and
