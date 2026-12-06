@@ -67,27 +67,59 @@ def default_path():
 
 
 class Record:
-    """What outlasts a launch: whether the doorway was shown, and the "Arrival chimes" switch."""
+    """What outlasts a launch: whether the doorway was shown, and the "Arrival chimes" switch.
+
+    The file is read again whenever it changed on disk, so a state restored or edited after the service
+    started is seen by the next question."""
 
     def __init__(self, path=None):
         import listening_hub as hub
         self.path = Path(path or default_path())
         self.hub = hub
-        stored = hub.load_json(self.path, {})
+        self._stamp, self._doorway, self._chimes = None, None, True
+        self._load()
+
+    def _load(self):
+        try:
+            info = self.path.stat()
+            stamp = (info.st_mtime_ns, info.st_size)
+        except OSError:
+            stamp = None
+        if stamp == self._stamp and (stamp is not None or self._doorway is None):
+            return
+        stored = self.hub.load_json(self.path, {}) if stamp else {}
         stored = stored if isinstance(stored, dict) else {}
-        self.doorway = stored.get('doorway') if stored.get('doorway') in STATES else None
-        self.chimes = stored.get('chimes') if isinstance(stored.get('chimes'), bool) else True
+        self._stamp = stamp
+        self._doorway = stored.get('doorway') if stored.get('doorway') in STATES else None
+        self._chimes = stored.get('chimes') if isinstance(stored.get('chimes'), bool) else True
+
+    @property
+    def doorway(self):
+        self._load()
+        return self._doorway
+
+    @property
+    def chimes(self):
+        self._load()
+        return self._chimes
+
+    @chimes.setter
+    def chimes(self, value):
+        self._load()
+        self._chimes = bool(value)
 
     def save(self):
-        document = {'version': 1, 'chimes': self.chimes}
-        if self.doorway:
-            document['doorway'] = self.doorway
+        document = {'version': 1, 'chimes': self._chimes}
+        if self._doorway:
+            document['doorway'] = self._doorway
         self.hub.save_json(self.path, document)
+        self._stamp = None
+        self._load()
 
     def mark(self, state):
         """Move forward only: pending -> shown -> entered or dismissed; a final state is never reopened."""
         order = {None: 0, 'pending': 0, 'shown': 1, 'entered': 2, 'dismissed': 2}
         if state in STATES and order[state] > order[self.doorway]:
-            self.doorway = state
+            self._doorway = state
             self.save()
-        return self.doorway
+        return self._doorway

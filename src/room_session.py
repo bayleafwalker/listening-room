@@ -595,7 +595,6 @@ class Controller:
         # Arrival: the doorway's once-only record and the chimes switch live beside the other state, not in the
         # session file, so they outlast it (see room_arrival).
         self.arrival = room_arrival.Record(arrival_path)
-        self.settings['arrival_chimes'] = self.arrival.chimes
         self.chime_log = []
         self.chime_player = None     # the chime ringing now: {'unit', 'kind', 'until'}
         self.chime_timer = None      # an arrival chime waiting for the room's music to be heard
@@ -958,7 +957,7 @@ class Controller:
 
     def arrival_status(self):
         return {'doorway': {'state': self.doorway_state()},
-                'chimes': {'enabled': bool(self.settings.get('arrival_chimes', True)), 'log': _copy(self.chime_log)}}
+                'chimes': {'enabled': bool(self.arrival.chimes), 'log': _copy(self.chime_log)}}
 
     def mark_doorway(self, state):
         with self.lock:
@@ -983,7 +982,7 @@ class Controller:
         room volume allows and is silent when the room volume is 0 or the music is muted (never rung later)."""
         started = self.clock()
         reason, level, player = '', 0., None
-        if not self.settings.get('arrival_chimes', True):
+        if not self.arrival.chimes:
             reason = 'chimes are off'
         elif self.room_volume <= 0:
             reason = 'the room volume is 0'
@@ -1154,6 +1153,7 @@ class Controller:
                                        if self.active and self.active.get('music', {}).get('station') else None))})
             snapshot['living_light'] = living_light.inspect_status(snapshot)
             snapshot['arrival'] = self.arrival_status()
+            snapshot['settings']['arrival_chimes'] = snapshot['arrival']['chimes']['enabled']
             return snapshot
 
     def _changed(self):
