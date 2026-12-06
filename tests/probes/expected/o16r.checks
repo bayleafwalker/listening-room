@@ -2,7 +2,7 @@
 # This is the TARGET: every check passes on the finished outcome. How the open measurements are read: the plan's
 # "Acceptance revisions" entry of 2026-12-06. P0 is the probe's premise (the room's music plays in a real mpv); the
 # "C ..." checks say each child ran its checks and exited without crashing, and pass on any build.
-# Against main af185b9 (no doorway, no chimes): 8 pass (P0 and the seven C checks), 28 fail. Checks that hold trivially while nothing
+# A5a, A6b, B11e and B11f exist only once the feature does (unreached on main). Against main af185b9 (no doorway, no chimes): 8 pass (P0 and the seven C checks), 28 fail. Checks that hold trivially while nothing
 # is shown or rings (A1c, A4, A5c, B7c, B7d, B8b, B8c, B11a-c, B11e, B11f, B12c) are judged only once the feature has been seen,
 # so they fail on a build without it. Author-set limits: 3 s for the doorway, 12 s for a chime to appear, 6 s of watching "nothing rings",
 # the sleep timer set to 15-18 s (wind_down 0.25-0.3 minutes). Not exercised: Escape on the doorway, a real sound card, a window
@@ -14,15 +14,15 @@ A15a inspect reports the doorway as shown with the proposal on screen
 A4 Skip closes the doorway, enters no room, starts no music and keeps the page
 A6a Rooms has a "Find me a room" control
 A6c asking left the once-only record as it was (dismissed)
-C first-0 the first child ran its checks and exited without crashing (exit 0)
+C the first child ran its checks and exited without crashing
 A5b a later launch after the doorway was dismissed shows no doorway and inspect still says dismissed
-C again-1 the again child ran its checks and exited without crashing (exit 0)
+C the again dismissed child ran its checks and exited without crashing
 A3 pressing Enter on the doorway enters its room: Now shows it and its music is playing
-C enter-2 the enter child ran its checks and exited without crashing (exit 0)
+C the enter child ran its checks and exited without crashing
 A5b a later launch after the doorway was entered shows no doorway and inspect still says entered
-C again-3 the again child ran its checks and exited without crashing (exit 0)
+C the again entered child ran its checks and exited without crashing
 A5c a state already in use before this version (a saved session, no doorway record) never shows the doorway
-C upgrade-4 the upgrade child ran its checks and exited without crashing (exit 0)
+C the upgrade child ran its checks and exited without crashing
 P0 Midnight library is on Now and its music plays from the local stream in a real mpv (probe premise)
 B7a entering a room rings one arrival chime
 B7b the chime is 0.8-6 s long and rings after the room music starts, not over a crossover
@@ -40,6 +40,10 @@ B12c a sleep timer ending during a room change: one bell after the crossover, or
 L15a every played chime started exactly one player process and every skipped one none
 L15b the log holds only kinds arrival and closing and outcomes played and skipped, with a level 0-1
 B11d Preferences has a switch "Arrival chimes", on by default
-C chimes-5 the chimes child ran its checks and exited without crashing (exit 0)
+C the chimes child ran its checks and exited without crashing
 A11e the Arrival chimes switch is still off after a relaunch (inspect and Preferences agree)
-C again-6 the again child ran its checks and exited without crashing (exit 0)
+C the again chimes-off child ran its checks and exited without crashing
+A6b it opens the doorway with a proposal for the hour
+A5a the doorway is gone after entering and inspect says entered
+B11e with the switch off an entered room rings nothing and inspect says so
+B11f with the switch off the sleep timer rings no bell either
