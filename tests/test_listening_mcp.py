@@ -1,0 +1,187 @@
+"""Implementation tests for the MCP service, its store and the desktop link (O18M).
+
+The independent acceptance oracles are tests/test_listening_o18m_oracles.py; these cover the implementation's own
+pieces in-process: the token and item store, the JSON-RPC rules, the link's summary and play mapping, and Play here.
+"""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from source_tree import use_source   # noqa: E402
+
+use_source(Path(__file__).resolve().parents[1] / 'src/listening_hub.py')
+
+import desktop_link   # noqa: E402
+import link_protocol   # noqa: E402
+import mcp_service   # noqa: E402
+import mcp_store   # noqa: E402
+import station_engine   # noqa: E402
+
+LIBRARY = {'source_id': 'library', 'reference': {'provider': 'jellyfin', 'id': 'abc123', 'type': 'MusicAlbum',
+                                                 'name': 'An album'}}
+YOUTUBE = {'source_id': 'youtube-video', 'url': 'https://www.youtube.com/watch?v=Zq8CanaryYT1'}
+TWITCH = {'source_id': 'twitch-channel', 'url': 'https://www.twitch.tv/somechannel'}
+
+
+class TempStore(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = mcp_store.Store(Path(self.tmp.name) / 'state')
+
+
+class MayLeave(unittest.TestCase):
+    def test_only_library_sources_may_leave(self):
+        self.assertTrue(station_engine.may_leave(LIBRARY))
+        for source in (YOUTUBE, TWITCH, {'source_id': 'custom-stream', 'url': 'https://radio.example/stream'},
+                       dict(LIBRARY, resolver=True), {'reference': {'provider': 'youtube', 'id': 'x'}}, {}, None):
+            self.assertFalse(station_engine.may_leave(source), source)
+
+
+class Tokens(TempStore):
+    def test_add_lookup_revoke_rotate(self):
+        token, record = self.store.add_token('code', ['read', 'perform'], ['desktop:alpha'])
+        self.assertEqual(record['grants'], ['read', 'perform'])
+        self.assertEqual(self.store.token(token, 'client')['name'], 'code')
+        self.assertIsNone(self.store.token(token, 'desktop'), 'a client token is not a desktop token')
+        self.assertNotIn(token, (self.store.directory / 'tokens.json').read_text())
+        rotated, _ = self.store.add_token('code', ['read'])
+        self.assertIsNone(self.store.token(token, 'client'))
+        self.store.revoke_token('code')
+        self.assertIsNone(self.store.token(rotated, 'client'))
+        self.assertEqual([r['name'] for r in self.store.list_tokens()], ['code'])
+        self.assertNotIn('sha256', self.store.list_tokens()[0])
+
+    def test_refuses_bad_names_grants_and_targets(self):
+        for args in ((' bad', []), ('ok', ['admin']), ('ok', ['read'], ['desktop:']), ('ok', ['read'], ['room:x'])):
+            with self.assertRaises(mcp_store.StoreError, msg=args):
+                self.store.add_token(*args)
+        with self.assertRaises(mcp_store.StoreError):
+            self.store.add_token('desk', ['read'], desktop='alpha')
+        with self.assertRaises(mcp_store.StoreError):
+            self.store.revoke_token('nobody')
+        self.assertFalse((self.store.directory / 'tokens.json').exists())
+
+
+class Items(TempStore):
+    def test_station_lifecycle_and_rooms(self):
+        station = self.store.create_station('Evening', [LIBRARY, YOUTUBE, TWITCH])
+        described = self.store.describe_station(station)
+        self.assertEqual([s['may_leave'] for s in described['sources']], [True, False, False])
+        self.assertEqual(described['play_here'], 'listening-room://play?station=' + station['id'])
+        room = self.store.create_room('Study', 'midnight-library', station['id'])
+        self.assertEqual(self.store.play_definition(room_id=room['id'])['room']['station']['id'], station['id'])
+        self.store.update_station(station['id'], name='Late evening')
+        self.assertEqual(self.store.station(station['id'])['name'], 'Late evening')
+        self.assertEqual(len(self.store.station(station['id'])['sources']), 3, 'a rename keeps the sources')
+        self.store.delete_station(station['id'])
+        self.assertIsNone(self.store.room(room['id'])['station_id'], 'a deleted station leaves its rooms')
+        self.assertIsNone(self.store.play_definition(room_id=room['id'])['room']['station'])
+
+    def test_refuses_unknown_sources_rooms_and_links(self):
+        for sources in ([], [{'source_id': 'library'}], [{'source_id': 'youtube-video', 'url': 'https://evil.test/x'}],
+                        [{'source_id': 'settings'}], 'x'):
+            with self.assertRaises(mcp_store.StoreError, msg=sources):
+                self.store.create_station('Bad', sources)
+        with self.assertRaises(mcp_store.StoreError):
+            self.store.create_room('Bad', 'not-a-room')
+        with self.assertRaises(mcp_store.StoreError):
+            self.store.create_room('Bad', 'midnight-library', 'svc-station-0000000000000000')
+        self.assertEqual(self.store.stations(), [])
+
+
+class Rpc(TempStore):
+    def context(self, grants=('read',)):
+        return mcp_service.Context(self.store, mcp_service.Links(self.store), {'grants': list(grants), 'targets': []})
+
+    def test_rules(self):
+        context = self.context()
+        status, answer = mcp_service.handle_rpc(b'{"jsonrpc": "2.0", "method": "notifications/initialized"}', context)
+        self.assertEqual((status, answer), (202, None))
+        status, answer = mcp_service.handle_rpc(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                                                            'params': {'name': 'no_such_tool'}}).encode(), context)
+        self.assertEqual(answer['error']['code'], -32602)
+        status, answer = mcp_service.handle_rpc(b'{"jsonrpc": "2.0", "id": true, "method": "ping"}', context)
+        self.assertEqual(answer['error']['code'], -32600)
+        status, answer = mcp_service.handle_rpc(b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": []}', context)
+        self.assertEqual(answer['error']['code'], -32600)
+        status, answer = mcp_service.handle_rpc(b'\xff', context)
+        self.assertEqual(answer['error']['code'], -32700)
+
+    def test_every_tool_declares_one_grant_and_returns_structured_content(self):
+        for tool in mcp_service.TOOLS.values():
+            self.assertIn(tool.listing['_meta']['listening-room/grant'], mcp_store.GRANTS)
+        result = mcp_service.call_tool({'name': 'list_rooms', 'arguments': {}}, self.context())
+        self.assertEqual(json.loads(result['content'][0]['text']), result['structuredContent'])
+        self.assertIn('midnight-library', [r['room_id'] for r in result['structuredContent']['built_in']])
+
+
+class LinkSummary(unittest.TestCase):
+    def test_summary_carries_names_and_states_only(self):
+        snapshot = {'active': {'name': 'Study', 'room_id': 'midnight-library',
+                               'music': dict(YOUTUBE, name='https://www.youtube.com/watch?v=Zq8CanaryYT1')},
+                    'layers': {'music': {'status': 'Playing', 'title': 'Video title', 'url': YOUTUBE['url']},
+                               'atmosphere': {'status': 'Weird'}},
+                    'settings': {'jellyfin_token': 'secret'}}
+        status = desktop_link.summary(snapshot)
+        self.assertEqual(status, {'available': True, 'room': 'Study', 'room_id': 'midnight-library',
+                                  'music': 'Playing', 'atmosphere': None, 'playing': True})
+        snapshot['active']['music'] = dict(LIBRARY)
+        self.assertEqual(desktop_link.summary(snapshot)['title'], 'Video title')
+        self.assertIsNone(desktop_link._name('see https://example.test/x'))
+
+    def test_enter_arguments(self):
+        station = {'id': 'svc-station-1', 'name': 'S', 'sources': [LIBRARY]}
+        music = desktop_link.enter_args({'station': station})['music']
+        self.assertEqual((music['source_id'], music['station']['id'], music['station_source_index']),
+                         ('library', 'svc-station-1', 0))
+        self.assertEqual(desktop_link.enter_args({'room': {'room_id': 'night-drive', 'station': None}}),
+                         {'room_id': 'night-drive'})
+        for bad in ({'room': {'room_id': 'my-saved-variant'}}, {}, {'station': station, 'room': {}},
+                    {'station': {'name': 'no sources'}}):
+            with self.assertRaises(ValueError, msg=bad):
+                desktop_link.enter_args(bad)
+
+    def test_unknown_op_never_touches_the_session(self):
+        desktop = desktop_link.Desktop.__new__(desktop_link.Desktop)
+        desktop._session = lambda *_: self.fail('the session was called')
+        for op in ('settings', 'enter', '', None, 'PLAY'):
+            self.assertFalse(desktop.handle(op, {})[0], op)
+        self.assertFalse(desktop.handle('transport', {'action': 'delete'})[0])
+
+
+class PlayHere(TempStore):
+    def test_resolve_with_the_desktop_token_only(self):
+        server = mcp_service.Server(('127.0.0.1', 0), self.store, [], [], [])
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        station = self.store.create_station('Here', [LIBRARY])
+        desk, _ = self.store.add_token('desk', desktop='alpha')
+        client, _ = self.store.add_token('client', ['read'])
+        service = 'http://127.0.0.1:%d' % server.server_address[1]
+        files = {}
+        for name, token in (('desk', desk), ('client', client)):
+            files[name] = Path(self.tmp.name) / name
+            files[name].write_text(token)
+            os.chmod(files[name], 0o600)
+        uri = 'listening-room://play?station=' + station['id']
+        resolved = desktop_link.resolve(uri, service, files['desk'])
+        self.assertEqual(resolved['name'], 'Here')
+        self.assertEqual(resolved['enter']['music']['station']['id'], station['id'])
+        with self.assertRaises(ValueError):
+            desktop_link.resolve(uri, service, files['client'])
+        with self.assertRaises(ValueError):
+            desktop_link.resolve('listening-room://open?url=x', service, files['desk'])
+        os.chmod(files['desk'], 0o640)
+        with self.assertRaises(link_protocol.ConfigError):
+            desktop_link.resolve(uri, service, files['desk'])
+
+
+if __name__ == '__main__':
+    unittest.main()

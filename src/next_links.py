@@ -45,6 +45,15 @@ def _uri_url(value):
     return urllib.parse.parse_qs(parsed.query).get('url', [''])[0] or None
 
 
+def play_here(value):
+    """True for a listening-room://play?station=…|room=… link (the MCP service's Play here)."""
+    try:
+        parsed = urllib.parse.urlsplit(str(value))
+    except ValueError:
+        return False
+    return parsed.scheme == 'listening-room' and parsed.netloc == 'play'
+
+
 def launch_link(argv):
     """The link a `listening-room --ui=next …` launch asked to preview, if any."""
     values = list(argv or [])
@@ -58,6 +67,8 @@ def launch_link(argv):
             candidate = arguments[index + 1]
         elif argument.startswith('--preview-link='):
             candidate = argument.split('=', 1)[1]
+        elif play_here(argument):
+            return argument   # a Play here link from the MCP service: resolved and confirmed before anything plays
         elif argument.startswith('listening-room://'):
             candidate = _uri_url(argument)
         elif explicit and not argument.startswith('-'):

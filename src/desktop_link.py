@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""The desktop link: lets the MCP service on the LAN play on this desktop session, without listening anywhere.
+
+    desktop_link.py [--service BASE_URL] [--token-file F] [--socket S]
+
+It is a client on both sides. It opens one outbound WebSocket to BASE_URL/desktop/link with the desktop token in the
+Authorization header, and it talks to the session through the session's own socket (session_client), whose
+peer-credential check is unchanged. It owns no listening socket.
+
+* The vocabulary is closed: it answers only `play`, `transport` (pause, resume, next, stop) and `status`. Any other
+  op gets ok:false and nothing reaches the session, so a compromised service cannot change settings or credentials,
+  open links or delete anything.
+* What it sends is a short summary (room, layer states, a library title), never a snapshot: no URL or id of a
+  local-only source (YouTube, Twitch; Decision 4), no setting, no credential and no session error text.
+* It keeps retrying with jittered backoff (first retry within 2 s, doubling to 60 s, never more than once a second),
+  and pings at least every 25 s; a link silent for 60 s is reconnected.
+
+Without --service and --token-file it reads them from $XDG_CONFIG_HOME/listening-room/desktop-link.json
+({"service": "https://…", "token_file": "…"}), which the window also uses to open Play here links.
+"""
+import argparse
+import base64
+import json
+import logging
+import os
+from pathlib import Path
+import random
+import re
+import socket
+import ssl
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+import link_protocol as protocol
+import room_catalogue
+import session_client
+import station_engine
+
+FIRST_RETRY, LONGEST_RETRY = 1., 60.
+SESSION_TIMEOUT = 5
+ROOMS = {recipe['id'] for recipe in room_catalogue.RECIPES}
+# transport action -> (session action, arguments). Pause and resume are the room's own Play/Pause (as MPRIS uses).
+TRANSPORT = {'pause': ('transport', {'action': 'pause'}), 'resume': ('transport', {'action': 'play'}),
+             'next': ('layer', {'layer': 'music', 'action': 'next'}), 'stop': ('stop', {})}
+
+log = logging.getLogger('listening-desktop-link')
+
+
+def config_path():
+    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'listening-room' / 'desktop-link.json'
+
+
+def configured(service=None, token_file=None):
+    """(service, token file) from the arguments, else from desktop-link.json."""
+    if not (service and token_file):
+        try:
+            saved = json.loads(config_path().read_text())
+        except FileNotFoundError:
+            saved = {}
+        except (OSError, ValueError) as error:
+            raise protocol.ConfigError('%s is unreadable: %s' % (config_path(), error)) from None
+        service = service or saved.get('service')
+        token_file = token_file or saved.get('token_file')
+    if not service or not token_file:
+        raise protocol.ConfigError('give --service and --token-file, or write them to %s' % config_path())
+    return service, os.path.expanduser(token_file)
+
+
+# ---------------------------------------------------------------------------------------------- what may leave
+
+def summary(snapshot):
+    """The status the service may see: names and states only."""
+    active = snapshot.get('active') if isinstance(snapshot.get('active'), dict) else {}
+    layers = snapshot.get('layers') if isinstance(snapshot.get('layers'), dict) else {}
+    music, atmosphere = (layers.get(name) if isinstance(layers.get(name), dict) else {} for name in ('music', 'atmosphere'))
+    selected = active.get('music') if isinstance(active.get('music'), dict) else {}
+    status = {'available': True, 'room': _name(active.get('name')), 'room_id': active.get('room_id') if active.get('room_id') in ROOMS else None,
+              'music': _state(music.get('status')), 'atmosphere': _state(atmosphere.get('status'))}
+    status['playing'] = status['music'] == 'Playing' or status['atmosphere'] == 'Playing'
+    if station_engine.may_leave(selected) and isinstance(selected.get('reference'), dict):
+        status['title'] = _name(music.get('title') or selected['reference'].get('name'))
+    station = selected.get('station') if isinstance(selected.get('station'), dict) else None
+    if station and all(station_engine.may_leave(source) for source in station.get('sources') or [{}]):
+        status['station'] = _name(station.get('name'))
+    return status
+
+
+def _name(value):
+    if not isinstance(value, str):
+        return None
+    value = ' '.join(value.split())[:120]
+    return None if re.search(r'[a-z][a-z0-9+.-]*://|www\.|youtu|twitch', value, re.I) else value
+
+
+def _state(value):
+    return value if value in ('Playing', 'Paused', 'Stopped', 'Loading', 'Connecting') else None
+
+
+def _scrub(text):
+    """A session error as the service may see it: no URL, short."""
+    return re.sub(r'\S*://\S*|\S*(youtu|twitch|token|key=)\S*', '[removed]', str(text), flags=re.I)[:200]
+
+
+UNAVAILABLE = {'available': False}
+
+
+# ---------------------------------------------------------------------------------------------- the session side
+
+class Desktop:
+    """The session through its socket: the latest summary, and the three ops."""
+
+    def __init__(self, socket_path):
+        self.path = socket_path
+        self.status = dict(UNAVAILABLE)
+        self.first = threading.Event()
+        self.changed = None        # set by the link: called with the new summary
+        self.subscription = session_client.Subscription(fields=['active', 'layers'], path=socket_path)
+        threading.Thread(target=self._follow, name='session-follow', daemon=True).start()
+
+    def _follow(self):
+        for update in self.subscription:
+            status = summary(update.snapshot or {}) if update.connected else dict(UNAVAILABLE)
+            if status != self.status:
+                self.status = status
+                if self.changed:
+                    self.changed(status)
+            self.first.set()
+
+    def _session(self, action, args):
+        return session_client.request(action, args, timeout=SESSION_TIMEOUT, start=False, path=self.path)
+
+    def handle(self, op, args):
+        """(ok, result or error text) for one request from the service."""
+        args = args if isinstance(args, dict) else {}
+        if op not in protocol.LINK_OPS:
+            return False, 'this desktop answers only play, transport and status'
+        try:
+            if op == 'status':
+                return True, self.fresh()
+            if op == 'transport':
+                if args.get('action') not in TRANSPORT:
+                    return False, 'transport action is pause, resume, next or stop'
+                action, session_args = TRANSPORT[args['action']]
+                self._session(action, session_args)
+            else:
+                self._session('enter', enter_args(args))
+        except (ValueError, TypeError, OSError) as error:   # SessionUnavailable is a ValueError
+            return False, _scrub(error) or 'the session refused'
+        return True, self.fresh()
+
+    def fresh(self):
+        try:
+            return summary(self._session('inspect', {'fields': ['active', 'layers']}))
+        except (ValueError, OSError):
+            return dict(UNAVAILABLE)
+
+
+def enter_args(args):
+    """The session's `enter` arguments for a play request: {"station": definition} or {"room": definition}."""
+    if isinstance(args.get('station'), dict) and 'room' not in args:
+        return {'music': _station_music(args['station'])}
+    room = args.get('room')
+    if isinstance(room, dict) and 'station' not in args:
+        if room.get('room_id') not in ROOMS:
+            raise ValueError('play a built-in room')
+        result = {'room_id': room['room_id']}
+        if room.get('station') is not None:
+            result['music'] = _station_music(room['station'])
+        return result
+    raise ValueError('play takes a station or a room')
+
+
+def _station_music(definition):
+    """The first source of a station, as the session's own station start builds it."""
+    station = station_engine.normalize(definition)
+    source = dict(station['sources'][0], station=station, station_source_index=0)
+    source['source_id'] = source.get('source_id') or source.get('id') or 'library'
+    return source
+
+
+# ---------------------------------------------------------------------------------------------- the service side
+
+class Refused(OSError):
+    pass
+
+
+class Link:
+    def __init__(self, service, token, desktop):
+        self.parts = protocol.service_url(service)
+        self.token, self.desktop = token, desktop
+        self.lock = threading.Lock()
+        self.connection = None
+        desktop.changed = self.status_changed
+
+    def run(self):
+        delay = FIRST_RETRY
+        self.desktop.first.wait(3)
+        while True:
+            self.linked = False
+            try:
+                self.session()
+                error = 'the service closed the link'
+            except Refused as refused:
+                error = str(refused)
+            except (OSError, EOFError, ValueError, ssl.SSLError) as failure:
+                error = failure.__class__.__name__ + (': ' + failure.strerror if getattr(failure, 'strerror', None) else '')
+            if self.linked:
+                delay = FIRST_RETRY      # a link that was up is retried quickly again
+            wait = max(FIRST_RETRY, delay * random.uniform(.8, 1.2))
+            log.info('link down (%s); retrying in %.1f s', error, wait)
+            time.sleep(wait)
+            delay = min(delay * 2, LONGEST_RETRY)
+
+    def connect(self):
+        secure = self.parts.scheme in ('https', 'wss')
+        port = self.parts.port or (443 if secure else 80)
+        raw = socket.create_connection((self.parts.hostname, port), timeout=15)
+        if secure:
+            raw = ssl.create_default_context().wrap_socket(raw, server_hostname=self.parts.hostname)
+        key = base64.b64encode(os.urandom(16)).decode()
+        host = self.parts.hostname if ':' not in self.parts.hostname else '[%s]' % self.parts.hostname
+        if self.parts.port:
+            host += ':%d' % self.parts.port
+        raw.sendall(('GET %s/desktop/link HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                     'Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer %s\r\n'
+                     'User-Agent: listening-desktop-link\r\n\r\n'
+                     % (self.parts.path.rstrip('/'), host, key, self.token)).encode())
+        stream = raw.makefile('rb')
+        start, headers = protocol.read_head(stream)
+        if start.split()[1:2] != ['101']:
+            raw.close()
+            raise Refused('the service refused the link: ' + ' '.join(start.split()[1:])[:80])
+        if headers.get('sec-websocket-accept') != protocol.accept_key(key):
+            raw.close()
+            raise Refused('the service answered the upgrade wrongly')
+        return raw, stream
+
+    def session(self):
+        connection, stream = self.connect()
+        self.linked = True
+        closed = threading.Event()
+        try:
+            with self.lock:
+                self.connection = connection
+                self.send({'type': 'hello', 'protocol': protocol.PROTOCOL, 'status': self.desktop.status})
+            log.info('linked to %s', self.parts.hostname)
+            threading.Thread(target=self.pinger, args=(connection, closed), daemon=True).start()
+            connection.settimeout(protocol.SILENCE_SECONDS)
+            while True:
+                opcode, payload = protocol.read_frame(stream, expect_masked=False)
+                if opcode == protocol.CLOSE:
+                    return
+                if opcode == protocol.PING:
+                    with self.lock:
+                        connection.sendall(protocol.frame(protocol.PONG, payload, mask=True))
+                    continue
+                if opcode != protocol.TEXT:
+                    continue
+                message = json.loads(payload)
+                if isinstance(message, dict) and message.get('type') == 'request':
+                    threading.Thread(target=self.answer, args=(message,), daemon=True).start()
+        finally:
+            closed.set()
+            with self.lock:
+                self.connection = None
+            try:
+                connection.close()
+            except OSError:
+                pass
+
+    def answer(self, message):
+        ok, value = self.desktop.handle(message.get('op'), message.get('args'))
+        reply = {'type': 'response', 'id': str(message.get('id'))[:100], 'ok': ok}
+        reply['result' if ok else 'error'] = value
+        with self.lock:
+            if self.connection:
+                self.send(reply)
+
+    def send(self, message):
+        """Send one message; the caller holds self.lock."""
+        try:
+            self.connection.sendall(protocol.text(message, mask=True))
+        except OSError:
+            pass
+
+    def status_changed(self, status):
+        with self.lock:
+            if self.connection:
+                self.send({'type': 'status', 'status': status})
+
+    def pinger(self, connection, closed):
+        while not closed.wait(protocol.PING_SECONDS):
+            try:
+                with self.lock:
+                    connection.sendall(protocol.frame(protocol.PING, b'', mask=True))
+            except OSError:
+                return
+
+
+# ---------------------------------------------------------------------------------------------- Play here
+
+def resolve(uri, service=None, token_file=None):
+    """What a listening-room://play?station=ID (or room=ID) link stands for, fetched from the service with the
+    desktop token, as the session's `enter` arguments plus a name. Starts nothing."""
+    parsed = urllib.parse.urlsplit(uri)
+    query = urllib.parse.parse_qs(parsed.query)
+    if parsed.scheme != 'listening-room' or parsed.netloc != 'play':
+        raise ValueError('not a Play here link')
+    kind = 'station' if 'station' in query else 'room' if 'room' in query else None
+    identity = (query.get(kind) or [''])[0] if kind else ''
+    if not re.fullmatch(r'[A-Za-z0-9._-]{1,100}', identity):
+        raise ValueError('this Play here link names no station or room')
+    service, token_file = configured(service, token_file)
+    parts = protocol.service_url(service)
+    scheme = 'https' if parts.scheme in ('https', 'wss') else 'http'
+    base = urllib.parse.urlunsplit((scheme, parts.netloc, parts.path.rstrip('/'), '', ''))
+    request = urllib.request.Request('%s/desktop/play?%s' % (base, urllib.parse.urlencode({kind: identity})),
+                                     headers={'Authorization': 'Bearer ' + protocol.read_token(token_file),
+                                              'Accept': 'application/json'})
+    import http_fetch
+    try:
+        definition = http_fetch.fetch_json(request, 10, 1024 * 1024)
+    except (OSError, ValueError) as error:
+        if hasattr(error, 'close'):
+            error.close()     # an HTTPError holds the response
+        raise ValueError('the Listening Room service did not resolve this link (%s)'
+                         % getattr(error, 'code', error.__class__.__name__)) from None
+    name = (definition.get(kind) or {}).get('name') if isinstance(definition, dict) else None
+    return {'name': station_engine.hub.clean(name) or 'Listening Room', 'enter': enter_args(definition)}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog='listening-desktop-link', description=__doc__.splitlines()[0])
+    parser.add_argument('--service', help='the MCP service base URL (https://…)')
+    parser.add_argument('--token-file', help='the desktop token, in a file of mode 0600')
+    parser.add_argument('--socket', help='the session socket (default: the session\'s own)')
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s', stream=sys.stderr)
+    try:
+        service, token_file = configured(args.service, args.token_file)
+        protocol.service_url(service)
+        token = protocol.read_token(token_file)
+        path = Path(args.socket) if args.socket else session_client.socket_path()
+    except protocol.ConfigError as error:
+        print('listening-desktop-link: ' + error.message, file=sys.stderr)
+        return 2
+    except session_client.SessionUnavailable as error:
+        print('listening-desktop-link: %s' % error, file=sys.stderr)
+        return 2
+    try:
+        Link(service, token, Desktop(path)).run()
+    except KeyboardInterrupt:
+        return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -49,6 +49,17 @@ def _source(value):
     return result
 
 
+def may_leave(source):
+    """Decision 4: whether a station source may reach a stream that another device or person hears.
+
+    Only the owner's library leaves the machine. YouTube, Twitch and any other stream or resolver
+    source stay local layers. Whether a source can be played is a separate check.
+    """
+    reference = (source or {}).get('reference')
+    return bool(isinstance(reference, dict) and reference.get('provider') == 'jellyfin' and reference.get('id')
+                and not (source or {}).get('url') and not (source or {}).get('resolver'))
+
+
 def normalize(value):
     if not isinstance(value, dict):
         raise ValueError('Station must be an object')

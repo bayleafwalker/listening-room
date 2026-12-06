@@ -126,6 +126,9 @@ stdenvNoCC.mkDerivation {
       ../README.md      # the O13W documentation oracle reads it, and the scene runbook
       ../docs/runbooks
       ../docs/plans/listening-room-visuals.md   # the O14L documentation oracle (C11) reads its Living light note
+      ../docs/plans/listening-room-mcp.md         # the O18M documentation oracles read the plan, the programme's P4
+      ../docs/plans/listening-room-programme.md   # note and the flake's listening-mcp output
+      ../flake.nix
     ];
   };
   nativeBuildInputs = [
@@ -201,6 +204,24 @@ stdenvNoCC.mkDerivation {
     ${wrapPython "listening-session" "session_service.py"}
     ${wrapPython "listening-roomctl" "roomctl.py"}
     ${wrapPython "listening-session-client" "session_client.py"}
+    ${wrapPython "listening-desktop-link" "desktop_link.py"}
+    # The desktop link as a user unit (it reads ~/.config/listening-room/desktop-link.json).
+    mkdir -p "$out/share/systemd/user"
+    cat > "$out/share/systemd/user/listening-desktop-link.service" <<UNIT
+    [Unit]
+    Description=Listening Room desktop link (outbound to the MCP service; listens nowhere)
+    PartOf=graphical-session.target
+    After=graphical-session.target listening-session.service
+
+    [Service]
+    ExecStart=$out/bin/listening-desktop-link
+    Restart=on-failure
+    RestartSec=5
+    UMask=0077
+
+    [Install]
+    WantedBy=graphical-session.target
+    UNIT
     makeWrapper ${feishin}/bin/feishin "$out/bin/listening-hub-jellyfin" \
       --set SERVER_TYPE jellyfin \
       ${lib.optionalString (jellyfinUrl != "") ''

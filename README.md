@@ -194,6 +194,91 @@ in {
 The package uses the application ids `app.kotona.ListeningRoom` and
 `app.kotona.ListeningPopover` (a window rule can match on them).
 
+## MCP service on your network
+
+`listening-mcp` lets Claude Code and Claude Desktop read your library, compose
+stations and rooms, and play on your desktop session. It runs beside Jellyfin
+on a server (`nix build .#listening-mcp`, or the OCI image
+`nix build .#listening-mcp-image`) and is reachable only from your LAN and VPN:
+
+```sh
+listening-mcp serve --listen 0.0.0.0:8080 --state /var/lib/listening-mcp \
+  --allow 192.168.1.0/24 --allow 10.8.0.0/24 --trusted-proxy 10.0.0.0/8
+# Jellyfin: JELLYFIN_URL, JELLYFIN_TOKEN (an API key) and JELLYFIN_USER_ID in the environment
+```
+
+Without `--allow` only loopback is served. Behind a reverse proxy, name it with
+`--trusted-proxy` so the client address comes from `X-Forwarded-For`. A request
+carrying a Cloudflare header is always refused. The service speaks MCP over
+plain HTTP on `POST /mcp`; put TLS in front of it.
+
+**Two kinds of token.** Each is printed once by `token add` (as JSON) and kept on
+the server only as a SHA-256 hash. `token revoke NAME` takes effect on the next
+request, and adding a name again replaces its token.
+
+- A *client token*, one per client, carries grants: `read` (list stations and
+  rooms, search the library, session status), `compose` (create stations and
+  rooms; plays nothing), `perform` (play and transport, only on the targets the
+  token names) and `configure` (rename or delete stations).
+- A *desktop token* names one desktop session and only opens its desktop link.
+
+```sh
+listening-mcp token add claude-code --state DIR --grants read,compose,perform --target desktop:workstation
+listening-mcp token add workstation --state DIR --desktop workstation
+listening-mcp token list --state DIR
+```
+
+Keep each token in a file of mode 0600 on the client; the bridge and the link
+refuse a file that others can read, and refuse plain `http://` to anything but
+loopback.
+
+**Claude Code** connects over HTTP with the token in a header:
+
+```sh
+claude mcp add --transport http listening-room https://listening.example.lan/mcp \
+  --header "Authorization: Bearer $(cat ~/.config/listening-room/claude-code.token)"
+```
+
+(It can also use the bridge below, which keeps the token in its 0600 file.)
+
+**Claude Desktop** starts local stdio servers, so it uses the bridge, which
+relays each JSON-RPC line to the service with the token:
+
+```json
+{"mcpServers": {"listening-room": {"command": "listening-mcp", "args": [
+  "bridge", "--service", "https://listening.example.lan",
+  "--token-file", "/home/me/.config/listening-room/claude-desktop.token"]}}}
+```
+
+**The desktop link** lets `play` and `transport` reach your session. It is an
+outbound WebSocket from your desktop to the service, so nothing new listens on
+your machine; it answers only play, transport and status, and sends a short
+status (room and layer states), never a YouTube or Twitch locator, a setting or
+a credential. Put the desktop token in a 0600 file and the service in
+`~/.config/listening-room/desktop-link.json`:
+
+```json
+{"service": "https://listening.example.lan", "token_file": "~/.config/listening-room/desktop-link.token"}
+```
+
+Then run `listening-desktop-link` as a user unit; the package ships
+`share/systemd/user/listening-desktop-link.service`, or in Home Manager:
+
+```nix
+systemd.user.services.listening-desktop-link = {
+  Unit = { Description = "Listening Room desktop link"; PartOf = [ "graphical-session.target" ]; };
+  Service = { ExecStart = "${hub}/bin/listening-desktop-link"; Restart = "on-failure"; UMask = "0077"; };
+  Install.WantedBy = [ "graphical-session.target" ];
+};
+```
+
+A desktop that is off, or whose link is down, shows as unavailable. Stations
+and rooms composed by a client come with a Play here link
+(`listening-room://play?station=…`): opening it on the desktop asks first, and
+plays only when you choose Play. Each station source reports `may_leave`: only
+library sources may later reach a stream others hear; YouTube and Twitch stay on
+your machine.
+
 ## Requirements
 
 GTK4, libadwaita, PyGObject, mpv, ffmpeg and yt-dlp, with `playerctl`,

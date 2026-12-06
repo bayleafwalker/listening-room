@@ -5,6 +5,19 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- MCP service on your network (`listening-mcp`, O18M): Claude Code (over HTTP) and Claude Desktop (through
+  `listening-mcp bridge`) can list and search the library, compose stations and rooms (with a Play here link that
+  starts nothing), and play or pause on your desktop session. One token per client, kept only as a hash, with the
+  read, compose, perform and configure grants checked on every request; LAN and VPN only, and requests through the
+  public tunnel are refused. Packaged as `.#listening-mcp` and the OCI image `.#listening-mcp-image`.
+- The desktop link (`listening-desktop-link`, with a user unit): an outbound connection from the desktop session to
+  the service. Nothing new listens on the workstation, it answers only play, transport and status, and no YouTube or
+  Twitch locator, setting or credential leaves the machine.
+- Play here links (`listening-room://play?station=…`) open a confirmation in the window; nothing plays until you
+  choose Play.
+- Station sources declare whether they may leave the machine (`may_leave`: library yes, YouTube and Twitch no).
+
 ## [2.9.2] - 2026-12-05
 
 ### Fixed
