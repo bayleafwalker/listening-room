@@ -106,7 +106,7 @@ class HoursLayer(Gtk.Widget):
         self.kind = room_hours.weather(self.state['season'], self.state['phase'])
         self.weather = room_hours.weather_for(self.view_id, self.kind) if self.view_id and self.kind else None
         self.regions = self.weather.maps.regions() if self.weather else []
-        self.queue_draw()
+        self._schedule()            # the hour may have brought weather (or taken it): start or stop the clock
 
     def set_hidden(self, hidden):
         self.hidden = bool(hidden)

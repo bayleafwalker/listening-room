@@ -160,9 +160,10 @@ class MotionTests(unittest.TestCase):
         seen = []
         for t in (0.0, 30.0, 60.0, 90.0, 120.0):
             u, v, *_ = weather.positions(layer, t)
-            # Rows or columns would leave many empty and many crowded bins.
+            # Rows would leave many empty and many crowded bins: far more spread than chance (chi-square,
+            # 9 degrees of freedom; 27.9 is p = .001 for uniform particles).
             counts, _ = np.histogram(v, bins=10, range=(layer['span'][1], layer['span'][3]))
-            self.assertLess(counts.max() / max(1, counts.min()), 3.5, t)
+            self.assertLess(((counts - counts.mean()) ** 2 / counts.mean()).sum(), 27.9, (t, counts))
             seen.append(np.round(u * 400).astype(int))
         for a in range(len(seen)):
             for b in range(a + 1, len(seen)):

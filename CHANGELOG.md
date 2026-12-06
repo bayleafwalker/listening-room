@@ -18,7 +18,8 @@ All notable changes are recorded here. The format follows
   only in its open sky.
 - The weather's particle ceiling is set by a frame budget (4 ms of the window's thread per frame at
   3440×1440, 20 frames a second) instead of 60. The hour layer's status reports the particles simulated
-  and drawn and where the maps came from.
+  and drawn and where the maps came from. The frame clock starts as soon as the hour brings weather, not
+  only when the view or the motion setting changes.
 
 ## [2.9.2] - 2026-12-05
 

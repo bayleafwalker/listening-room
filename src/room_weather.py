@@ -71,16 +71,18 @@ ENTRY_FADE_S = 0.8
 GUST_FADE_S = 1.0          # a particle the gusts bring or take fades in or out over this long
 GUST_WINDOW_S = 2.0        # read back this far (twice the fade, so a fade under way is seen from its start)
 GUST_SAMPLES = 40
+GUST_DEPTH = .25           # the gusts thin the fall to 1 - GUST_DEPTH of its particles at the calmest
 ENTRY_SAMPLES = 32
 REACH_SLOPE = 3            # px sideways per px down a falling particle may drift (wind and sway), map pixels
 
 # Depth layers, far to near. radius and sway in painting heights, speed in painting heights per
-# second, parallax scales the shared wind, share is the layer's part of the particles.
+# second, parallax scales the shared wind, share is the layer's part of the particles. The nearest
+# layer is many smallish flakes: a few big ones turning over in a thin band of sky jolt the density.
 LAYERS = (
-    {'name': 'far', 'depth': .86, 'radius': .0011, 'speed': .021, 'alpha': .62, 'parallax': .30, 'blur': 1, 'share': .40},
+    {'name': 'far', 'depth': .86, 'radius': .0011, 'speed': .021, 'alpha': .62, 'parallax': .30, 'blur': 1, 'share': .34},
     {'name': 'middle', 'depth': .62, 'radius': .0018, 'speed': .036, 'alpha': .80, 'parallax': .50, 'blur': 0, 'share': .30},
     {'name': 'near', 'depth': .36, 'radius': .0031, 'speed': .062, 'alpha': .95, 'parallax': .75, 'blur': 0, 'share': .20},
-    {'name': 'nearest', 'depth': .12, 'radius': .0058, 'speed': .105, 'alpha': .85, 'parallax': 1.0, 'blur': 2, 'share': .10},
+    {'name': 'nearest', 'depth': .12, 'radius': .0040, 'speed': .085, 'alpha': .85, 'parallax': 1.0, 'blur': 2, 'share': .16},
 )
 DEPTH_SOFTNESS = .04
 
@@ -651,7 +653,7 @@ class Weather:
         """The gusts thin and thicken the fall: a particle shows while its rank is under the gust's level, and
         when the level crosses it, it fades in (or out) over GUST_FADE_S, read from the level over that time."""
         samples = np.arange(GUST_SAMPLES + 1)
-        level = .6 + .4 * self.wind.gust(t - GUST_WINDOW_S * samples / GUST_SAMPLES)
+        level = 1 - GUST_DEPTH + GUST_DEPTH * self.wind.gust(t - GUST_WINDOW_S * samples / GUST_SAMPLES)
         above = level[None, :] > self.f['rank'][:, None]                  # now first, then back in time
         visible = above[:, 0].astype(float)
         moving = np.flatnonzero((above != above[:, :1]).any(axis=1))
