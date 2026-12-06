@@ -20,7 +20,7 @@ class VistaBackend(WatchBackend):
         self.vista = None
         self.vista_moves = []
 
-    def vista_state(self):
+    def picture_state(self):
         return self.vista
 
     def set_vista_placement(self, where):

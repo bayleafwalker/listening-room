@@ -70,6 +70,7 @@ def load():
         'mpv_set_option_string': (c_int, [c_void_p, c_char_p, c_char_p]),
         'mpv_set_property_string': (c_int, [c_void_p, c_char_p, c_char_p]),
         'mpv_set_property': (c_int, [c_void_p, c_char_p, c_int, c_void_p]),
+        'mpv_set_property_async': (c_int, [c_void_p, c_uint64, c_char_p, c_int, c_void_p]),
         'mpv_get_property': (c_int, [c_void_p, c_char_p, c_int, c_void_p]),
         'mpv_command': (c_int, [c_void_p, POINTER(c_char_p)]),
         'mpv_command_async': (c_int, [c_void_p, c_uint64, POINTER(c_char_p)]),
@@ -138,6 +139,11 @@ class Handle:
             _check(self.lib.mpv_set_property(self.handle, name.encode(), FORMAT_DOUBLE, byref(number)), name)
         else:
             _check(self.lib.mpv_set_property_string(self.handle, name.encode(), _text(value)), name)
+
+    def set_async(self, name, value):
+        """Set a property without waiting for the core (safe on a UI thread: never blocks on playback)."""
+        text = c_char_p(_text(value))
+        _check(self.lib.mpv_set_property_async(self.handle, 0, name.encode(), FORMAT_STRING, byref(text)), name)
 
     def get(self, name, kind=float):
         """A property as float, bool or str; None when it is unavailable."""

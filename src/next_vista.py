@@ -124,6 +124,7 @@ class Vista:
         self.picture.set_visible(active and scene is None and self.placement != 'popped')
         self.stage.set_vexpand(active and scene is None)
         self.window.scene.hold(bool(scene and scene.get('paused')))
+        self.window.scene.lend(bool(scene) and self.popped is not None)
         if not active:
             self._close_popped()        # stopped: the popped window goes, the placement stays
         else:
@@ -197,6 +198,7 @@ class Vista:
                 self.popped.controls.volume.set_sensitive(False)
             self.picture.set_paintable(None)
             self._show_popped()
+            self.window.scene.lend(self.scene is not None)    # moved, not copied: Now shows the still meanwhile
             self.popped.present()
         else:
             self._close_popped()
@@ -230,6 +232,8 @@ class Vista:
 
     def _close_popped(self):
         popped, self.popped = self.popped, None
+        if not self.closed:
+            self.window.scene.lend(False)
         self._want_loop(None)
         if popped is not None:
             popped.picture.set_paintable(None)

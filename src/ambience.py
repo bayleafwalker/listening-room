@@ -558,7 +558,10 @@ def _start_in_window(value, cancel_event, generation, video_placement, mode='vid
                  ('mute', bool(audio.get('muted', False))))
     else:
         audio, sound = {}, ()       # a vista is silent: its player has no audio at all
-    scene = mode == 'ambience' and Path(item['url']).is_absolute() and Path(item['url']).is_file()
+    # Now's scene shows the room's own local vista (next_model.scene_assets): only that is the scene. A link's
+    # source is the player's, even when it resolves to a local file.
+    scene = (mode == 'ambience' and isinstance(value, dict) and value.get('kind') == 'local'
+             and Path(item['url']).is_absolute() and Path(item['url']).is_file())
     try:
         if mode == 'ambience':
             # A local vista is Now's own scene (the window already decodes it); a link plays in the player.
@@ -572,6 +575,7 @@ def _start_in_window(value, cancel_event, generation, video_placement, mode='vid
                 return state(mode)
         for name, setting in sound + (('force-media-title', item['name']),
                               ('user-data/listening/placement', placement),
+                              ('user-data/listening/epoch', uuid.uuid4().hex),
                               # Nothing of the last video is reported for this one (the window refreshes it).
                               ('user-data/listening/report', json.dumps({'placement': placement, 'rendering': False,
                                                                          'frames': {'shown': 0, 'dropped': 0}}))):

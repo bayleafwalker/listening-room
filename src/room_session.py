@@ -520,7 +520,7 @@ class Backend:
         """The vista follows the same placement as Watch: one showing in the window moves."""
         return ambience.place_video(where, 'ambience')
 
-    def vista_state(self):
+    def picture_state(self):
         return ambience.state('ambience')
 
     def picture_control(self, action, value=None):
@@ -1995,7 +1995,7 @@ class Controller:
             video = self.video
         if video is None:
             # No video: the room's vista, when it shows in the window, moves instead (the same toggle).
-            reader = getattr(self.backend, 'vista_state', None)
+            reader = getattr(self.backend, 'picture_state', None)
             picture = (reader() if reader else None) or {}
             if picture.get('status') not in ('Playing', 'Paused') or not picture.get('embedded'):
                 raise SessionError('No video is playing')
@@ -2014,7 +2014,7 @@ class Controller:
         """The room's vista follows ``video_placement`` too: one showing in the window moves, the next opens there."""
         if isinstance(self.backend, Backend):
             self.backend._video_placement = target
-        reader, mover = getattr(self.backend, 'vista_state', None), getattr(self.backend, 'set_vista_placement', None)
+        reader, mover = getattr(self.backend, 'picture_state', None), getattr(self.backend, 'set_vista_placement', None)
         try:
             shown = reader() if reader is not None else None
         except (OSError, ValueError, hub.HubError):

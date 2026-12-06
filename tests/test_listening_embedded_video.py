@@ -168,12 +168,13 @@ class Vista(unittest.TestCase):
         self.placements = []
         self.player.connect('placement', lambda _player, where: self.placements.append(where))
 
-    def start(self, url):
+    def start(self, url, kind='local'):
         result = {}
 
         def work():
             try:
-                result['state'] = ambience.start({'id': 'vista', 'name': 'Harbour', 'url': url}, mode='ambience',
+                result['state'] = ambience.start({'id': 'vista', 'name': 'Harbour', 'url': url, 'kind': kind},
+                                                 mode='ambience',
                                                  placement='here', video_placement='window')
             except Exception as error:      # reported below
                 result['error'] = error
@@ -207,7 +208,7 @@ class Vista(unittest.TestCase):
     def test_a_vista_from_a_link_plays_in_the_window_player(self):
         link = {'id': 'pasted-link', 'name': 'Harbour', 'url': self.clip.as_uri()}     # a link: not Now's scene
         with mock.patch.object(ambience, 'source', return_value=link):
-            state = self.start(link['url'])
+            state = self.start(link['url'], kind='link')
         self.assertEqual((state['status'], state['source'], state['has_audio']), ('Playing', 'player', False))
         self.assertFalse(any(args[:1] == ['systemd-run'] for args in self.commands), 'no vista window is spawned')
         self.assertTrue(pump(lambda: not self.player.state['idle']))

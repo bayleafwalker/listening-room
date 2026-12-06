@@ -1243,7 +1243,7 @@ class Scene(Gtk.Overlay):
     closed = False
     status_owner = False    # only Now's scene publishes inspect's living-light report
     # Class defaults, so a Scene made without __init__ (the scene-cost suites' fakes) still works.
-    on_now = mapped = minimized = held = False
+    on_now = mapped = minimized = held = lent = False
     living_enabled, living_reduced, living_music = True, False, False
     living_player = None    # which music player the level comes from (living_light.player_identity)
     _living_assets = _living_zones = _living_zones_key = _living_applied = _living_request = None
@@ -1610,7 +1610,7 @@ class Scene(Gtk.Overlay):
         self.loop = loop
         self.media = media = loop.media
         self.error_handler = media.connect('notify::error', Scene._failed, self)
-        self.picture.set_paintable(media)
+        self.picture.set_paintable(self.still if self.lent else media)
         self._visibility(mapped=self.get_mapped())
 
     def _fall_back(self):
@@ -1637,8 +1637,17 @@ class Scene(Gtk.Overlay):
         self.mapped = self.mapped if mapped is None else mapped
         self.minimized = self.minimized if minimized is None else minimized
         if self.loop is not None:
-            self.loop.want(self, self.mapped and not self.minimized and not self.held)
+            self.loop.want(self, self.mapped and not self.minimized and not self.held and not self.lent)
         self._update_living()
+
+    def lend(self, lent):
+        """The vista is popped out: this scene shows its still and leaves the loop to the popped window."""
+        if bool(lent) == self.lent:
+            return
+        self.lent = bool(lent)
+        if self.loop is not None:
+            self.picture.set_paintable(self.still if self.lent else self.loop.media)
+        self._visibility()
 
     def hold(self, held):
         """Pause the loop (the vista is paused) or let it play again while on screen."""

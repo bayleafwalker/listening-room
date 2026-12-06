@@ -133,6 +133,9 @@ class EmbeddedPlayer(GObject.Object):
         self._report_source = 0
         self._report_last = None
         self._entry = None
+        self._processing = False
+        self._dropped = 0
+        self._clock = None           # (time-pos, monotonic time it was seen), from the observed time-pos
         self._lockfile = None
         import ambience
         name = ambience.HOST_SOCKETS[mode][:-len('.sock')]
@@ -155,7 +158,8 @@ class EmbeddedPlayer(GObject.Object):
         for name, kind in (('idle-active', bool), ('pause', bool), ('time-pos', float), ('duration', float),
                            ('volume', float), ('mute', bool), ('media-title', str), ('seekable', bool),
                            ('eof-reached', bool), ('dwidth', float), ('dheight', float),
-                           ('user-data/listening/placement', str), ('user-data/listening/scene', str)):
+                           ('user-data/listening/placement', str), ('user-data/listening/scene', str),
+                           ('user-data/listening/epoch', str), ('frame-drop-count', float)):
             self.mpv.observe(name, kind)
         self.mpv.on_wakeup(self._wakeup)
         ready = threading.Event()
@@ -256,6 +260,20 @@ class EmbeddedPlayer(GObject.Object):
             self._drain_queued = False
         if self._closing:
             return False
+        self._process()
+        return False
+
+    def _process(self):
+        """Handle every pending event. Nothing here waits for mpv's core: the GTK thread never blocks on playback."""
+        if self._processing or self._closing:
+            return
+        self._processing = True
+        try:
+            self._process_events()
+        finally:
+            self._processing = False
+
+    def _process_events(self):
         changed = False
         for kind, value in self.mpv.events():
             if kind == 'property':
@@ -280,6 +298,18 @@ class EmbeddedPlayer(GObject.Object):
                         self.scene = value
                         changed = True
                     continue
+                if name == 'user-data/listening/epoch':
+                    if value != self._entry:     # the session starts a new entry: counters are per video
+                        self._entry = value
+                        self.rendered = self.skipped = 0
+                        self.last_move = None
+                        changed = True
+                    continue
+                if name == 'frame-drop-count':
+                    self._dropped = int(value or 0)
+                    continue
+                if name == 'time-pos':
+                    self._clock = (value, time.monotonic()) if value is not None else None
                 if name in ('dwidth', 'dheight'):
                     if value:
                         width, height = self.paintable.size
@@ -295,7 +325,8 @@ class EmbeddedPlayer(GObject.Object):
                     self.state[key] = value
                     changed = True
             elif kind == 'start-file':
-                self._new_entry()
+                self.rendered = self.skipped = 0
+                self.last_move = None
                 self.paintable.clear()
                 changed = True
         if changed:
@@ -303,7 +334,6 @@ class EmbeddedPlayer(GObject.Object):
                 self.paintable.clear()
             self._schedule_reports()
             self.emit('changed')
-        return False
 
     def _schedule_reports(self):
         playing = not self.state['idle']
@@ -318,42 +348,36 @@ class EmbeddedPlayer(GObject.Object):
         self._publish()
         return True
 
-    def _new_entry(self):
-        """Counters and the last move are per video: reset them once for each loaded entry."""
-        entry = self.mpv.get('playlist/0/id')
-        if entry != self._entry:
-            self._entry = entry
-            self.rendered = self.skipped = 0
-            self.last_move = None
-
     def _publish(self):
         if self._closing:
             return
-        self._new_entry()       # also before the start-file event drains: never report the last video's counts
-        dropped = self.mpv.get('frame-drop-count')
+        self._process()         # a new entry's epoch first: never report the last video's counts
         report = {'placement': self.placement, 'rendering': self.visible and not self.state['idle'],
-                  'frames': {'shown': self.rendered, 'dropped': int(dropped or 0), 'skipped': self.skipped},
+                  'frames': {'shown': self.rendered, 'dropped': self._dropped, 'skipped': self.skipped},
                   'last_move': self.last_move}
         if report != self._report_last:
             self._report_last = report
             try:
-                self.mpv.set('user-data/listening/report', json.dumps(report))
+                self.mpv.set_async('user-data/listening/report', json.dumps(report))
             except libmpv.Error:
                 pass
 
     def move(self, placement):
         """Record a move to ``placement`` (the caller moved the paintable) and measure what it cost: the
-        position before and after and how far the audio clock fell behind the wall clock across it."""
+        position before and after and how far playback fell behind the wall clock across it. Only observed
+        values are read: the GTK thread never waits for mpv's core."""
         if placement not in PLACEMENTS or placement == self.placement:
             return
         before, self.placement = self.placement, placement
-        self.mpv.set('user-data/listening/placement', placement)
+        try:
+            self.mpv.set_async('user-data/listening/placement', placement)
+        except libmpv.Error:
+            pass
         if self.state['idle']:
             self._publish()
             return
-        position = self.mpv.get('time-pos')
-        audio = self.mpv.get('audio-pts')
-        paused = bool(self.mpv.get('pause', bool))
+        position = self._position()
+        paused = bool(self.state.get('pause'))
         started = time.monotonic()
         report = {'from': before, 'to': placement, 'restarted': False, 'audio_gap_ms': 0, 'position_shift_s': 0.}
         self.last_move = report
@@ -362,13 +386,14 @@ class EmbeddedPlayer(GObject.Object):
             if self._closing or self.last_move is not report:
                 return False
             elapsed = time.monotonic() - started
-            now_position, now_audio = self.mpv.get('time-pos'), self.mpv.get('audio-pts')
-            playing = not paused and not self.mpv.get('pause', bool)
+            self._process()
+            now_position = self._position()
+            playing = not paused and not self.state.get('pause')
             if position is not None and now_position is not None:
                 expected = elapsed if playing else 0.
                 report['position_shift_s'] = round(now_position - position - expected, 3)
-            if playing and audio is not None and now_audio is not None:
-                report['audio_gap_ms'] = max(0, int(round((elapsed - (now_audio - audio)) * 1000)))
+                if playing:     # time-pos follows the audio clock: what it fell behind is the gap
+                    report['audio_gap_ms'] = max(0, int(round((elapsed - (now_position - position)) * 1000)))
             self._report_last = None
             self._publish()
             return False
@@ -376,9 +401,16 @@ class EmbeddedPlayer(GObject.Object):
         self._report_last = None
         self._publish()
 
+    def _position(self):
+        """The playback position now, from the last observed time-pos (moved on by the time since, when playing)."""
+        if self._clock is None:
+            return None
+        position, seen = self._clock
+        return position + (time.monotonic() - seen if not self.state.get('pause') else 0.)
+
     def command(self, *args):
         try:
-            self.mpv.command(*args)
+            self.mpv.command_async(*args)
         except libmpv.Error:
             pass
 
@@ -390,7 +422,7 @@ class EmbeddedPlayer(GObject.Object):
 
     def set_volume(self, value):
         try:
-            self.mpv.set('volume', float(value))
+            self.mpv.set_async('volume', '%.1f' % float(value))
         except libmpv.Error:
             pass
 
