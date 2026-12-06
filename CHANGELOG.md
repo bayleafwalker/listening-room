@@ -6,24 +6,32 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
-- Play history with a mark for who started each play (O19H): **chosen** (you started it on this desktop),
-  **played by a station** (a running station or the presenter picked it) or **chosen by someone else** (an MCP
-  client, shown by name, or another person). A track that simply follows in an album keeps the mark of the play
-  before it. The history is kept in `play-history.json` in the session's state directory; the station history that
-  earlier versions kept is carried over once, every track marked as played by a station, and the old list stays
-  as it was.
-- **What you played** in Preferences > Recordings lists the plays and the preferences taken from them. Preferences
-  are inferred from chosen plays only (an artist or genre you chose at least twice), so a station never teaches the
-  app its own picks back and somebody else's choices never become yours. Each one can be kept, removed or returned
-  to what the history says; a play's mark can be corrected and a play can be forgotten. Stations set to Familiar
-  lean towards the artists listed there.
-- MCP: `play_history` and `list_preferences` (read grant) and `correct_preference` and `correct_play` (configure
-  grant) for a granted desktop session. The desktop sends its history over the desktop link; a play from a
-  local-only source (YouTube, Twitch, a radio stream) leaves with its mark and time but without its title. Whatever
-  an MCP client starts is marked as chosen by someone else on the desktop, whatever the service says. The link
-  answers one more op, `correct`, which accepts one correction and nothing else.
-- `listening-roomctl inspect` reports `history_revision`; the session answers `history.list`, `history.mark`,
-  `history.forget`, `preferences.list` and `preferences.correct`.
+- Play history with a mark for who picked each play (O19H,
+  [the plan](docs/plans/listening-room-history.md)). **You chose** (`chosen`): you named the item, such as a library
+  item, a stream, or a track queued with Play next. **Station** (`station`): a station or a room picked it in a run
+  you started. **Someone else** (`someone_else`): it arrived over the desktop link from an MCP client, shown by its
+  token's name, or follows such a play in the same run. Pausing, reconnecting and a start that failed add no play.
+- **History** on Listen (the History link beside Recently played and From what I chose) lists every play, newest
+  first, with its mark. Each row's menu corrects the mark ("I chose this", "A station played this", "Someone else
+  chose this"), and a corrected row says so. **Inferred from what you chose** lists the artists of your chosen plays
+  with **Not my taste**; a removed artist stays listed with **Restore**, and later plays never bring it back.
+- **From what I chose** on Listen lists the items you chose yourself. Station picks, a room's own music and someone
+  else's plays never enter it, and neither do a removed artist's items.
+- MCP: `list_history` and `list_taste` (read grant) and `correct_history` and `correct_taste` (configure grant), each
+  for a `desktop:` target the token names. A correction made by a client is recorded under its token's name and you
+  can reverse it. Nothing is deleted and nothing is stored on the service. A play from a source that may not leave
+  the machine (a stream, YouTube, Twitch) is listed without its name, artist or station.
+- The session answers `history.list`, `history.correct`, `taste.list` and `taste.correct`, and
+  `listening-roomctl inspect` reports `history` (the number of plays and the newest chosen items).
+
+### Changed
+- The desktop link answers four more ops: `history`, `taste`, `history.correct` and `taste.correct`. Every other op
+  is still refused. Whatever arrives over the link as `play` is recorded as someone else's, whatever the request says.
+- A client token that already has `read` and a `desktop:` target can read that desktop's play history after this
+  upgrade. Revoke or reissue a token that should not.
+- Existing state is carried over once: every track of the station runs kept in `session.json` becomes a play marked
+  as a station's and flagged as migrated, so none of it counts as your taste until you say so. `session.json` keeps
+  its runs and station memory. Plays are kept in `play-history.json` beside it.
 
 ## [2.11.0] - 2026-12-06
 

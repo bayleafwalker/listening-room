@@ -248,9 +248,11 @@ the server only as a SHA-256 hash. `token revoke NAME` takes effect on the next
 request, and adding a name again replaces its token.
 
 - A *client token*, one per client, carries grants: `read` (list stations and
-  rooms, search the library, session status), `compose` (create stations and
-  rooms; plays nothing), `perform` (play and transport, only on the targets the
-  token names) and `configure` (rename or delete stations).
+  rooms, search the library, session status, and the play history and taste of
+  a desktop the token names), `compose` (create stations and rooms; plays
+  nothing), `perform` (play and transport, only on the targets the token names)
+  and `configure` (rename or delete stations; correct a play's mark or the
+  taste on a desktop the token names).
 - A *desktop token* names one desktop session and only opens its desktop link.
 
 ```sh
@@ -283,9 +285,9 @@ relays each JSON-RPC line to the service with the token:
 
 **The desktop link** lets `play` and `transport` reach your session. It is an
 outbound WebSocket from your desktop to the service, so nothing new listens on
-your machine; it answers only play, transport and status, and sends a short
-status (room and layer states), never a YouTube or Twitch locator, a setting or
-a credential. Put the desktop token in a 0600 file and the service in
+your machine; it answers only play, transport, status and the four history
+requests below, and sends a short status (room and layer states), never a
+YouTube or Twitch locator, a setting or a credential. Put the desktop token in a 0600 file and the service in
 `~/.config/listening-room/desktop-link.json`:
 
 ```json
@@ -309,6 +311,41 @@ and rooms composed by a client come with a Play here link
 plays only when you choose Play. Each station source reports `may_leave`: only
 library sources may later reach a stream others hear; YouTube and Twitch stay on
 your machine.
+
+### Play history and taste
+
+Every item that starts playing is kept as a play with one of three marks:
+
+- **You chose** (`chosen`): you named the item, such as a library item, a
+  stream or a track queued with Play next.
+- **Station** (`station`): a station or a room picked it in a run you started.
+- **Someone else** (`someone_else`): an MCP client started it over the desktop
+  link, or it follows such a play in the same run. It carries the client
+  token's name.
+
+History on Listen lists the plays and lets you correct a mark. Your taste is
+taken from chosen plays only: the artists you chose, each with Not my taste and
+Restore, and the **From what I chose** list on Listen. A station's picks and
+someone else's plays never count. Plays live in `play-history.json` in your
+state folder; the station runs an older version kept are carried over as
+station plays.
+
+Over MCP, four tools reach a desktop the token names:
+
+| Tool | Grant | What it does |
+|---|---|---|
+| `list_history` | `read` | the plays, newest first, each with its mark |
+| `list_taste` | `read` | the chosen artists, From what I chose, and the count under each mark |
+| `correct_history` | `configure` | changes one play's mark; recorded under the client's name |
+| `correct_taste` | `configure` | removes an artist from the taste, or restores it |
+
+Only `configure` corrects, and you can reverse any correction in History. No
+tool deletes a play, and the service stores no history: a desktop that is off
+is unavailable. A play from a source that may not leave your machine (a
+stream, YouTube, Twitch) is listed without its name. A token that already has
+`read` and a `desktop:` target can read that desktop's history after
+upgrading, so revoke or reissue one that should not. For this the desktop link
+answers `history`, `taste`, `history.correct` and `taste.correct`.
 
 ## Requirements
 

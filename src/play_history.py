@@ -114,8 +114,8 @@ class History:
         return play
 
     def _newest_first(self):
-        # Stable, so plays recorded in the same instant keep their order.
-        return sorted(self.plays, key=lambda play: -play['time'])
+        # Of plays recorded in the same instant (the tracks of a migrated run), the later one is the newer.
+        return sorted(reversed(self.plays), key=lambda play: -play['time'])
 
     def listing(self, limit=None, leaving=False):
         plays = self._newest_first()

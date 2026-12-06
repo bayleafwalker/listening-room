@@ -76,7 +76,7 @@ class Model(unittest.TestCase):
         history = play_history.History(None, old, lambda item: True)
         self.assertTrue(history.fresh)
         self.assertEqual([(play['name'], play['time'], play['station']) for play in history.listing()['plays']],
-                         [('Track 3', 200., 'Evening'), ('Track 1', 100., 'Morning'), ('Track 2', 100., 'Morning')])
+                         [('Track 3', 200., 'Evening'), ('Track 2', 100., 'Morning'), ('Track 1', 100., 'Morning')])
         self.assertTrue(all(play['migrated'] and play['mark'] == 'station' for play in history.plays))
         self.assertEqual(history.taste()['artists'], [])
 

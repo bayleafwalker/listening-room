@@ -157,6 +157,9 @@ public route is O19O, and a `station:` target stays unavailable until O18S provi
 - History marks each play as chosen, played by a station, or chosen by someone else.
   Inferred preferences can be inspected and corrected. "From what I chose" uses
   chosen plays only.
+  - O19H ships this ([listening-room-history.md](listening-room-history.md)): the marks, the
+    History page and "From what I chose" on Listen, and the MCP tools `list_history`,
+    `list_taste`, `correct_history` and `correct_taste`. Its known gaps are listed there.
 
 ## Deferred, with reasons
 
