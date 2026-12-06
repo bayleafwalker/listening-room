@@ -258,7 +258,9 @@ class ChimeAudio(unittest.TestCase):
             self.assertLess(np.max(np.abs(first[-int(.02 * rate):])), 1e-3)
         with self.assertRaises(ValueError):
             room_chime.render('dinner')
-        self.assertNotEqual(room_chime.file_for('arrival', 'a/b'), room_chime.file_for('arrival', 'ab'))
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as cache, mock.patch.dict(os.environ, {'XDG_CACHE_HOME': cache}):
+            self.assertNotEqual(room_chime.file_for('arrival', 'a/b'), room_chime.file_for('arrival', 'ab'))
 
 
 class PresenterHour(unittest.TestCase):
