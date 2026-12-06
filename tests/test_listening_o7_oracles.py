@@ -42,11 +42,13 @@ def beds():
     if not _cache:
         tmp = tempfile.TemporaryDirectory()
         _cache['tmp'] = tmp
-        _cache['manifest'] = render.write_assets(tmp.name)
+        _cache['manifest'] = render.write_assets(tmp.name, spatial='speakers')   # O16S: the conservative presentation
         for identity in IDS:
             with wave.open(str(Path(tmp.name) / 'atmospheres' / (identity + '.wav'))) as w:
-                assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, R)
-                _cache[identity] = np.frombuffer(w.readframes(w.getnframes()), '<i2').astype(float) / 32768
+                assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (2, 2, R)    # stereo since O16S
+                pcm = np.frombuffer(w.readframes(w.getnframes()), '<i2').astype(float).reshape(-1, 2) / 32768
+                _cache['stereo-' + identity] = pcm
+                _cache[identity] = pcm.mean(axis=1)    # the mono fold-down: what every measure below was written for
     return _cache
 
 
@@ -608,6 +610,17 @@ class SeamClippingLoudnessDeterminism(unittest.TestCase):
             data = (Path(_cache['tmp'].name) / 'atmospheres' / (identity + '.wav')).read_bytes()
             self.assertEqual(manifest[identity], hashlib.sha256(data).hexdigest())
             self.assertEqual(digest, hashlib.sha256(render.render(identity).tobytes()).hexdigest())
+
+    def test_the_speakers_presentation_is_still_the_2_9_bed(self):
+        """O16S revision 2026-12-06: the beds are stereo now, so what this file protected (that the shipped bed is the
+        2.9 bed: same content, level and character) is checked on the speakers presentation's mono fold-down against
+        the unchanged mono render: correlation >= 0.97 and A-weighted level within 1 dB."""
+        for identity in IDS:
+            old = np.asarray(render.render(identity), float) / 32768
+            new = beds()[identity]
+            self.assertEqual(len(new), len(old))
+            self.assertGreater(float(np.corrcoef(old, new)[0, 1]), 0.97, identity)
+            self.assertAlmostEqual(a_weighted_level(new), a_weighted_level(old), delta=1.0, msg=identity)
 
     def test_catalogue_ids_files_license_and_provenance_are_unchanged(self):
         self.assertEqual(IDS, ['rain-glass', 'fireplace', 'distant-thunder', 'forest-wind', 'train-carriage', 'cafe-murmur'])

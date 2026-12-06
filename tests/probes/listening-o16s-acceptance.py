@@ -223,21 +223,40 @@ def scenario(env, window, real, fakes, check, info, step):
     volume_before = (mpv.state() or {}).get('volume')
 
     step('toggle while the bed plays: on')
-    gaps, longest, last_up = [], 0., time.monotonic()
+    # A sampler thread watches the bed while set_switch blocks the main thread pumping the dialog (about 2.4 s); sampling
+    # on the main thread only after it returned would start the clock before the toggle and read that block as silence
+    # (acceptance revision 2026-12-06). A gap is the longest run of samples with no player playing.
+    import threading
+    samples, stop = [], threading.Event()
+
+    def sampler():
+        while not stop.is_set():
+            unit_s, _, played_s = playing_player(fakes)
+            samples.append((time.monotonic(), bool(unit_s), local_path(played_s)))
+            stop.wait(POLL_S)
+    watcher = threading.Thread(target=sampler, daemon=True)
+    watcher.start()
+    began = time.monotonic()
     set_switch(env, window, True)
-    toggled = time.monotonic()
     new_file = None
-    while time.monotonic() - toggled < SWITCH_S + 3:
+    while time.monotonic() - began < SWITCH_S + 3:
         env.pump(POLL_S)
-        unit2, mpv2, played2 = playing_player(fakes)
-        now = time.monotonic()
-        if unit2:
-            longest = max(longest, now - last_up)
-            last_up = now
-            if new_file is None and local_path(played2) != played:
-                new_file = (local_path(played2), now - toggled)
-        if new_file and now - toggled > new_file[1] + 2:
+        changed = [t for t, up, path in list(samples) if up and path and path != played]
+        if changed:
+            new_file = (next(p for t, up, p in samples if up and p and p != played), changed[0] - began)
+            env.pump(2.)
             break
+    stop.set()
+    watcher.join(2)
+    longest, down_since = 0., None
+    for t, up, _ in samples:
+        if not up and down_since is None:
+            down_since = t
+        elif up and down_since is not None:
+            longest = max(longest, t - down_since)
+            down_since = None
+    if down_since is not None:
+        longest = max(longest, samples[-1][0] - down_since)
     check('T1 the running bed moves to another file within %d s of the switch' % SWITCH_S,
           new_file is not None and new_file[1] <= SWITCH_S, new_file)
     check('T2 the toggle never silences the bed for more than %.1f s' % GAP_S, longest <= GAP_S + POLL_S, longest)
