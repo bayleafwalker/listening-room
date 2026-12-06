@@ -155,13 +155,32 @@ def new_window(env, width=1200, height=800):
     return window
 
 
+STATE_DIRS = ('state', 'config', 'data')        # not the cache: font caches and the like are not the product's state
+
+
 def save_state(env, target):
     shutil.rmtree(target, ignore_errors=True)
-    shutil.copytree(env.folder, target, symlinks=True, ignore=shutil.ignore_patterns('*.sock', '*.pid', 'run'), dirs_exist_ok=True)
+    Path(target).mkdir(parents=True)
+    for name in STATE_DIRS:
+        if (Path(env.folder) / name).is_dir():
+            shutil.copytree(Path(env.folder) / name, Path(target) / name, symlinks=True,
+                            ignore=shutil.ignore_patterns('*.sock', '*.pid'), dirs_exist_ok=True)
 
 
 def restore_state(env, source):
-    shutil.copytree(source, env.folder, symlinks=True, dirs_exist_ok=True)
+    for name in STATE_DIRS:
+        if (Path(source) / name).is_dir():
+            shutil.copytree(Path(source) / name, Path(env.folder) / name, symlinks=True, dirs_exist_ok=True)
+
+
+def doorway_feature():
+    """The doorway exists in this build (inspect reports it): checks that hold trivially without it are not measured."""
+    return bool(arrival().get('doorway'))
+
+
+def chime_seen():
+    """A chime has rung in this run: "nothing rings" is only evidence once something can ring."""
+    return any(e.get('outcome') == 'played' for e in chime_log())
 
 
 def chimes_switch(env, window):
@@ -206,7 +225,7 @@ def child_first(env, check, info, step, args):
     env.pump(1.)
     gone = doorway(env)[1] is None and doorway(env)[0] is None
     check('A4 Skip closes the doorway, enters no room, starts no music and keeps the page',
-          gone and window.current_page() == page and not any(c[0] in ('enter', 'music') for c in env.commands(before)) and
+          bool(shown) and gone and window.current_page() == page and not any(c[0] in ('enter', 'music') for c in env.commands(before)) and
           not env.controller.active, (gone, page, window.current_page(), [c[0] for c in env.commands(before)]))
     window.show_rooms()
     env.pump(1.2)
@@ -280,7 +299,7 @@ def child_upgrade(env, check, info, step, args):
     env.pump(DOORWAY_S + 1.5)
     enter, skip, named, texts = doorway(env)
     check('A5c a state already in use before this version (a saved session, no doorway record) never shows the doorway',
-          enter is None and skip is None, texts[:20])
+          doorway_feature() and enter is None and skip is None, ('feature present: %s' % doorway_feature(), texts[:20]))
     for w in list(env.app.get_windows()):
         w.close()
 
@@ -359,7 +378,7 @@ def child_chimes(env, check, info, step, args, rig):
     rig.enter_cli('midnight-library')
     recorder.run(QUIET_S)
     check('B7c entering the room already on Now rings nothing',
-          not played(mark) and len(non_music_spawns(fakes)) == spawns, (entries(mark), non_music_spawns(fakes)[spawns:]))
+          chime_seen() and not played(mark) and len(non_music_spawns(fakes)) == spawns, (chime_seen(), entries(mark), non_music_spawns(fakes)[spawns:]))
 
     step('a preview in Rooms')
     window.show_rooms()
@@ -370,7 +389,7 @@ def child_chimes(env, check, info, step, args, rig):
         rig.scene.rooms.click(card)
     recorder.run(QUIET_S)
     check('B7d browsing and previewing a room rings nothing',
-          card is not None and not entries(mark) and len(non_music_spawns(fakes)) == spawns, (card is not None, entries(mark)))
+          chime_seen() and card is not None and not entries(mark) and len(non_music_spawns(fakes)) == spawns, (chime_seen(), card is not None, entries(mark)))
     rig.ensure_now()
 
     step('a room change while music plays')
@@ -403,12 +422,12 @@ def child_chimes(env, check, info, step, args, rig):
     rig.enter_cli('after-hours')
     recorder.run(CHIME_WAIT_S)
     bad = [p for e in entries(mark, 'arrival') for p in oracles.judge_silence(0, False, e)]
-    check('B11a with the room volume at 0 an entered room rings nothing', not played(mark) and not bad and
+    check('B11a with the room volume at 0 an entered room rings nothing', chime_seen() and not played(mark) and not bad and
           len(non_music_spawns(fakes)) == spawns, (entries(mark), bad))
     unmuted = time.time()
     env.service.execute('room_volume', {'value': 60})
     recorder.run(QUIET_S)
-    check('B11b raising the volume afterwards does not release a delayed ring', not played(unmuted - .1), entries(unmuted - .1))
+    check('B11b raising the volume afterwards does not release a delayed ring', chime_seen() and not played(unmuted - .1), entries(unmuted - .1))
 
     step('a low room volume')
     env.service.execute('room_volume', {'value': 20})
@@ -418,7 +437,7 @@ def child_chimes(env, check, info, step, args, rig):
     recorder.until(lambda: entries(mark, 'arrival'), CHIME_WAIT_S + 8)
     low = entries(mark, 'arrival')
     bad = [p for e in low for p in oracles.judge_silence(20, False, e)]
-    check('B11c at room volume 20 the chime is never louder than 0.2', not bad and (not low or low[0]['outcome'] == 'played'), (low, bad))
+    check('B11c at room volume 20 the chime is never louder than 0.2', bool(low) and not bad and low[0]['outcome'] == 'played', (low, bad))
     env.service.execute('room_volume', {'value': 60})
     env.pump(1.)
 
@@ -449,13 +468,13 @@ def child_chimes(env, check, info, step, args, rig):
     recorder.run(4.)
     env.service.execute('wind_down', {'minutes': 0})
     recorder.run(14.)
-    check('B8b a timer the listener cancels rings no bell', not played(start, 'closing'), entries(start))
+    check('B8b a timer the listener cancels rings no bell', chime_seen() and not played(start, 'closing'), entries(start))
 
     step('a manual stop')
     start = time.time()
     env.service.execute('stop', {})
     recorder.run(QUIET_S + 2)
-    check('B8c a manual Stop rings no bell', not played(start, 'closing'), entries(start))
+    check('B8c a manual Stop rings no bell', chime_seen() and not played(start, 'closing'), entries(start))
 
     step('the timer ends during a room change')
     mark = time.time()
@@ -478,7 +497,7 @@ def child_chimes(env, check, info, step, args, rig):
     problems = oracles.judge_bell(timer_end, bells, recorder.series, crossover=window_x, arrivals=arrivals)
     info('timer survived the room change: %s; crossover %s; bells %s; arrivals %s; problems %s' % (survived, window_x, bells, arrivals, problems))
     check('B12c a sleep timer ending during a room change: one bell after the crossover, or none when the change cancelled the timer; never over an arrival chime',
-          not problems, (survived, problems, window_x, bells, arrivals))
+          chime_seen() and not problems, (chime_seen(), survived, problems, window_x, bells, arrivals))
     recorder.run(max(0., (bells[0]['duration'] if bells else 0) - 1))
 
     step('the process log')
@@ -493,7 +512,7 @@ def child_chimes(env, check, info, step, args, rig):
     check('L15a every played chime started exactly one player process and every skipped one none',
           bool(log) and not wrong, wrong[:3] or 'empty log')
     check('L15b the log holds only kinds arrival and closing and outcomes played and skipped, with a level 0-1',
-          all(e.get('kind') in ('arrival', 'closing') and e.get('outcome') in ('played', 'skipped') and
+          bool(log) and all(e.get('kind') in ('arrival', 'closing') and e.get('outcome') in ('played', 'skipped') and
               isinstance(e.get('level'), (int, float)) and 0 <= e['level'] <= 1 for e in log), log[:3])
 
     step('the switch off')
@@ -509,11 +528,11 @@ def child_chimes(env, check, info, step, args, rig):
         recorder.run(CHIME_WAIT_S)
         enabled = (arrival().get('chimes') or {}).get('enabled')
         check('B11e with the switch off an entered room rings nothing and inspect says so',
-              enabled is False and not played(mark) and len(non_music_spawns(fakes)) == spawns, (enabled, entries(mark)))
+              enabled is False and chime_seen() and not played(mark) and len(non_music_spawns(fakes)) == spawns, (enabled, entries(mark)))
         start = time.time()
         env.service.execute('wind_down', {'minutes': .2})
         recorder.run(12 + 6)
-        check('B11f with the switch off the sleep timer rings no bell either', not played(start, 'closing'), entries(start))
+        check('B11f with the switch off the sleep timer rings no bell either', chime_seen() and not played(start, 'closing'), entries(start))
     save_state(env, Path(args.state_out))
 
 
@@ -560,7 +579,7 @@ def run_child(args):
         '--state-in': {'default': ''}, '--state-out': {'default': ''}, '--expect': {'default': ''}})
     try:
         with env:
-            if args.state_in:
+            if args.state_in and Path(args.state_in).is_dir():
                 restore_state(env, args.state_in)
             rig = None
             if mode == 'chimes':
