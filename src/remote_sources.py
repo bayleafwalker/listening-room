@@ -81,11 +81,20 @@ def source(value):
     return {'source_id': source_id, 'id': source_id, 'url': value['url'], 'name': label}
 
 
-def station(identity, name, sources):
-    """A normalized station built only from an id, a name and allowed sources."""
+def station(identity, name, sources, presenter=None, end_policy=None):
+    """A normalized station built only from an id, a name, allowed sources and, when given, the presenter setting
+    ({enabled, budget: {every_tracks, max_seconds}}) and the end policy (stop or repeat)."""
     if not isinstance(sources, list) or not sources:
         raise ValueError('choose one or more sources')
-    return station_engine.normalize({'id': identity, 'name': name, 'sources': [source(s) for s in sources]})
+    value = {'id': identity, 'name': name, 'sources': [source(s) for s in sources]}
+    if presenter is not None:
+        if (not isinstance(presenter, dict) or set(presenter) - {'enabled', 'budget'}
+                or not isinstance(presenter.get('budget') or {}, dict)):
+            raise ValueError('presenter is {enabled, budget: {every_tracks, max_seconds}}')
+        value['presenter'] = presenter
+    if end_policy is not None:
+        value['end_policy'] = end_policy
+    return station_engine.normalize(value)
 
 
 # ------------------------------------------------------------------------------------------------ the desktop side

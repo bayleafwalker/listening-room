@@ -1,0 +1,789 @@
+"""Station streams (programme P2): a station run headless on the service and published as one programme in two
+variants, `full` (music and presenter) and `music` (music only), to authenticated listeners.
+
+One `Stream` is one programme clock. A single thread paces 44.1 kHz stereo PCM in real time into two MP3 encoders
+(ffmpeg), one per variant, and hands both the same number of samples on every step, so the variants cannot drift:
+
+  * a track is decoded once and the same samples go to both variants;
+  * a presenter slot is rendered before it airs as two buffers of exactly one length: the speech over an ambience
+    bed for `full`, the bed alone for `music`. A slot that is not ready when its track change comes is dropped from
+    both, so the presenter never delays the music.
+
+The next track is fetched and its decoder started while the current one plays, so a track change adds no gap.
+Listeners attach to a variant's encoded output and receive whole MP3 frames from the moment they join; nothing is
+replayed from the past. A listener that stops reading (a paused player) loses its own oldest frames first and
+slows nobody else down.
+
+Decision 4: only sources that may leave the machine (the owner's Jellyfin library) are expanded into tracks. Every
+other source is skipped and listed with its reason. Library audio is fetched with the service's own Jellyfin
+credentials (JELLYFIN_URL, JELLYFIN_TOKEN, JELLYFIN_USER_ID) into a private temporary file, so the token never
+reaches a command line, and nothing but Jellyfin's API is ever requested, for well-formed item ids only.
+
+The presenter speaks only when the station enables it and the service has its two endpoints, both OpenAI-compatible
+like the desktop's: PRESENTER_LLM_URL and PRESENTER_VOICE_URL (optional bearers in PRESENTER_LLM_TOKEN and
+PRESENTER_VOICE_TOKEN). Without them the programme is music in both variants, and the status says why.
+"""
+import collections
+import json
+import logging
+import os
+from pathlib import Path
+import queue
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+import http_fetch
+import presenter
+import station_engine
+
+RATE, CHANNELS, WIDTH = 44100, 2, 2
+FRAME = CHANNELS * WIDTH                     # bytes per PCM sample frame
+BYTES_PER_SECOND = RATE * FRAME
+TICK_BYTES = BYTES_PER_SECOND // 10          # the programme advances in 100 ms steps
+VARIANTS = ('full', 'music')
+BITRATE = 160                                # kbit/s, constant: MPEG-1 Layer III at 44.1 kHz
+MP3_SAMPLES = 1152                           # PCM samples per MP3 frame
+BACKLOG_SECONDS = 2                          # a listener that stops reading keeps at most this much, newest last
+MAX_LISTENERS = 16                           # per stream, both variants together
+MAX_STREAMS = 4
+MAX_TRACK_BYTES = 1024 * 1024 * 1024
+IDLE_SECONDS = 900                           # a stream nobody listens to stops after this (--idle-stop)
+SLOT_PAD = .5                                # bed alone before and after the speech of a presenter slot
+PRESENTER_TIMEOUT = 20                       # each presenter request; the slot is prepared during the track before it
+START_ATTEMPTS = 3                           # tracks tried before a station that cannot fetch any is unavailable
+RETRY_SECONDS = 2                            # after a track that cannot be fetched
+ITEM_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')      # a Jellyfin item id; never a path
+STATION_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}')
+LIBRARY_REASON = 'it may not leave this machine: only the owner\'s library reaches a station stream (Decision 4)'
+# The bed of a presenter slot: quiet low-passed noise that breathes slowly, the same in both variants (fixed seed).
+BED = ('anoisesrc=color=brown:seed=7:amplitude=.5:sample_rate=%d,highpass=f=70,lowpass=f=500,'
+       'tremolo=f=.12:d=.4,aformat=sample_fmts=s16:channel_layouts=stereo' % RATE)
+
+log = logging.getLogger('listening-mcp.station')
+
+
+class StreamError(Exception):
+    """A station stream cannot start or be reached; the text is safe to show."""
+
+
+def ffmpeg(program='ffmpeg'):
+    path = os.environ.get('LISTENING_' + program.upper()) or shutil.which(program)
+    if not path and program == 'ffmpeg':
+        raise StreamError('station streams need ffmpeg on the service')
+    return path
+
+
+def item_id(value):
+    if not isinstance(value, str) or not ITEM_ID.fullmatch(value):
+        raise StreamError('not a library item id')
+    return value
+
+
+# ================================================================================================ the library
+
+class Library:
+    """The owner's Jellyfin, read with the service's own credentials."""
+
+    def __init__(self, environ=None):
+        environ = os.environ if environ is None else environ
+        self.base, self.token, self.user = (environ.get(key, '').strip()
+                                            for key in ('JELLYFIN_URL', 'JELLYFIN_TOKEN', 'JELLYFIN_USER_ID'))
+
+    def configured(self):
+        return bool(self.base.startswith(('http://', 'https://')) and self.token and self.user)
+
+    def _request(self, path, params=None):
+        url = self.base.rstrip('/') + path + ('?' + urllib.parse.urlencode(params) if params else '')
+        return urllib.request.Request(url, headers={'X-Emby-Token': self.token, 'User-Agent': 'listening-mcp'})
+
+    def tracks(self, reference):
+        """The Audio items a library reference stands for: itself, an album's tracks or a playlist's."""
+        import online_services
+        identity, kind = item_id(reference.get('id')), reference.get('type')
+        fields = {'UserId': self.user, 'Limit': 200, 'Fields': 'Genres,Tags,RunTimeTicks', 'EnableUserData': 'true',
+                  'EnableTotalRecordCount': 'false'}
+        if kind == 'Audio':
+            request = self._request('/Items', dict(fields, Ids=identity))
+        elif kind == 'Playlist':
+            request = self._request('/Playlists/' + identity + '/Items', fields)
+        else:
+            request = self._request('/Items', dict(fields, ParentId=identity, Recursive='true', IncludeItemTypes='Audio',
+                                                   SortBy='ParentIndexNumber,IndexNumber,SortName'))
+        try:
+            rows = http_fetch.fetch_json(request, 8, 8 * 1024 * 1024, direct=True)['Items']
+            if not isinstance(rows, list):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            if hasattr(error, 'close'):
+                error.close()
+            raise StreamError('the library cannot be reached; try again later') from None
+        result = []
+        for row in rows[:200]:
+            if not isinstance(row, dict) or row.get('Type') != 'Audio' or not ITEM_ID.fullmatch(str(row.get('Id'))):
+                continue
+            if kind == 'Audio' and row['Id'] != identity:
+                continue
+            try:
+                item = online_services._jf_item(row)
+            except online_services.ConnectionError:
+                item = None
+            if item:
+                result.append(item)
+        return result
+
+    def fetch(self, identity, path, cancelled=lambda: False):
+        """Download one track to `path`. False when it cannot be had (never raises for the network)."""
+        try:
+            request = self._request('/Audio/' + item_id(identity) + '/stream', {'static': 'true'})
+            with http_fetch.open_url(request, 30, direct=True) as response, open(path, 'wb') as output:
+                total = 0
+                while chunk := response.read(256 * 1024):
+                    total += len(chunk)
+                    if total > MAX_TRACK_BYTES or cancelled():
+                        return False
+                    output.write(chunk)
+                return total > 0
+        except (OSError, ValueError, StreamError) as error:
+            if hasattr(error, 'close'):
+                error.close()
+            return False
+
+
+# ================================================================================================ the presenter
+
+class Voice(presenter.Presenter):
+    """The desktop's presenter rules (budget, repeat window, drops) with the service's endpoints and files."""
+
+    def __init__(self, directory, environ=None):
+        super().__init__()
+        environ = os.environ if environ is None else environ
+        self.directory = Path(directory)
+        self.endpoints = {name: (environ.get(prefix + '_URL', '').strip(), environ.get(prefix + '_TOKEN', '').strip())
+                          for name, prefix in (('presenter_llm', 'PRESENTER_LLM'), ('presenter_voice', 'PRESENTER_VOICE'))}
+
+    def configured(self):
+        return all(url.startswith(('http://', 'https://')) for url, _ in self.endpoints.values())
+
+    def _request(self, service, path, payload, timeout):
+        url, bearer = self.endpoints[service]
+        headers = {'Content-Type': 'application/json'}
+        if bearer:
+            headers['Authorization'] = 'Bearer ' + bearer
+        request = urllib.request.Request(url.rstrip('/') + path, data=json.dumps(payload).encode(), headers=headers,
+                                         method='POST')
+        try:
+            with http_fetch.open_url(request, timeout, direct=True) as response:
+                return http_fetch.read(response, presenter.MAX_AUDIO_BYTES)
+        except (OSError, ValueError) as error:
+            if hasattr(error, 'close'):
+                error.close()
+            raise ValueError('Presenter unavailable; music only') from None
+
+    def _runtime_audio(self, audio):
+        if not isinstance(audio, bytes) or not audio:
+            raise ValueError('Presenter voice unavailable; music only')
+        handle, name = tempfile.mkstemp(prefix='voice-', suffix='.wav', dir=self.directory)
+        with os.fdopen(handle, 'wb') as output:
+            output.write(audio)
+        return Path(name)
+
+
+def _pcm(arguments, seconds):
+    """Exactly `seconds` of PCM from an ffmpeg run, cut or padded with silence. Raises OSError when it fails."""
+    wanted = int(seconds * RATE) * FRAME
+    result = subprocess.run([ffmpeg(), '-nostdin', '-loglevel', 'error', *arguments, '-t', '%.3f' % seconds,
+                             '-f', 's16le', '-ar', str(RATE), '-ac', str(CHANNELS), 'pipe:1'],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    if result.returncode or not result.stdout:
+        raise OSError('ffmpeg could not render the slot')
+    return result.stdout[:wanted].ljust(wanted, b'\0')
+
+
+def render_slot(speech_path, duration):
+    """(full, music): two PCM buffers of one length for a presenter slot whose speech lasts `duration` seconds.
+    `music` is the ambience bed alone; `full` is the same bed, lower, with the speech over it."""
+    seconds = duration + 2 * SLOT_PAD
+    fades = 'afade=t=in:d=0.15,afade=t=out:st=%.3f:d=0.15' % (seconds - .15)
+    music = _pcm(['-f', 'lavfi', '-i', BED + ',volume=.9,' + fades], seconds)
+    full = _pcm(['-i', str(speech_path), '-f', 'lavfi', '-i', BED + ',volume=.4,' + fades, '-filter_complex',
+                 '[0:a]aresample=%d,aformat=sample_fmts=s16:channel_layouts=stereo,adelay=%d:all=1,apad[s];'
+                 '[s][1:a]amix=inputs=2:duration=shortest:normalize=0' % (RATE, int(SLOT_PAD * 1000))], seconds)
+    return full, music
+
+
+# ================================================================================================ MP3 framing
+
+_BITRATES = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
+_RATES = (44100, 48000, 32000, 0)
+
+
+def frame_length(header):
+    """The length in bytes of the MPEG-1 Layer III frame that starts with these 4 bytes, or 0 if it is not one."""
+    if len(header) < 4 or header[0] != 0xFF or header[1] & 0xFE != 0xFA:
+        return 0
+    bitrate, rate = _BITRATES[header[2] >> 4], _RATES[(header[2] >> 2) & 3]
+    if not bitrate or not rate:
+        return 0
+    return 144000 * bitrate // rate + ((header[2] >> 1) & 1)
+
+
+class Framer:
+    """Cuts an encoder's byte stream into whole MP3 frames, so every listener starts and resumes on a frame."""
+
+    def __init__(self):
+        self.pending = bytearray()
+
+    def feed(self, data):
+        """(bytes of whole frames, how many frames). Bytes that are not part of a frame are dropped."""
+        self.pending += data
+        frames, count, position, size = bytearray(), 0, 0, len(self.pending)
+        while position + 4 <= size:
+            length = frame_length(self.pending[position:position + 4])
+            if not length:
+                position += 1          # not at a frame (a tag, or noise): look for the next sync
+                continue
+            if position + length > size:
+                break
+            frames += self.pending[position:position + length]
+            position, count = position + length, count + 1
+        del self.pending[:position]
+        return bytes(frames), count
+
+
+# ================================================================================================ listeners
+
+class Listener:
+    """One connected device on one variant. `read` blocks for the next frames; a reader that falls behind loses
+    the oldest first."""
+
+    def __init__(self, variant, name):
+        self.variant, self.name = variant, name
+        self.joined = time.time()
+        self.chunks, self.size, self.dropped = collections.deque(), 0, 0
+        self.condition = threading.Condition()
+        self.closed = False
+
+    def push(self, chunk, limit):
+        with self.condition:
+            self.chunks.append(chunk)
+            self.size += len(chunk)
+            while self.size > limit and len(self.chunks) > 1:
+                self.size -= len(self.chunks.popleft())
+                self.dropped += 1
+            self.condition.notify()
+
+    def read(self, timeout):
+        """Frames, b'' when nothing came within `timeout`, or None once the stream has ended."""
+        with self.condition:
+            if not self.chunks and not self.closed:
+                self.condition.wait(timeout)
+            if self.chunks:
+                data = b''.join(self.chunks)
+                self.chunks.clear()
+                self.size = 0
+                return data
+            return None if self.closed else b''
+
+    def close(self):
+        with self.condition:
+            self.closed = True
+            self.condition.notify_all()
+
+
+class Variant:
+    def __init__(self, name):
+        self.name = name
+        self.process = None
+        self.frames = 0
+        self.marks = collections.deque(maxlen=400)      # (frames so far, monotonic time) per broadcast
+        self.listeners = []
+
+
+# ================================================================================================ one stream
+
+WAITING = object()
+
+
+class Stream:
+    def __init__(self, key, station, tracks, skipped, library, idle_seconds=IDLE_SECONDS, on_stop=None, seed=None):
+        self.key, self.library, self.idle_seconds, self.on_stop = key, library, idle_seconds, on_stop
+        self.station = station_engine.normalize(station)
+        self.name = self.station['name']
+        self.skipped = skipped
+        self.program = station_engine.Program(self.station, tracks, seed=seed)
+        self.directory = Path(tempfile.mkdtemp(prefix='listening-station-'))
+        self.voice = Voice(self.directory)
+        self.variants = {name: Variant(name) for name in VARIANTS}
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.skip_track = threading.Event()
+        self.ready = queue.Queue(maxsize=1)
+        self.started, self.clock = time.time(), 0.
+        self.now = {'kind': 'starting'}
+        self.track_bytes = 0
+        self.reason = None
+        self.problems = collections.deque(maxlen=5)
+        self.attempts = self.fetched = 0
+        self.last_listener = time.monotonic()
+        setting = self.station['presenter']
+        self.speaks = setting['enabled'] and self.voice.configured()
+        self.presenter_note = ('the service has no presenter endpoints (PRESENTER_LLM_URL, PRESENTER_VOICE_URL); '
+                               'both variants carry music only' if setting['enabled'] and not self.speaks else '')
+
+    # ------------------------------------------------------------------------------------------- life cycle
+
+    def start(self, item=None, position=0., requested=None):
+        """Fetch the first track, then go on air. With `item` (a handoff) the station starts at that track,
+        `position` seconds in plus the time since `requested`; an item that is not in the station, or a position
+        past its end, starts the next track from its beginning. Returns {'item', 'position'}: where it started."""
+        requested = time.monotonic() if requested is None else requested
+        program = ffmpeg()
+        handed = None
+        if item is not None:
+            handed = next((track for track in self.program.candidates if track.get('id') == item), None)
+            try:
+                if handed is not None:
+                    self.program.play_next(handed)
+            except ValueError:
+                handed = None
+        first = None
+        for _ in range(START_ATTEMPTS):
+            track = self.program.next()
+            if track is None:
+                break
+            entry = self._fetched(track)
+            if entry is None:
+                continue
+            if handed is not None and track.get('id') == handed['id']:
+                handed = None
+                entry['seek'] = max(0., position) + time.monotonic() - requested
+                duration = self._duration(entry['path'], track)
+                if duration is not None and entry['seek'] >= duration:
+                    entry['path'].unlink(missing_ok=True)
+                    continue
+            first = entry
+            break
+        if first is None:
+            shutil.rmtree(self.directory, ignore_errors=True)
+            raise StreamError('no track of this station could be fetched from the library')
+        try:
+            for variant in self.variants.values():
+                variant.process = subprocess.Popen(
+                    [program, '-nostdin', '-loglevel', 'error', '-f', 's16le', '-ar', str(RATE), '-ac', str(CHANNELS),
+                     '-i', 'pipe:0', '-c:a', 'libmp3lame', '-b:a', '%dk' % BITRATE, '-write_xing', '0',
+                     '-id3v2_version', '0', '-flush_packets', '1', '-f', 'mp3', 'pipe:1'],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+            self._decoder(first)
+        except OSError:
+            self.stop('ffmpeg could not start')
+            raise StreamError('station streams need a working ffmpeg on the service') from None
+        for variant in self.variants.values():
+            threading.Thread(target=self._encoded, args=(variant,), name='station-' + variant.name, daemon=True).start()
+        threading.Thread(target=self._programme, args=(first,), name='station-programme', daemon=True).start()
+        threading.Thread(target=self._prepare, name='station-prepare', daemon=True).start()
+        log.info('station:%s on air (%d tracks, %d sources skipped)', self.key, len(self.program.candidates),
+                 len(self.skipped))
+        return {'item': first['item'].get('id'), 'position': round(first['seek'], 1)}
+
+    def stop(self, reason='stopped'):
+        with self.lock:
+            if self.stopped.is_set():
+                return
+            self.reason = reason
+            self.stopped.set()
+            listeners = [listener for variant in self.variants.values() for listener in variant.listeners]
+            for variant in self.variants.values():
+                variant.listeners = []
+        self.skip_track.set()
+        for listener in listeners:
+            listener.close()
+        for variant in self.variants.values():
+            if variant.process:
+                try:
+                    variant.process.terminate()
+                except OSError:
+                    pass
+        threading.Thread(target=self._cleanup, daemon=True).start()
+        log.info('station:%s off air: %s', self.key, reason)
+        if self.on_stop:
+            try:
+                self.on_stop(self)
+            except Exception:
+                log.exception('station:%s stop hook failed', self.key)
+
+    def _cleanup(self):
+        for variant in self.variants.values():
+            if variant.process:
+                try:
+                    variant.process.wait(5)
+                except subprocess.TimeoutExpired:
+                    variant.process.kill()
+        while True:
+            try:
+                self._discard(self.ready.get_nowait())
+            except queue.Empty:
+                break
+        time.sleep(1)
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def skip(self):
+        self.skip_track.set()
+
+    # ------------------------------------------------------------------------------------------- listeners
+
+    def join(self, variant, name):
+        listener = Listener(variant, name)
+        with self.lock:
+            if self.stopped.is_set() or variant not in self.variants:
+                raise StreamError('station:%s is not on air' % self.key)
+            if sum(len(v.listeners) for v in self.variants.values()) >= MAX_LISTENERS:
+                raise StreamError('station:%s has all its listeners' % self.key)
+            self.variants[variant].listeners.append(listener)
+        return listener
+
+    def leave(self, listener):
+        listener.close()
+        with self.lock:
+            listeners = self.variants[listener.variant].listeners
+            if listener in listeners:
+                listeners.remove(listener)
+            self.last_listener = time.monotonic()
+
+    def listeners(self):
+        with self.lock:
+            return sum(len(variant.listeners) for variant in self.variants.values())
+
+    def _encoded(self, variant):
+        """Read one encoder's MP3 and hand whole frames to that variant's listeners."""
+        framer, limit = Framer(), BACKLOG_SECONDS * BITRATE * 125
+        output = variant.process.stdout
+        while True:
+            try:
+                data = output.read(4096)
+            except (OSError, ValueError):
+                data = b''
+            if not data:
+                break
+            frames, count = framer.feed(data)
+            if not count:
+                continue
+            with self.lock:
+                variant.frames += count
+                variant.marks.append((variant.frames, time.monotonic()))
+                listeners = list(variant.listeners)
+            for listener in listeners:
+                listener.push(frames, limit)
+        self.stop('the %s encoder ended' % variant.name)
+
+    # ------------------------------------------------------------------------------------------- preparation
+
+    def _fetched(self, track):
+        """The track on disk as a programme entry, or None when the library did not give it."""
+        self.attempts += 1
+        path = self.directory / ('track-%d' % self.attempts)
+        if not self.library.fetch(track.get('id'), path, self.stopped.is_set):
+            path.unlink(missing_ok=True)
+            self.problems.append('could not fetch %s from the library' % self._title(track))
+            return None
+        self.fetched += 1
+        return {'item': track, 'path': path, 'seek': 0., 'decoder': None, 'slot': None, 'closed': False,
+                'number': self.fetched, 'cancel': threading.Event()}
+
+    def _duration(self, path, track):
+        probe = ffmpeg('ffprobe')
+        if probe:
+            try:
+                result = subprocess.run([probe, '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0',
+                                         str(path)], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+                return float(result.stdout.strip())
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        duration = track.get('duration')
+        return float(duration) if isinstance(duration, (int, float)) and duration > 0 else None
+
+    def _decoder(self, entry):
+        seek = ['-ss', '%.3f' % entry['seek']] if entry['seek'] > 0 else []
+        entry['decoder'] = subprocess.Popen(
+            [ffmpeg(), '-nostdin', '-loglevel', 'error', *seek, '-i', str(entry['path']), '-vn', '-f', 's16le',
+             '-ar', str(RATE), '-ac', str(CHANNELS), 'pipe:1'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def _discard(self, entry):
+        if not isinstance(entry, dict):
+            return
+        with self.lock:
+            entry['closed'] = True
+        decoder = entry.get('decoder')
+        if decoder:
+            decoder.kill()
+            decoder.stdout.close()
+            decoder.wait()
+        entry['path'].unlink(missing_ok=True)
+
+    def _prepare(self):
+        """Keep the next track on disk with its decoder started, and its presenter slot in the making, while the
+        current one plays. The queue holds one entry: the look-ahead is one track."""
+        while not self.stopped.is_set():
+            if self.ready.full():
+                self.stopped.wait(.1)
+                continue
+            track = self.program.next()
+            if track is None:
+                self.ready.put(None)                    # the station's last track is already queued or playing
+                return
+            entry = self._fetched(track)
+            if entry is None:
+                self.stopped.wait(RETRY_SECONDS)
+                continue
+            try:
+                self._decoder(entry)
+            except (OSError, StreamError):
+                self._discard(entry)
+                continue
+            every = self.station['presenter']['budget']['every_tracks']
+            # As on the desktop: the first track end is a slot, then every `every_tracks` ends.
+            if self.speaks and (entry['number'] - 2) % every == 0:
+                threading.Thread(target=self._slot, args=(entry,), name='station-presenter', daemon=True).start()
+            self.ready.put(entry)
+            if self.stopped.is_set():
+                self._discard(entry)
+
+    def _slot(self, entry):
+        """Prepare the slot before `entry`. It airs only if it is whole when the track change comes."""
+        item = entry['item']
+        cancel = entry['cancel']
+        record = {'origin': 'jellyfin', 'item_id': item.get('id')}
+        try:
+            segment, drop = self.voice.prepare_slot(self.station, item, record, timeout=PRESENTER_TIMEOUT, cancel=cancel)
+        except Exception:
+            segment, drop = None, ('presenter failed', ())
+        if drop:
+            self.voice.record_drop(*drop)
+        if not segment:
+            return
+        try:
+            full, music = render_slot(segment['_audio_path'], segment['duration'])
+        except (OSError, subprocess.SubprocessError, StreamError):
+            self.voice.record_drop('voice could not be mixed', segment.get('sources', ()))
+            return
+        finally:
+            self.voice.discard(segment)
+        with self.lock:
+            if entry['closed']:
+                self.voice.record_drop('not ready before the track change', segment.get('sources', ()))
+            else:
+                entry['slot'] = {'full': full, 'music': music, 'segment': segment}
+
+    # ------------------------------------------------------------------------------------------- the programme clock
+
+    def _programme(self, entry):
+        self._origin, self._written = time.monotonic(), 0
+        silence = bytes(TICK_BYTES)
+        try:
+            while not self.stopped.is_set():
+                if entry is WAITING:
+                    try:
+                        entry = self.ready.get_nowait()
+                    except queue.Empty:
+                        self.now = {'kind': 'waiting'}
+                        self._emit(silence, silence)    # the next track is not here yet: the clock runs on silence
+                        continue
+                if entry is None:
+                    self.stop('the station played its last track')
+                    return
+                try:
+                    self._air(entry)
+                finally:
+                    self._discard(entry)
+                entry = WAITING
+        except (OSError, ValueError):
+            self.stop('an encoder stopped taking audio')
+
+    def _emit(self, full, music):
+        """One step of the clock: the same number of samples to both encoders, then wait for real time."""
+        with self.lock:
+            now = time.monotonic()
+            if any(variant.listeners for variant in self.variants.values()):
+                self.last_listener = now
+            idle = now - self.last_listener > self.idle_seconds
+        if idle:
+            self.stop('nobody listened for %d s' % self.idle_seconds)
+        self.variants['full'].process.stdin.write(full)
+        self.variants['music'].process.stdin.write(music)
+        self._written += len(full)
+        self.clock = self._written / BYTES_PER_SECOND
+        wait = self._origin + self.clock - time.monotonic()
+        if wait > 0:
+            self.stopped.wait(wait)
+        elif wait < -1:
+            self._origin -= wait                         # stalled for over a second: do not catch up in a burst
+
+    def _air(self, entry):
+        item = entry['item']
+        with self.lock:
+            slot, entry['closed'] = entry['slot'], True  # a slot still in the making is dropped: music goes first
+        entry['cancel'].set()
+        if slot:
+            self.now = {'kind': 'presenter', 'next': item.get('id')}
+            self.voice.record_played(slot['segment'])
+            full, music = slot['full'], slot['music']
+            for start in range(0, len(full), TICK_BYTES):
+                if self.stopped.is_set():
+                    return
+                self._emit(full[start:start + TICK_BYTES], music[start:start + TICK_BYTES])
+        self.skip_track.clear()
+        self.track_bytes = 0
+        self.now = {'kind': 'track', 'item': item.get('id'), 'title': str(item.get('name') or ''),
+                    'artist': str(item.get('artist') or ''), 'album': str(item.get('album') or ''),
+                    'seek': entry['seek']}
+        output = entry['decoder'].stdout
+        while not self.skip_track.is_set():
+            chunk = output.read(TICK_BYTES)
+            chunk = chunk[:len(chunk) - len(chunk) % FRAME]
+            if not chunk:
+                break
+            self._emit(chunk, chunk)
+            self.track_bytes += len(chunk)
+        if not self.track_bytes and not self.stopped.is_set():
+            self.problems.append('could not decode %s' % self._title(item))
+
+    @staticmethod
+    def _title(item):
+        return ' — '.join(part for part in (str(item.get('artist') or ''), str(item.get('name') or '')) if part) or 'a track'
+
+    # ------------------------------------------------------------------------------------------- status
+
+    def offset_ms(self):
+        """How far apart the two variants' encoded outputs are, measured on the service: the time between the
+        moments each variant reached the same MP3 frame. None until both have produced audio."""
+        with self.lock:
+            full, music = list(self.variants['full'].marks), list(self.variants['music'].marks)
+        if not full or not music:
+            return None
+        behind, ahead = (full, music) if full[-1][0] <= music[-1][0] else (music, full)
+        frames, moment = behind[-1]
+        reached = next((at for count, at in ahead if count >= frames), None)
+        if reached is None:
+            return None
+        return round(abs(moment - reached) * 1000, 1)
+
+    def status(self):
+        """What a listener hears now: `item` and `position` (seconds into it) are those of the audio going out."""
+        now = dict(self.now)
+        track = now['kind'] == 'track'
+        value = {'playing': not self.stopped.is_set(), 'station': self.name, 'title': now.get('title', ''),
+                 'artist': now.get('artist', ''), 'album': now.get('album', ''),
+                 'item': now.get('item') if track else None,
+                 'position': round(now['seek'] + self.track_bytes / BYTES_PER_SECOND, 1) if track else 0.,
+                 'listeners': self.listeners(), 'now': now['kind'], 'on_air_seconds': round(self.clock, 1),
+                 'end_policy': self.station['end_policy'],
+                 'same_programme': True, 'variant_offset_ms': self.offset_ms(),
+                 'presenter': {'enabled': self.station['presenter']['enabled'], 'note': self.presenter_note,
+                               'segments': [{k: v for k, v in segment.items() if not k.startswith('_') and k != 'sources'}
+                                            for segment in self.voice.segments[-5:]]},
+                 'problems': list(self.problems)}
+        if self.stopped.is_set():
+            value['reason'] = self.reason
+        return value
+
+    def streams(self):
+        return {variant: stream_path(self.key, variant) for variant in VARIANTS}
+
+
+def stream_path(key, variant):
+    return '/stream/%s/%s.mp3' % (key, variant)
+
+
+# ================================================================================================ all streams
+
+def split_sources(station):
+    """(sources that may leave, [{'source_id', 'name', 'reason'}] for the rest). No URL of a skipped source."""
+    leaving, skipped = [], []
+    for source in station.get('sources', []):
+        reference = source.get('reference') if isinstance(source.get('reference'), dict) else {}
+        label = str(source.get('source_id') or source.get('id') or 'source')
+        name = str(source.get('name') or reference.get('name') or label)
+        if not station_engine.may_leave(source):
+            skipped.append({'source_id': label, 'name': name, 'reason': LIBRARY_REASON})
+        elif not ITEM_ID.fullmatch(str(reference.get('id'))):
+            skipped.append({'source_id': label, 'name': name, 'reason': 'its library reference is not an item id'})
+        else:
+            leaving.append(source)
+    return leaving, skipped
+
+
+class Stations:
+    """The streams on air, by station id (a saved station's id, or handoff-<session>)."""
+
+    def __init__(self, library=None, idle_seconds=IDLE_SECONDS, on_stop=None):
+        self.library = library or Library()
+        self.idle_seconds, self.on_stop = idle_seconds, on_stop
+        self.lock = threading.Lock()
+        self.streams = {}
+        self.ended = {}                 # key -> why the last stream of that key ended
+
+    def get(self, key):
+        with self.lock:
+            stream = self.streams.get(key)
+            if stream is not None and stream.stopped.is_set():
+                self.ended[key] = stream.reason
+                del self.streams[key]
+                stream = None
+            return stream
+
+    def start(self, key, station, item=None, position=0., requested=None):
+        """Put `station` on air under `key`: (stream, where it started). Raises StreamError, whose `skipped` lists
+        the sources left out, with a reason that can be shown. A key already on air is replaced."""
+        leaving, skipped = split_sources(station)
+        try:
+            if not leaving:
+                raise StreamError('no source of this station may leave the machine: only the owner\'s library '
+                                  'reaches a station stream')
+            if not self.library.configured():
+                raise StreamError('the library is not configured on the service (JELLYFIN_URL, JELLYFIN_TOKEN, '
+                                  'JELLYFIN_USER_ID)')
+            ffmpeg()
+            tracks, seen = [], set()
+            for source in leaving:
+                for track in self.library.tracks(source['reference']):
+                    if track['id'] not in seen:
+                        seen.add(track['id'])
+                        tracks.append(track)
+            if not tracks:
+                raise StreamError('its library sources hold no playable track')
+            with self.lock:
+                live = [k for k, s in self.streams.items() if not s.stopped.is_set() and k != key]
+            if len(live) >= MAX_STREAMS:
+                raise StreamError('the service already runs %d station streams; stop one first' % MAX_STREAMS)
+            stream = Stream(key, dict(station, sources=leaving, fallbacks=[]), tracks, skipped, self.library,
+                            self.idle_seconds, self.on_stop)
+            starts = stream.start(item, position, requested)
+        except StreamError as error:
+            error.skipped = skipped
+            raise
+        with self.lock:
+            older, self.streams[key] = self.streams.get(key), stream
+            self.ended.pop(key, None)
+        if older is not None:
+            older.stop('replaced by a new start')
+        return stream, starts
+
+    def stop(self, key, reason='stopped'):
+        stream = self.get(key)
+        if stream is None:
+            return False
+        stream.stop(reason)
+        self.get(key)
+        return True
+
+    def close(self):
+        with self.lock:
+            streams = list(self.streams.values())
+        for stream in streams:
+            stream.stop('the service is shutting down')
