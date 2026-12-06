@@ -25,6 +25,7 @@ Set LISTENING_O16S_BED_IDS=a,b to measure fewer beds (not for acceptance runs).
 """
 import importlib.util
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -972,7 +973,11 @@ class Documentation(unittest.TestCase):
         sections = changelog.split('\n## ')
         for section in sections:
             head = section.splitlines()[0] if section.splitlines() else ''
-            if head.startswith('[Unreleased]') or head.startswith('[2.10.0]') or head.startswith('[3.0.0]') or head.startswith('[2.9.3]'):
+            # Revision at release (2026-12-06, integration owner): "the release that shipped it" was a guessed list
+            # (2.9.3, 2.10.0, 3.0.0) and O16S ships in 2.12.0. Any release after 2.9.2 counts, as in O16A; the
+            # required content (Headphones, spatial, mono) is unchanged.
+            version = re.match(r'\[(\d+)\.(\d+)\.(\d+)\]', head)
+            if head.startswith('[Unreleased]') or (version and tuple(map(int, version.groups())) > (2, 9, 2)):
                 text = section.lower()
                 if 'headphones' in text and 'spatial' in text and 'mono' in text:
                     return
