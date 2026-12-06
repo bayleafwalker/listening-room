@@ -73,6 +73,16 @@ class VistaPlacement(unittest.TestCase):
         self.assertEqual(self.backend.vista_moves, ['popped'])
         self.assertNotIn('vista_placement', self.controller.settings)
 
+    def test_settings_take_the_values_flat_too(self):
+        import session_service
+        service = session_service.Service(self.controller)
+        service.execute('settings', {'video_placement': 'popped'})
+        self.controller.worker.submit(lambda: None).result(timeout=5)
+        self.assertEqual(self.controller.settings['video_placement'], 'popped')
+        service.execute('settings', {'values': {'video_placement': 'window'}})
+        self.controller.worker.submit(lambda: None).result(timeout=5)
+        self.assertEqual(self.controller.settings['video_placement'], 'window')
+
 
 if __name__ == '__main__':
     unittest.main()

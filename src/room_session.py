@@ -3187,7 +3187,11 @@ class Controller:
 
     @action('settings')
     def _act_settings(self, args):
-        return self.apply_settings(args.get('values') or {})
+        # {'values': {...}}; a flat {'video_placement': ...} (the settings themselves) is read the same way.
+        values = args.get('values')
+        if values is None:
+            values = {key: value for key, value in args.items() if not key.startswith('_')}
+        return self.apply_settings(values or {})
 
     @action('online')
     def _act_online(self, args):
