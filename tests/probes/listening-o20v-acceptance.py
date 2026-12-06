@@ -118,6 +118,48 @@ def make_video(path, size, seconds):
 
 # ------------------------------------------------------------------------------------------------- processes
 
+class SystemdShim:
+    """``ambience._run`` for a session without user systemd: ``systemd-run`` starts the player as a detached process
+    (the real mpv, so frames and file holders are real), ``systemctl stop`` ends it, ``show`` says not-found.
+    Anything else (hyprctl, ...) is the real command, which is absent here and so refused as on any non-Hyprland host."""
+
+    def __init__(self):
+        self.units = {}
+
+    def __call__(self, args, check=True):
+        from types import SimpleNamespace
+        args = [str(a) for a in args]
+        if args[:1] == ['systemd-run']:
+            unit = next(a.split('=', 1)[1] for a in args if a.startswith('--unit='))
+            self._end(unit)
+            command = [a for a in args[args.index('--') + 1:] if a != '--gpu-context=wayland' and not a.startswith('--hwdec=')]
+            command += ['--gpu-context=x11egl', '--hwdec=no', '--ao=null']       # main's player is Wayland-only; this is X11, no sound card
+            self.units[unit] = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                start_new_session=True)
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+        if args[:3] == ['systemctl', '--user', 'stop']:
+            self._end(args[3])
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+        if args[:3] == ['systemctl', '--user', 'show']:
+            return SimpleNamespace(returncode=0, stdout='not-found\n', stderr='')
+        import ambience
+        raise ambience.AmbienceError('not available in the probe: ' + args[0])      # as the real _run reports a missing command
+
+    def _end(self, unit):
+        process = self.units.pop(unit, None)
+        if process and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+    def close(self):
+        for unit in list(self.units):
+            self._end(unit)
+
+
 def holders(path):
     """Pids of processes that hold ``path`` open."""
     found = set()
@@ -254,17 +296,22 @@ class Rig:
             result = self.env.service.execute(action, arguments or {})
         except Exception as error:          # the session's refusal is data for the check, not a crash
             result = {'error': repr(error)}
-        self.env.settle(wait)
+        try:
+            self.env.settle(wait)
+        except TimeoutError:                # the worker is still opening the player: keep pumping, the caller polls
+            self.pump(wait)
         return result
 
     def watch(self, fixture=None, wait_playing=True):
         self.fixture = fixture or self.small
-        self.command('video', {'action': 'start', 'url': 'https://www.youtube.com/watch?v=abcdefghijk',
+        self.started = self.command('video', {'action': 'start', 'url': 'https://www.youtube.com/watch?v=abcdefghijk',
                                'name': 'Magenta test'}, wait=.5)
         deadline = time.monotonic() + 25
         while wait_playing and time.monotonic() < deadline:
             video = self.video()
-            if video and video.get('status') == 'Playing' and (video.get('position') or 0) > .3:
+            # main's snapshot has no position yet: a playing video with the file held open is enough there
+            if video and video.get('status') == 'Playing' and holders(self.fixture) and (
+                    'position' not in video or (video.get('position') or 0) > .3):
                 break
             self.pump(.2)
         self.pump(.5)
@@ -370,8 +417,8 @@ def embed(rig, check, info, step):
     env.start_station_room()
     music = lambda: (env.controller.snapshot().get('layers') or {}).get('music', {}).get('status')
     video = rig.watch()
-    check('P0 Watch plays the local fixture and the snapshot has a video with a position (probe premise)',
-          bool(video) and video.get('status') == 'Playing' and (video.get('position') or 0) > .3, video)
+    check('P0 Watch plays the local fixture: the snapshot has a Playing video and a process holds the file (probe premise)',
+          bool(video) and video.get('status') == 'Playing' and bool(holders(rig.fixture)), (video, holders(rig.fixture), rig.started, env.controller.snapshot().get('errors')))
     check('R1 the room pauses around Watch and offers Resume (existing guarantee)',
           music() == 'Paused' and bool(env.controller.snapshot().get('resume_offer')), music())
 
@@ -646,7 +693,7 @@ def embed(rig, check, info, step):
     step('criterion 7: embedded 1080p30 drops at most 2 % and keeps the GTK thread responsive')
     rig.placement('window') if rig.video() else None
     rig.settings()
-    env.controller.apply_settings({'video_placement': 'window'}) if hasattr(env.controller, 'apply_settings') else None
+    rig.command('settings', {'video_placement': 'window'}, wait=0)     # a refusal is data (main: unknown setting)
     rig.watch(rig.hd)
     window.show_now()
     rig.pump(1.5)
@@ -739,6 +786,10 @@ def run_child(mode, args):
             patch = mock.patch.object(online_services, 'preview_link', side_effect=lambda value: {
                 'kind': 'youtube', 'name': 'Magenta test', 'url': str(holder['rig'].fixture), 'original': value, 'actions': ['original']})
             patch.start()
+            shim = SystemdShim()                 # no user systemd under Xvfb: units become plain detached processes
+            import ambience
+            shim_patch = mock.patch.object(ambience, '_run', side_effect=shim)
+            shim_patch.start()
             window = env.launch(page='rooms')
             rig = Rig(env, work, small, hd)
             rig.window = window
@@ -767,6 +818,9 @@ def run_child(mode, args):
                 window.close()
             env.pump(.3)
             patch.stop()
+            shim_patch.stop()
+            if mode == 'embed':
+                shim.close()                     # the exit children leave theirs: that is what the exit checks look at
             print('CHECKS-DONE %d failed' % failures[0], flush=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)

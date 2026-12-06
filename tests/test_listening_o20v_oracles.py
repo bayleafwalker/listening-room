@@ -253,7 +253,11 @@ class Env(unittest.TestCase):
         self.controller.refresh()
 
     def run_command(self, action, arguments=None):
-        result = self.service.execute(action, arguments or {})
+        try:
+            result = self.service.execute(action, arguments or {})
+        except Exception as error:      # the session's refusal is data: the assertions after it fail with its text
+            result = {'error': str(error)}
+            self.refusals = getattr(self, 'refusals', []) + [str(error)]
         self.settle()
         return result
 
@@ -282,25 +286,25 @@ class Placement(Env):
         self.assertEqual(self.setting(), 'window', 'the remembered placement defaults to the main window')
         video = self.watch()
         self.assertEqual(placement_document_ok(video), [])
-        self.assertEqual(video['placement'], 'window')
+        self.assertEqual((video or {}).get('placement'), 'window')
 
     def test_one_toggle_moves_both_ways_without_restarting(self):               # criteria 2, 6
         self.watch()
         before = self.starts()
         self.placement('popped')
-        self.assertEqual(self.video()['placement'], 'popped')
+        self.assertEqual((self.video() or {}).get('placement'), 'popped')
         self.assertEqual(self.video()['status'], 'Playing', 'popping out does not pause or stop')
         self.placement('window')
-        self.assertEqual(self.video()['placement'], 'window')
+        self.assertEqual((self.video() or {}).get('placement'), 'window')
         self.assertEqual(self.starts(), before,
                          'moving the video must not start it again (no second decoder, no restart)')
 
     def test_toggle_value_flips_the_placement(self):                           # criterion 2: one toggle
         self.watch()
         self.placement('toggle')
-        self.assertEqual(self.video()['placement'], 'popped')
+        self.assertEqual((self.video() or {}).get('placement'), 'popped')
         self.placement('toggle')
-        self.assertEqual(self.video()['placement'], 'window')
+        self.assertEqual((self.video() or {}).get('placement'), 'window')
 
     def refused(self, value):
         with self.assertRaises(sessions.SessionError) as caught:
@@ -320,16 +324,16 @@ class Placement(Env):
         self.run_command('video', {'action': 'stop'})
         self.assertIsNone(self.video())
         self.assertEqual(self.setting(), 'popped', 'Stop does not forget the placement')
-        self.assertEqual(self.watch()['placement'], 'popped', 'the next video opens popped out')
+        self.assertEqual((self.watch() or {}).get('placement'), 'popped', 'the next video opens popped out')
         self.controller.close()
         self.start_controller()                                                  # a new launch, same state folder
         self.assertEqual(self.setting(), 'popped')
-        self.assertEqual(self.watch()['placement'], 'popped')
+        self.assertEqual((self.watch() or {}).get('placement'), 'popped')
 
     def test_the_setting_is_a_setting(self):                                    # criterion 3: Preferences writes it
         self.run_command('settings', {'values': {'video_placement': 'popped'}})
         self.assertEqual(self.setting(), 'popped')
-        self.assertEqual(self.watch()['placement'], 'popped')
+        self.assertEqual((self.watch() or {}).get('placement'), 'popped')
         with self.assertRaises(Exception):
             self.service.execute('settings', {'values': {'video_placement': 'floating'}})
 
@@ -352,9 +356,12 @@ class Placement(Env):
     def test_rapid_toggles_settle_on_the_last_request_and_start_once(self):      # criterion 2 (adversarial)
         self.watch()
         for index in range(25):
-            self.service.execute('video', {'action': 'placement', 'placement': 'popped' if index % 2 == 0 else 'window'})
+            try:
+                self.service.execute('video', {'action': 'placement', 'placement': 'popped' if index % 2 == 0 else 'window'})
+            except sessions.SessionError:       # main refuses the action: the assertions below fail with the evidence
+                pass
         self.settle()
-        self.assertEqual(self.video()['placement'], 'popped', 'the last request (index 24) asked for popped')
+        self.assertEqual((self.video() or {}).get('placement'), 'popped', 'the last request (index 24) asked for popped')
         self.assertEqual(len(self.starts()), 1)
 
     def test_pop_out_during_seek_keeps_the_seek(self):                         # criterion 2 (adversarial)
@@ -364,7 +371,7 @@ class Placement(Env):
         self.run_command('video', {'action': 'seek', 'position': 42.})
         self.placement('popped')
         self.run_command('video', {'action': 'seek', 'position': 43.})
-        self.assertEqual(self.video()['placement'], 'popped')
+        self.assertEqual((self.video() or {}).get('placement'), 'popped')
         self.assertEqual(self.video()['status'], 'Playing')
 
     def test_move_while_paused_stays_paused(self):                              # criterion 4 (adversarial)
@@ -386,7 +393,7 @@ class Placement(Env):
         self.settle()
         video = self.video()
         if video is not None:       # a room change may end Watch (as Leave does); if it does not, nothing moved
-            self.assertEqual(video['placement'], 'popped', 'a room change does not move the video')
+            self.assertEqual((video or {}).get('placement'), 'popped', 'a room change does not move the video')
             self.assertEqual(len(self.starts()), 1)
         self.assertEqual(self.setting(), 'popped')
 

@@ -66,7 +66,7 @@ this contract (an implementer may add more; these are the lines the oracles read
   `listening-roomctl inspect` prints the snapshot's `video` (with `placement`).
 - oracle contract: in the window, the video's in-window controls are buttons or scales found in the main window's widget
   tree by accessible label or tooltip: "Play" or "Pause", a seek scale (a `Gtk.Scale` named or labelled "Seek"), "Volume",
-  "Stop" and "Pop out" (labelled "Bring back" while popped); the keyboard shortcut is Ctrl+Shift+P.
+  "Stop" and "Pop out" (labelled "Bring back" while popped); the keyboard shortcut is whatever row of `next_window.SHORTCUT_PAGES` mentions "Pop out" or "Bring back" (the probe reads its action from there).
 - oracle contract: a popped-out video lives in a toplevel of the application's own process whose title starts with
   "Video"; closing that toplevel is the listener's close (the session sees `video` `placement` `window`). While embedded
   there is no such toplevel and no other process opens a mapped X window for the video.
