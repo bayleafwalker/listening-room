@@ -504,10 +504,14 @@ def _start_in_window(value, cancel_event, generation, video_placement):
     device = next((option.split('=', 1)[1] for option in audio_devices.player_options()
                    if option.startswith('--audio-device=')), 'auto')
     audio = _video_audio()
+    placement = video_placement if video_placement in ('window', 'popped') else 'window'
     try:
         for name, setting in (('audio-device', device), ('volume', audio.get('volume', 100)),
                               ('mute', bool(audio.get('muted', False))), ('force-media-title', item['name']),
-                              ('user-data/listening/placement', video_placement if video_placement in ('window', 'popped') else 'window')):
+                              ('user-data/listening/placement', placement),
+                              # Nothing of the last video is reported for this one (the window refreshes it).
+                              ('user-data/listening/report', json.dumps({'placement': placement, 'rendering': False,
+                                                                         'frames': {'shown': 0, 'dropped': 0}}))):
             mpv_ipc.call(host, ['set_property', name, setting], 2)
         cancelled()
         try:

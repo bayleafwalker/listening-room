@@ -126,6 +126,7 @@ class EmbeddedPlayer(GObject.Object):
         self._drain_queued = False
         self._report_source = 0
         self._report_last = None
+        self._entry = None
         self._lockfile = None
         lock = os.open(runtime / 'video-window.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
@@ -274,8 +275,7 @@ class EmbeddedPlayer(GObject.Object):
                     self.state[key] = value
                     changed = True
             elif kind == 'start-file':
-                self.rendered = self.skipped = 0
-                self.last_move = None
+                self._new_entry()
                 self.paintable.clear()
                 changed = True
         if changed:
@@ -298,9 +298,18 @@ class EmbeddedPlayer(GObject.Object):
         self._publish()
         return True
 
+    def _new_entry(self):
+        """Counters and the last move are per video: reset them once for each loaded entry."""
+        entry = self.mpv.get('playlist/0/id')
+        if entry != self._entry:
+            self._entry = entry
+            self.rendered = self.skipped = 0
+            self.last_move = None
+
     def _publish(self):
         if self._closing:
             return
+        self._new_entry()       # also before the start-file event drains: never report the last video's counts
         dropped = self.mpv.get('frame-drop-count')
         report = {'placement': self.placement, 'rendering': self.visible and not self.state['idle'],
                   'frames': {'shown': self.rendered, 'dropped': int(dropped or 0), 'skipped': self.skipped},
