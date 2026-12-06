@@ -27,6 +27,7 @@
   yt-dlp,
   xvfb-run,
   dbus,
+  openssl,
   # Optional Jellyfin address for the packaged Feishin launcher. Empty leaves
   # the server for the user to add in the app.
   jellyfinUrl ? "",
@@ -166,6 +167,7 @@ stdenvNoCC.mkDerivation {
   nativeCheckInputs = [
     xvfb-run
     dbus
+    openssl # the O18M TLS oracles make a throwaway certificate
   ];
   checkPhase = ''
     runHook preCheck

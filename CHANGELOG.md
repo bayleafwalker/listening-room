@@ -20,6 +20,11 @@ All notable changes are recorded here. The format follows
   the clock and time zone; it still sends only captured metadata, with no place or coordinates.
 - `listening-roomctl inspect` reports `arrival`: the doorway's state and proposal, and the chimes' switch and log.
 
+### Fixed
+- The desktop link works with the deployed (TLS) service: it no longer tries to duplicate a TLS socket, which made it
+  exit at once. One loop now does every read and write on the link, and the link retries after any failure instead
+  of exiting.
+
 ## [2.10.0] - 2026-12-06
 
 ### Added

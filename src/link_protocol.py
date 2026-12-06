@@ -73,41 +73,58 @@ def _exact(stream, count):
     return data
 
 
+def read_frame(stream, expect_masked, assembled=0):
+    """(opcode, final, payload) of one frame. `assembled` is the size of the message fragments read so far."""
+    b0, b1 = _exact(stream, 2)
+    opcode, final, masked, length = b0 & 0x0F, bool(b0 & 0x80), bool(b1 & 0x80), b1 & 0x7F
+    if masked != expect_masked or b0 & 0x70:
+        raise ProtocolError('a frame with the wrong mask or reserved bits')
+    if length == 126:
+        length = int.from_bytes(_exact(stream, 2), 'big')
+    elif length == 127:
+        length = int.from_bytes(_exact(stream, 8), 'big')
+    control = opcode >= 8
+    if (control and (length > 125 or not final)) or (not control and length + assembled > MAX_FRAME):
+        raise ProtocolError('a frame that is too large')
+    key = _exact(stream, 4) if masked else None
+    data = _exact(stream, length)
+    if key:
+        data = bytes(b ^ key[i % 4] for i, b in enumerate(data))
+    return opcode, final, data
+
+
+class Assembler:
+    """Joins continuation fragments into messages. A control frame between fragments (RFC 6455 section 5.4) does
+    not disturb the message being assembled."""
+
+    def __init__(self):
+        self.payload, self.first = b'', None
+
+    def add(self, opcode, final, data):
+        """The finished (opcode, payload) of a data frame, or None while fragments are still expected."""
+        if (self.first is None) == (opcode == 0):
+            raise ProtocolError('a continuation frame out of order')
+        self.first = opcode if self.first is None else self.first
+        self.payload += data
+        if not final:
+            return None
+        message, self.payload, self.first = (self.first, self.payload), b'', None
+        return message
+
+
 def read_message(stream, expect_masked, on_ping):
     """(opcode, payload) of the next text or binary message, or (CLOSE, payload). Continuation fragments are joined;
-    a ping between them (RFC 6455 section 5.4 allows control frames there) is answered with `on_ping(payload)` and a
-    pong is skipped, without losing the fragments read so far. `expect_masked` is True on the server (clients must
-    mask) and False on the client."""
-    payload, first = b'', None
+    a ping between them is answered with `on_ping(payload)` and a pong is skipped, without losing the fragments read
+    so far. `expect_masked` is True on the server (clients must mask) and False on the client."""
+    assembler = Assembler()
     while True:
-        b0, b1 = _exact(stream, 2)
-        opcode, final, masked, length = b0 & 0x0F, bool(b0 & 0x80), bool(b1 & 0x80), b1 & 0x7F
-        if masked != expect_masked or b0 & 0x70:
-            raise ProtocolError('a frame with the wrong mask or reserved bits')
-        if length == 126:
-            length = int.from_bytes(_exact(stream, 2), 'big')
-        elif length == 127:
-            length = int.from_bytes(_exact(stream, 8), 'big')
-        control = opcode >= 8
-        if (control and (length > 125 or not final)) or (not control and length + len(payload) > MAX_FRAME):
-            raise ProtocolError('a frame that is too large')
-        key = _exact(stream, 4) if masked else None
-        data = _exact(stream, length)
-        if key:
-            data = bytes(b ^ key[i % 4] for i, b in enumerate(data))
+        opcode, final, data = read_frame(stream, expect_masked, len(assembler.payload))
         if opcode == CLOSE:
             return CLOSE, data
         if opcode == PING:
             on_ping(data)
-            continue
-        if control:
-            continue                      # a pong, or a reserved control opcode: nothing to do
-        if (first is None) == (opcode == 0):
-            raise ProtocolError('a continuation frame out of order')
-        first = opcode if first is None else first
-        payload += data
-        if final:
-            return first, payload
+        elif opcode < 8 and (message := assembler.add(opcode, final, data)):
+            return message
 
 
 def read_head(stream, limit=64):

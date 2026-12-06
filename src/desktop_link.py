@@ -20,9 +20,11 @@ Without --service and --token-file it reads them from $XDG_CONFIG_HOME/listening
 """
 import argparse
 import base64
+import io
 import json
 import logging
 import os
+import queue
 from pathlib import Path
 import random
 import re
@@ -42,6 +44,7 @@ import station_engine
 
 FIRST_RETRY, LONGEST_RETRY = 1., 60.
 WRITE_SECONDS = 10       # a write to the service that takes longer drops the link
+TICK_SECONDS = .2       # how soon a queued frame (a response, a status) goes out
 MAX_REQUESTS = 4         # requests answered at once; more are refused as busy
 SESSION_TIMEOUT = 5
 ROOMS = {recipe['id'] for recipe in room_catalogue.RECIPES}
@@ -195,11 +198,15 @@ class Refused(OSError):
 
 
 class Link:
+    """The link to the service. One thread (the session loop) owns the socket and does every read and write on it,
+    so a TLS socket is never shared between threads. Others queue frames in `outbox`; the loop sends them within
+    TICK_SECONDS, each write bounded by WRITE_SECONDS, pings every PING_SECONDS and gives up after
+    SILENCE_SECONDS without a frame from the service."""
+
     def __init__(self, service, token, desktop):
         self.parts = protocol.service_url(service)
         self.token, self.desktop = token, desktop
-        self.lock = threading.Lock()          # guards writer; held for at most WRITE_SECONDS
-        self.writer = None
+        self.outbox = None
         self.slots = threading.BoundedSemaphore(MAX_REQUESTS)
         desktop.changed = self.status_changed
 
@@ -213,7 +220,7 @@ class Link:
                 error = 'the service closed the link'
             except Refused as refused:
                 error = str(refused)
-            except (OSError, EOFError, ValueError, ssl.SSLError) as failure:
+            except Exception as failure:      # anything at all: the link retries, it never exits (criterion 12)
                 error = failure.__class__.__name__ + (': ' + failure.strerror if getattr(failure, 'strerror', None) else '')
             if self.linked:
                 delay = FIRST_RETRY      # a link that was up is retried quickly again
@@ -223,65 +230,104 @@ class Link:
             delay = min(delay * 2, LONGEST_RETRY)
 
     def connect(self):
+        """The upgraded socket and any bytes that came after the HTTP head."""
         secure = self.parts.scheme in ('https', 'wss')
         port = self.parts.port or (443 if secure else 80)
         raw = socket.create_connection((self.parts.hostname, port), timeout=15)
-        if secure:
-            raw = ssl.create_default_context().wrap_socket(raw, server_hostname=self.parts.hostname)
-        key = base64.b64encode(os.urandom(16)).decode()
-        host = self.parts.hostname if ':' not in self.parts.hostname else '[%s]' % self.parts.hostname
-        if self.parts.port:
-            host += ':%d' % self.parts.port
-        raw.sendall(('GET %s/desktop/link HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
-                     'Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer %s\r\n'
-                     'User-Agent: listening-desktop-link\r\n\r\n'
-                     % (self.parts.path.rstrip('/'), host, key, self.token)).encode())
-        stream = raw.makefile('rb')
-        start, headers = protocol.read_head(stream)
-        if start.split()[1:2] != ['101']:
+        try:
+            if secure:
+                raw = ssl.create_default_context().wrap_socket(raw, server_hostname=self.parts.hostname)
+            key = base64.b64encode(os.urandom(16)).decode()
+            host = self.parts.hostname if ':' not in self.parts.hostname else '[%s]' % self.parts.hostname
+            if self.parts.port:
+                host += ':%d' % self.parts.port
+            raw.sendall(('GET %s/desktop/link HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                         'Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer %s\r\n'
+                         'User-Agent: listening-desktop-link\r\n\r\n'
+                         % (self.parts.path.rstrip('/'), host, key, self.token)).encode())
+            received = bytearray()
+            while b'\r\n\r\n' not in received:
+                chunk = raw.recv(4096)
+                if not chunk:
+                    raise EOFError('the connection closed before the HTTP head ended')
+                received += chunk
+                if len(received) > 65536:
+                    raise protocol.ProtocolError('an HTTP head that is too long')
+            head, _, rest = bytes(received).partition(b'\r\n\r\n')
+            start, headers = protocol.read_head(io.BytesIO(head + b'\r\n\r\n'))
+            if start.split()[1:2] != ['101']:
+                raise Refused('the service refused the link: ' + ' '.join(start.split()[1:])[:80])
+            if headers.get('sec-websocket-accept') != protocol.accept_key(key):
+                raise Refused('the service answered the upgrade wrongly')
+        except BaseException:
             raw.close()
-            raise Refused('the service refused the link: ' + ' '.join(start.split()[1:])[:80])
-        if headers.get('sec-websocket-accept') != protocol.accept_key(key):
-            raw.close()
-            raise Refused('the service answered the upgrade wrongly')
-        return raw, stream
+            raise
+        return raw, bytearray(rest)
 
     def session(self):
-        connection, stream = self.connect()
+        connection, buffer = self.connect()
         self.linked = True
-        closed = threading.Event()
-        writer = connection.dup()           # writes time out after WRITE_SECONDS; reads wait for SILENCE_SECONDS
-        writer.settimeout(WRITE_SECONDS)
+        outbox = self.outbox = queue.Queue()
+        assembler = protocol.Assembler()
         try:
-            with self.lock:
-                self.writer = writer
             self.send({'type': 'hello', 'protocol': protocol.PROTOCOL, 'status': self.desktop.status})
             log.info('linked to %s', self.parts.hostname)
-            threading.Thread(target=self.pinger, args=(closed,), daemon=True).start()
-            connection.settimeout(protocol.SILENCE_SECONDS)
+            heard = pinged = time.monotonic()
             while True:
-                opcode, payload = protocol.read_message(
-                    stream, False, lambda data: self.write(protocol.frame(protocol.PONG, data, mask=True)))
-                if opcode == protocol.CLOSE:
-                    return
-                if opcode != protocol.TEXT:
+                while True:                                   # writes, each bounded by WRITE_SECONDS
+                    try:
+                        data = outbox.get_nowait()
+                    except queue.Empty:
+                        break
+                    connection.settimeout(WRITE_SECONDS)
+                    connection.sendall(data)
+                while True:                                   # every whole frame already received
+                    stream = io.BytesIO(bytes(buffer))
+                    try:
+                        opcode, final, data = protocol.read_frame(stream, False, len(assembler.payload))
+                    except EOFError:
+                        break
+                    del buffer[:stream.tell()]
+                    if opcode == protocol.CLOSE:
+                        return
+                    if opcode == protocol.PING:
+                        outbox.put(protocol.frame(protocol.PONG, data, mask=True))
+                    elif opcode < 8 and (message := assembler.add(opcode, final, data)):
+                        self.received(*message)
+                now = time.monotonic()
+                if now - heard > protocol.SILENCE_SECONDS:
+                    raise TimeoutError('the service was silent for %d s' % protocol.SILENCE_SECONDS)
+                if now - pinged >= protocol.PING_SECONDS:
+                    pinged = now
+                    outbox.put(protocol.frame(protocol.PING, b'', mask=True))
+                if not outbox.empty():
                     continue
-                message = json.loads(payload)
-                if not (isinstance(message, dict) and message.get('type') == 'request'):
-                    continue
-                if self.slots.acquire(blocking=False):
-                    threading.Thread(target=self.answer, args=(message,), daemon=True).start()
-                else:
-                    self.respond(message, False, 'the desktop is busy; try again')
-        finally:
-            closed.set()
-            with self.lock:
-                self.writer = None
-            for end in (writer, connection):
+                connection.settimeout(TICK_SECONDS)
                 try:
-                    end.close()
-                except OSError:
-                    pass
+                    chunk = connection.recv(65536)
+                except (TimeoutError, ssl.SSLWantReadError):
+                    continue
+                if not chunk:
+                    return
+                heard = time.monotonic()
+                buffer += chunk
+        finally:
+            self.outbox = None
+            try:
+                connection.close()
+            except OSError:
+                pass
+
+    def received(self, opcode, payload):
+        if opcode != protocol.TEXT:
+            return
+        message = json.loads(payload)
+        if not (isinstance(message, dict) and message.get('type') == 'request'):
+            return
+        if self.slots.acquire(blocking=False):
+            threading.Thread(target=self.answer, args=(message,), daemon=True).start()
+        else:
+            self.respond(message, False, 'the desktop is busy; try again')
 
     def answer(self, message):
         try:
@@ -294,27 +340,13 @@ class Link:
         reply['result' if ok else 'error'] = value
         self.send(reply)
 
-    def write(self, data):
-        with self.lock:
-            if self.writer is None:
-                return
-            try:
-                self.writer.sendall(data)
-            except OSError:
-                try:
-                    self.writer.shutdown(socket.SHUT_RDWR)   # the reader sees it and reconnects
-                except OSError:
-                    pass
-
     def send(self, message):
-        self.write(protocol.text(message, mask=True))
+        outbox = self.outbox
+        if outbox is not None:
+            outbox.put(protocol.text(message, mask=True))
 
     def status_changed(self, status):
         self.send({'type': 'status', 'status': status})
-
-    def pinger(self, closed):
-        while not closed.wait(protocol.PING_SECONDS):
-            self.write(protocol.frame(protocol.PING, b'', mask=True))
 
 
 # ---------------------------------------------------------------------------------------------- Play here

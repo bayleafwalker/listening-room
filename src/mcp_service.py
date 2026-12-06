@@ -29,6 +29,7 @@ import os
 from pathlib import Path
 import signal
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -72,8 +73,13 @@ class Link:
         self.session, self.sha256, self.connection = session, sha256, connection
         # Writes go through a duplicate with a short timeout, so a desktop that stops reading holds a writer (and
         # the lock) for at most DESKTOP_TIMEOUT; reads keep the long silence timeout on the original.
-        self.writer = connection.dup()
-        self.writer.settimeout(DESKTOP_TIMEOUT)
+        # The service itself speaks plain TCP (TLS ends at the Gateway); a TLS socket cannot be duplicated, so one
+        # handed in by a TLS front end is written directly and its writes keep the read timeout.
+        if isinstance(connection, ssl.SSLSocket):
+            self.writer = connection
+        else:
+            self.writer = connection.dup()
+            self.writer.settimeout(DESKTOP_TIMEOUT)
         self.status = {'available': False}
         self.pending = {}
         self.lock = threading.Lock()          # pending and counter
@@ -125,7 +131,8 @@ class Link:
             self.connection.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
-        self.writer.close()
+        if self.writer is not self.connection:
+            self.writer.close()
         with self.lock:
             waiters = list(self.pending.values())
         for waiter in waiters:
