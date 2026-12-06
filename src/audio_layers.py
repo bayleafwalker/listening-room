@@ -346,10 +346,13 @@ def follow_presentation(cancel_event=None):
     if str(item.get('url')) == saved.get('url'):
         return False
     paused = live.get('status') == 'Paused'
-    start_local(saved.get('source_id'), volume=_settings()['volume'], cancel_event=cancel_event,
+    level = _settings()['volume']
+    # a paused bed is started silent, paused, and only then given its level back: it is never audible
+    start_local(saved.get('source_id'), volume=0 if paused else level, cancel_event=cancel_event,
                 window_open=saved.get('window_open'))
     if paused:
         control('pause')
+        control('volume', level)
     return True
 
 

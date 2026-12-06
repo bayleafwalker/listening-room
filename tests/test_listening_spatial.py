@@ -11,6 +11,7 @@ import wave
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+import hashlib
 import atmosphere_catalogue as catalogue
 import audio_layers
 import audio_devices
@@ -103,7 +104,8 @@ class FollowingTheSwitch(Isolated):
     def test_a_paused_bed_stays_paused(self):
         moved, start, control = self.run_follow(self.SAVED, {'status': 'Paused', 'muted': False})
         self.assertTrue(moved)
-        control.assert_called_once_with('pause')
+        self.assertEqual(start.call_args.kwargs['volume'], 0)           # never audible while it is being paused
+        self.assertEqual([c.args for c in control.call_args_list], [('pause',), ('volume', 40)])
 
     def test_nothing_moves_when_nothing_plays_the_file_is_already_right_or_it_is_not_a_bed(self):
         self.assertFalse(self.run_follow(self.SAVED, None)[0])
@@ -191,6 +193,18 @@ class ScoreFiles(Isolated):
             path.write_bytes(b'x')
             with patch('subprocess.Popen', side_effect=AssertionError('rendered')):
                 self.assertEqual(room_score.ensure('night-drive', spatial='headphones'), path)
+
+    # Frozen from the 2.9.2 render (af185b9): sha256 of the 16-bit samples of an 8 s, 16 kHz render. The speaker
+    # presentation must stay this sound; if it has to change, bump room_score.VERSION so no old cache is served.
+    FROZEN = {'midnight-library': '3c6b4b49a66f337a5a13110babc3fe3b309f1627de69c070c0518ca1a2f80d2d',
+              'long-chant': '69cbb7f238540cd4b321174126a9636756d9b228c8139632d314d7fe89789325'}
+
+    def test_the_speaker_score_is_pinned_to_the_2_9_render(self):
+        self.assertEqual(room_score.VERSION, 2)
+        for room, digest in self.FROZEN.items():
+            samples = room_score.render(room, seconds=8, rate=16000, spatial='speakers')
+            pcm = np.round(np.asarray(samples, float) * 32767).astype('<i2')
+            self.assertEqual(hashlib.sha256(pcm.tobytes()).hexdigest(), digest, room)
 
     def test_the_speaker_score_is_what_2_9_made_and_the_headphone_score_is_not(self):
         old = room_score.render('midnight-library', seconds=10, rate=16000)

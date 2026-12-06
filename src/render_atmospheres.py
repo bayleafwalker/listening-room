@@ -491,9 +491,9 @@ PROFILES = ('speakers', 'headphones')
 # A position is one of nine steps (index -4 left .. 4 right). `ild` is the level difference and `delay_ms` the
 # interaural delay at each distance from the centre. They agree, and they are tied together on purpose: a delayed
 # copy cancels itself in the mono fold-down at the frequencies where the delay is half a period, unless the level
-# difference is large enough (11 dB or more) that the quieter copy cannot take more than 6 dB off the louder one in
-# the (L+R)/sqrt2 fold-down. So a step with a delay of more than a sample carries a big level difference, and the steps near
-# the centre carry a delay too short to cancel anything below 12 kHz.
+# difference is large enough (12 dB or more here) that the quieter copy cannot take more than about 6 dB off the
+# louder one in the (L+R)/sqrt2 fold-down. So the steps with a delay of 0.2 ms or more carry 12 to 13 dB, and the
+# steps near the centre (0 to 3 dB) carry a delay of at most one sample, too short to cancel anything below 12 kHz.
 SPATIAL = {
     'headphones': {'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
                    'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .5, 'forward_db': 3.5, 'air': {'train-carriage': .35, 'forest-wind': .3},

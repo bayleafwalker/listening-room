@@ -11,7 +11,8 @@ All notable changes are recorded here. The format follows
   right with a level and an interaural time cue, a slow orbit of whole turns per loop, wider scores. Off keeps
   a conservative, near-mono image for speakers. Both are mono compatible: the fold-down loses no level or
   events and has no comb filter. The beds ship in both presentations; each room score is made and cached once
-  per presentation (a score cached by 2.9 remains the speaker score). Turning the switch moves a running bed or
+  per presentation. The speaker score is exactly the 2.9 score, so a score cached by 2.9 remains valid; the speaker
+  bed is a new stereo file with small level differences, not 2.9's mono file. Turning the switch moves a running bed or
   score to the other presentation within seconds, without stopping it or changing anything else.
 
 ## [2.9.2] - 2026-12-05

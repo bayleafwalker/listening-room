@@ -13,8 +13,12 @@ $XDG_CACHE_HOME/listening-hub/scores/. Usage for a one-off render:
 Two presentations of every score (O16S). 'speakers' is the conservative one and is exactly the score earlier
 versions made, so a score cached by 2.9 is a valid speaker score. 'headphones' places the voices wider (the pad
 across the whole image, the lead voice drifting slowly from side to side as the loop goes round) and makes the
-reverb tail more diffuse. Every placement is a constant-power pan and the reverb is the same decorrelated tail,
-so the (L+R)/sqrt2 fold-down never loses level (a pan law cannot cancel anything), and the loop stays seamless.
+reverb tail more diffuse. Every placement is a constant-power pan and the reverb is the same decorrelated tail.
+Nothing is delayed or phase-shifted, so the (L+R)/sqrt2 fold-down cancels nothing; a constant-power pan does
+lose up to 3 dB there at a hard pan (the pad and lead are kept short of one), and the loop stays seamless.
+
+The speaker presentation is frozen: tests/test_listening_spatial.py pins it to the 2.9 render. Any change to
+that path must bump VERSION, or scores cached by earlier versions would be served as the new sound.
 """
 import argparse
 import functools
@@ -23,6 +27,7 @@ import math
 import os
 import re
 import time
+import wave
 from pathlib import Path
 import tempfile
 
@@ -376,13 +381,10 @@ def _valid(path):
             info = soundfile.info(str(path))
             channels, rate, frames = info.channels, info.samplerate, info.frames
         else:
-            import wave
             with wave.open(str(path)) as source:
                 channels, rate, frames = source.getnchannels(), source.getframerate(), source.getnframes()
         return channels == 2 and rate == RATE and abs(frames - SECONDS * RATE) <= RATE
-    except (OSError, ImportError, EOFError, RuntimeError, ValueError):
-        return False
-    except Exception:       # noqa: BLE001 - soundfile and wave raise their own errors for damaged files
+    except (OSError, ImportError, EOFError, RuntimeError, ValueError, wave.Error):
         return False
 
 

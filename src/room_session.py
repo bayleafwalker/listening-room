@@ -2617,13 +2617,15 @@ class Controller:
             with self.lock:
                 if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):
                     self.errors['atmosphere'] = str(error)
-        if music.get('kind') == 'local' and live_music.get('status') == 'Playing':
+        if music.get('kind') == 'local' and live_music.get('status') in ('Playing', 'Paused'):
             try:
                 self.backend.start_music(self._source({'music': music}), cancel)
                 if live_music.get('volume') is not None:
                     self.backend.music_control('volume', live_music['volume'])
                 if live_music.get('muted'):
                     self.backend.music_control('muted', True)
+                if live_music.get('status') == 'Paused':
+                    self.backend.music_control('pause')
             except (OSError, ValueError, hub.HubError) as error:
                 with self.lock:
                     if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):

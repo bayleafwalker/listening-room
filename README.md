@@ -76,7 +76,8 @@ with the offline sounds; and when a station cannot be reached, the card offers
 output) and the events of a bed (droplets, crackles, clacks, cups and talkers) sit left and right with a level and
 a tiny time difference between the ears, and the whole scene drifts slowly, a whole number of times per loop;
 the scores spread their voices wider. With it off, the default and what an unknown output gets, the image stays
-almost mono, so loudspeakers in a room do not smear it. Either way the mono fold-down (a phone speaker, a
+almost mono (small level differences, no time cue), so loudspeakers in a room do not smear it; the speaker
+scores are exactly the scores of version 2.9, while the beds are now stereo files in both presentations. Either way the mono fold-down (a phone speaker, a
 mono bluetooth link) loses neither level nor events and has no comb filtering. Each presentation has its own
 file (scores are cached once per presentation), the switch takes effect on a running bed or score within a few
 seconds without stopping it, and nothing else about the session changes.
