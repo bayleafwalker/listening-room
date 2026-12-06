@@ -63,8 +63,8 @@ words ("Evening in Helsinki · sunset 15:19 · winter"). Reduced motion keeps
 the light and stills the weather; Preferences → Scene and motion → Follow the
 hour and season turns it off.
 
-**Described for a screen reader.** Each room's scene has a written description of
-what is on screen, which a screen reader such as Orca reads when it reaches the
+**Described for a screen reader.** Every room has a scene description, a written
+account of what is on screen, which a screen reader such as Orca reads when it reaches the
 scene on Now; entering another room replaces it at once. A scene imported from
 a WorldWindow release uses the release's own text (see below), and a scene
 without one is announced by its room's name, so a screen reader at least says
