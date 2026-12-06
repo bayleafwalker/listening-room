@@ -496,10 +496,10 @@ PROFILES = ('speakers', 'headphones')
 # steps near the centre (0 to 3 dB) carry a delay of at most one sample, too short to cancel anything below 12 kHz.
 SPATIAL = {
     'headphones': {'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
-                   'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .5, 'forward_db': 3.5, 'air': {'train-carriage': .35, 'forest-wind': .3},
+                   'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .5, 'forward_db': 3.5, 'forward_beds': {}, 'air': {'train-carriage': .35, 'forest-wind': .3},
                    'talkers': ((-4.0, .17), (4.0, .17), (-2.0, .17), (2.0, .17))},
     'speakers': {'ild': (0, .4, .8, 1.2, 1.6), 'delay_ms': (0, 0, 0, 0, 0), 'weights': (.35, .45, .2, 0, 0),
-                 'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'forward_db': 1.5, 'air': {},
+                 'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'forward_db': 0.0, 'forward_beds': {'cafe-murmur': 1.5}, 'air': {},
                  'talkers': ((-1.0, 0), (.8, 0), (-.4, 0), (.4, 0))},
 }
 ORBIT_WHOLE = {'rain-glass': 2, 'fireplace': 4, 'distant-thunder': 1, 'forest-wind': 1,
@@ -582,8 +582,16 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
     rng = np.random.default_rng(int.from_bytes(hashlib.sha256(('spatial:' + identity).encode()).digest()[:8], 'big'))
     whole, start = ORBIT_WHOLE.get(identity, 1), float(rng.uniform(0, math.tau))
     orbit = lambda t: math.sin(math.tau * whole * t / seconds + start)
-    forward = 10 ** (spec['forward_db'] / 20)       # placed sounds a little ahead of the diffuse part
+    # placed sounds a little ahead of the diffuse part (not on speakers, except where the fold-down needs it:
+    # raising the events lowers the low roar and the slow sway of the wash after levelling)
+    forward = 10 ** (spec['forward_beds'].get(identity, spec['forward_db']) / 20)
     wash = np.asarray(layers['wash'], float)
+    if forward != 1:
+        # the placed sounds are lifted, and levelling would lower everything else with them, the low roar and
+        # the slow sway first of all (they carry little A-weighted level): the wash below 300 Hz is lifted too
+        freqs = np.fft.rfftfreq(n, 1 / rate)
+        low = 1 - np.clip((freqs - 300) / 300, 0, 1)
+        wash = circular_filter(np, wash, 1 + (forward - 1) * low * low * (3 - 2 * low))
     side = circular_filter(np, wash, decorrelator(np, n, rate, rng))
     a, b = math.sqrt(spec['mid']), math.sqrt(1 - spec['mid'])
     swing = spec['swing_db'] * np.sin(math.tau * whole * np.arange(n) / n + start)
