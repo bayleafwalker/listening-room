@@ -52,6 +52,7 @@ let
     ps.onnxruntime
     ps.librosa
     ps.soundfile
+    ps.segno # the QR code of "Continue on phone"
   ]);
   # Programs the launchers may start; every entry point gets the same PATH.
   runtimePath = lib.makeBinPath [

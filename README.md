@@ -243,7 +243,7 @@ Without `--allow` only loopback is served. Behind a reverse proxy, name it with
 carrying a Cloudflare header is always refused. The service speaks MCP over
 plain HTTP on `POST /mcp`; put TLS in front of it.
 
-**Two kinds of token.** Each is printed once by `token add` (as JSON) and kept on
+**Three kinds of token.** Each is printed once by `token add` (as JSON) and kept on
 the server only as a SHA-256 hash. `token revoke NAME` takes effect on the next
 request, and adding a name again replaces its token.
 
@@ -251,7 +251,9 @@ request, and adding a name again replaces its token.
   rooms, search the library, session status), `compose` (create stations and
   rooms; plays nothing), `perform` (play and transport, only on the targets the
   token names) and `configure` (rename or delete stations).
-- A *desktop token* names one desktop session and only opens its desktop link.
+- A *desktop token* names one desktop session and only opens its desktop link
+  (and hands a station over for Continue on phone).
+- A *listener token* only plays station streams; see below.
 
 ```sh
 listening-mcp token add claude-code --state DIR --grants read,compose,perform --target desktop:workstation
@@ -302,6 +304,49 @@ systemd.user.services.listening-desktop-link = {
   Install.WantedBy = [ "graphical-session.target" ];
 };
 ```
+
+**Station streams.** The service can run a saved station by itself and publish
+it as live MP3, so a phone on your LAN or VPN plays it in any player app:
+
+- `https://listening.example.lan/stream/<station id>/full.mp3` is the music
+  with the presenter between tracks;
+- `https://listening.example.lan/stream/<station id>/music.mp3` is music only:
+  the presenter's slots carry a quiet ambience bed, so both are the same
+  programme on one clock (the same programme, not sample-aligned on two devices).
+
+A client with `perform` and the target `station:<station id>` starts it with
+`play` and ends it with `transport stop`; `session_status` shows what its
+listeners hear. Only library sources reach a stream: YouTube, Twitch and radio
+sources are skipped and named with the reason. A station nobody listens to
+stops after `--idle-stop` seconds (default 900).
+
+A listener needs a *listener token*, the third kind. It plays station streams
+and nothing else:
+
+```sh
+listening-mcp token add phone --state DIR --listener                  # every station
+listening-mcp token add car --state DIR --listener --station svc-station-0123456789abcdef
+```
+
+A player sends it as `Authorization: Bearer TOKEN`, or, because most phone
+players only take a URL, as `…/full.mp3?token=TOKEN`. The service never logs a
+query string; revoking the token ends its open streams within seconds. The
+presenter speaks in a stream when the station enables it (`presenter` in
+`create_station`) and the service has `PRESENTER_LLM_URL` and
+`PRESENTER_VOICE_URL` (the same two OpenAI-compatible requests as on the
+desktop); otherwise both variants are music.
+
+**Continue on phone.** While a station plays, Now has a *Continue on phone*
+button. It hands the station, the playing track and its position to the
+service and shows a link, as text and as a QR code, for Full or Music only.
+Open it on the phone: the stream starts there at the place the room had
+reached. Nothing changes on the desktop, so stop the room yourself when the
+phone plays. The link carries a listener token for that one station
+(`handoff-<session>` in `token list`); a new handoff replaces it, and it dies
+when nobody has listened for `--idle-stop` seconds. It needs the
+`desktop-link.json` above, and the service started with
+`--public-url https://listening.example.lan` so the link names the address your
+phone can reach.
 
 A desktop that is off, or whose link is down, shows as unavailable. Stations
 and rooms composed by a client come with a Play here link

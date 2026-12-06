@@ -33,6 +33,7 @@ import ssl
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -379,6 +380,82 @@ def resolve(uri, service=None, token_file=None):
                          % getattr(error, 'code', error.__class__.__name__)) from None
     name = (definition.get(kind) or {}).get('name') if isinstance(definition, dict) else None
     return {'name': station_engine.hub.clean(name) or 'Listening Room', 'enter': enter_args(definition)}
+
+
+# ---------------------------------------------------------------------------------------------- Continue on phone
+
+def handoff_body(snapshot):
+    """(request body, names of the sources left out) for "Continue on phone", from a session snapshot; the body is
+    None when no station plays or nothing in it may leave this machine. Only library references are named: a
+    local-only source (YouTube, Twitch, a stream), a setting or an account never enters the request."""
+    station = (snapshot or {}).get('station') or {}
+    definition = station.get('definition') or {}
+    sources, left = [], []
+    for source in definition.get('sources') or []:
+        reference = source.get('reference') if isinstance(source, dict) else None
+        if isinstance(source, dict) and station_engine.may_leave(source):
+            sources.append({'source_id': 'library', 'reference': {
+                key: reference[key] for key in ('provider', 'id', 'type', 'name') if isinstance(reference.get(key), str)}})
+        elif isinstance(source, dict):
+            left.append(str(source.get('name') or (reference or {}).get('name') or 'a source'))
+    if not sources:
+        return None, left
+    body = {'station': {'name': str(definition.get('name') or 'Station'), 'sources': sources,
+                        'end_policy': definition.get('end_policy') or 'stop'}}
+    presenter = definition.get('presenter')
+    if isinstance(presenter, dict) and isinstance(presenter.get('enabled'), bool):
+        body['station']['presenter'] = {'enabled': presenter['enabled']}
+        if isinstance(presenter.get('budget'), dict):
+            body['station']['presenter']['budget'] = {key: presenter['budget'][key] for key in ('every_tracks', 'max_seconds')
+                                                      if key in presenter['budget']}
+    current = station.get('current') or {}
+    music = ((snapshot or {}).get('layers') or {}).get('music') or {}
+    if current.get('provider') == 'jellyfin' and isinstance(current.get('id'), str):
+        body['item'] = {'provider': 'jellyfin', 'id': current['id']}
+        position = music.get('position')
+        if isinstance(position, (int, float)) and not isinstance(position, bool) and position >= 0:
+            body['position'] = round(float(position), 1)
+    return body, left
+
+
+def handoff(body, service=None, token_file=None):
+    """POST the handoff to the service with the desktop token and return its answer ({station, name, links: {full,
+    music}, starts, skipped}). Changes nothing on this machine. ValueError says in words why there is no link."""
+    try:
+        service, token_file = configured(service, token_file)
+        parts = protocol.service_url(service)
+        token = protocol.read_token(token_file)
+    except protocol.ConfigError as error:
+        raise ValueError('Continue on phone needs the Listening Room service on your network, and it is not set up '
+                         'on this desktop: %s' % error.message) from None
+    scheme = 'https' if parts.scheme in ('https', 'wss') else 'http'
+    base = urllib.parse.urlunsplit((scheme, parts.netloc, parts.path.rstrip('/'), '', ''))
+    request = urllib.request.Request(base + '/desktop/handoff', data=json.dumps(body).encode(), method='POST',
+                                     headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json',
+                                              'Accept': 'application/json'})
+    import http_fetch
+    try:
+        answer = http_fetch.fetch_json(request, 15, 1024 * 1024)
+    except urllib.error.HTTPError as error:
+        try:
+            said = json.loads(error.read(65536)).get('error')
+        except (ValueError, OSError, AttributeError):
+            said = None
+        finally:
+            error.close()
+        if error.code == 401:
+            raise ValueError('The Listening Room service refused this desktop\'s token, so there is no link. Issue '
+                             'a new desktop token and save it in the token file.') from None
+        raise ValueError('The Listening Room service did not start the station, so there is no link: %s'
+                         % _scrub(str(said or 'HTTP %d' % error.code))[:300]) from None
+    except (OSError, ValueError):
+        raise ValueError('The Listening Room service at %s cannot be reached, so there is no link. Check that this '
+                         'desktop is on the home network or WireGuard.' % parts.hostname) from None
+    links = answer.get('links') if isinstance(answer, dict) else None
+    if not isinstance(links, dict) or not all(isinstance(links.get(name), str) and links[name].startswith(('https://', 'http://'))
+                                              for name in ('full', 'music')):
+        raise ValueError('The Listening Room service answered without stream links; it may be older than this app.')
+    return answer
 
 
 def main(argv=None):

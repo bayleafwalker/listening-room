@@ -462,6 +462,12 @@ class NextWindow(Adw.ApplicationWindow):
         centre.append(self.more)
         self.controls.set_center_widget(centre)
         volume = Gtk.Box(spacing=10, halign=Gtk.Align.END)
+        # A station can go on to the service's station stream; the button only asks, the room keeps playing.
+        self.phone = icon_button('phone-symbolic', 'Continue on phone', self.continue_on_phone, ['skip-button', 'circular'])
+        self.phone.set_valign(Gtk.Align.CENTER)
+        self.phone.set_margin_end(8)
+        self.phone.set_visible(False)
+        volume.append(self.phone)
         volume.append(Gtk.Image(icon_name='audio-volume-high-symbolic'))
         self.volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
         self.volume.set_size_request(170, -1)
@@ -480,6 +486,12 @@ class NextWindow(Adw.ApplicationWindow):
         click.connect('pressed', lambda *_: self.kick_idle())
         overlay.add_controller(click)
         return overlay
+
+    def continue_on_phone(self):
+        from next_phone import PhoneDialog
+        dialog = PhoneDialog(self)
+        dialog.present(self)
+        dialog.start(self.snapshot)
 
     def build_banner(self):
         banner = Gtk.Box(spacing=16, halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=70,
@@ -716,7 +728,7 @@ class NextWindow(Adw.ApplicationWindow):
             self.play.set_child(Gtk.Spinner(spinning=True))
             # Until the room's snapshot arrives nothing says what it can do: no track controls, the stored
             # volume, and no summary of the last room's layers.
-            for control in (self.skip, self.less, self.more):
+            for control in (self.skip, self.less, self.more, self.phone):
                 control.set_visible(False)
             self.show_room_volume(self.snapshot)
             self.mix_summary.set_text('Connecting…')
@@ -781,6 +793,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.skip.set_visible(info['can_next'])
         self.more.set_visible(info['can_feedback'])
         self.less.set_visible(info['can_feedback'])
+        self.phone.set_visible(bool(snapshot.get('station')))
         self.updating = True
         if self.volume_timer is None:
             self.volume.set_value(float(info['room_volume']))

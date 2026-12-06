@@ -5,6 +5,28 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Station streams** (O18S). The MCP service can run a saved station headless and publish it as one programme in
+  two live MP3 streams, `/stream/<station id>/full.mp3` (music and presenter) and `/stream/<station id>/music.mp3`
+  (music only; the presenter's slots carry a quiet ambience bed, so both variants stay on one clock). `play` on a
+  `station:<id>` target starts it, `transport` takes `next` and `stop`, and `session_status` reports the track and
+  position its listeners hear, the listener count, the sources it skipped and the measured offset between the
+  variants. A listener joins at the current position; pausing is the listening device's own business.
+- **Listener tokens**, a third kind: `listening-mcp token add NAME --state DIR --listener [--station ID]...`. One
+  plays station streams and nothing else, in the `Authorization` header or as `?token=` in the stream URL (for
+  phone players, which cannot send a header). Revoking it ends its open streams within seconds.
+- **Continue on phone** on Now, while a station plays: the app hands the station, the playing track and its
+  position to the service (`POST /desktop/handoff`, with the desktop token) and shows the stream link as text and
+  as a QR code, for Full or Music only. The phone hears the same programme from where the room was; the room keeps
+  playing. One handoff per desktop session: a new one replaces the earlier link, and
+  `DELETE /desktop/handoff` or `token revoke handoff-<session>` ends it.
+- Only library sources reach a stream. YouTube, Twitch and radio sources are skipped and named with the reason in
+  `play`, `session_status` and the handoff answer; a station with nothing that may leave does not start.
+- `create_station` and `update_station` take an optional `presenter` and `end_policy`. On the service the
+  presenter is set by `PRESENTER_LLM_URL` and `PRESENTER_VOICE_URL`; without them both variants carry music only.
+- `listening-mcp serve` gains `--public-url BASE` (the base of handoff links) and `--idle-stop SECONDS` (a station
+  with no listener stops; default 900). The service image now contains ffmpeg (headless).
+
 ## [2.11.0] - 2026-12-06
 
 ### Added

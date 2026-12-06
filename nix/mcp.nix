@@ -1,6 +1,7 @@
 # The MCP service for the cluster (docs/plans/listening-room-mcp.md): `listening-mcp serve|token|bridge`.
 # It runs the app's own station, room and source code (src/*.py) on a plain Python: no GTK, GStreamer,
-# models or third-party packages. The oracle suite runs in the main package's checkPhase.
+# models or third-party packages. Station streams (O18S) decode and encode with ffmpeg (headless), the image's
+# one program beside Python. The oracle suite runs in the main package's checkPhase.
 {
   lib,
   stdenvNoCC,
@@ -8,6 +9,7 @@
   python3,
   dockerTools,
   cacert,
+  ffmpeg-headless,
 }:
 let
   version = "2.11.0";
@@ -28,7 +30,8 @@ let
       runHook preCheck
       export HOME=$(mktemp -d)
       # Everything the service and the link import loads without GTK.
-      python3 -c 'import mcp_service, desktop_link, importlib.util as u, sys; assert u.find_spec("gi") is None; assert "gi" not in sys.modules'
+      python3 -c 'import mcp_service, station_stream, desktop_link, importlib.util as u, sys; assert u.find_spec("gi") is None; assert "gi" not in sys.modules'
+      python3 mcp_service.py token add phone --state "$HOME/state" --listener | python3 -c 'import json, sys; assert json.loads(sys.stdin.read().splitlines()[-1])["kind"] == "listener"'
       python3 mcp_service.py token add check --state "$HOME/state" --grants read | python3 -c 'import json, sys; assert len(json.loads(sys.stdin.read().splitlines()[-1])["token"]) >= 22'
       runHook postCheck
     '';
@@ -38,7 +41,8 @@ let
       cp ./*.py catalogue.json "$out/share/listening-mcp/"
       makeWrapper ${python3}/bin/python3 "$out/bin/listening-mcp" \
         --add-flags "$out/share/listening-mcp/mcp_service.py" \
-        --set LISTENING_HUB_CATALOG "$out/share/listening-mcp/catalogue.json"
+        --set LISTENING_HUB_CATALOG "$out/share/listening-mcp/catalogue.json" \
+        --prefix PATH : ${lib.makeBinPath [ ffmpeg-headless ]}
       runHook postInstall
     '';
     passthru.image = image;
@@ -51,7 +55,8 @@ let
   };
   # The cluster image: the service alone, as nobody. Mount the volume at /var/lib/listening-mcp; the service
   # keeps its state in /var/lib/listening-mcp/state, which it creates 0700 (a mount point may belong to root).
-  # Jellyfin comes from JELLYFIN_URL, JELLYFIN_TOKEN and JELLYFIN_USER_ID.
+  # Jellyfin comes from JELLYFIN_URL, JELLYFIN_TOKEN and JELLYFIN_USER_ID; the station presenter, when wanted, from
+  # PRESENTER_LLM_URL and PRESENTER_VOICE_URL. Station streams keep the track being played in /tmp.
   image = dockerTools.buildLayeredImage {
     name = "listening-mcp";
     tag = version;
