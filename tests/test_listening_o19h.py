@@ -224,5 +224,23 @@ class Tools(unittest.TestCase):
         self.assertEqual(len(self.link.requests), 1)
 
 
+class Words(unittest.TestCase):
+    def test_a_row_says_one_mark_and_offers_the_two_others(self):
+        import next_listen_plays as plays
+        now = 10_000.
+        station = {'mark': 'station', 'station': 'Evening', 'artist': 'A', 'time': now, 'by': None}
+        self.assertEqual(plays.play_detail(station, now), 'Station · Evening · A · Just now')
+        guest = {'mark': 'someone_else', 'by': 'agent', 'station': 'Evening', 'time': now, 'corrected': True,
+                 'corrected_by': 'curator'}
+        self.assertEqual(plays.play_detail(guest, now), 'Someone else · agent · Just now · corrected by curator')
+        chosen = {'mark': 'chosen', 'station': 'Evening', 'time': now, 'corrected': True, 'corrected_by': None}
+        self.assertEqual(plays.play_detail(chosen, now), 'You chose · Just now · corrected')
+        self.assertEqual(plays.corrections(chosen), [('A station played this', 'station'), ('Someone else chose this', 'someone_else')])
+        self.assertEqual(plays.artist_detail({'plays': 1, 'removed': True}), 'Removed by you · 1 chosen play')
+        self.assertEqual(plays.chosen_entries({'from_chosen': [{'name': 'Piece', 'artist': 'A'}, 'odd']}),
+                         [{'kind': 'chosen', 'name': 'Piece', 'detail': 'A'}])
+        self.assertEqual(plays.chosen_entries(None), [])
+
+
 if __name__ == '__main__':
     unittest.main()
