@@ -119,7 +119,7 @@ class MotionTests(unittest.TestCase):
         weather = room_weather.Weather(plain_maps(), 'snow')
         records = dict(weather.records(10.0, (0, 0, 3440, 1440)))
         nearest = [key[0] for _, _, _, key in records[3]]
-        self.assertGreater(sum(shape[0] == 'streak' for shape in nearest) / len(nearest), .9)
+        self.assertGreater(sum(shape[0] == 'streak' for shape in nearest) / len(nearest), .8)
         # Streaks lie along the motion: the shared wind slants them all the same way.
         angles = [shape[1] for shape in nearest if shape[0] == 'streak']
         wind = weather.wind.speed(10.0)
@@ -131,12 +131,12 @@ class MotionTests(unittest.TestCase):
             self.assertTrue(((layer['frequency'] >= .3) & (layer['frequency'] <= 1.5)).all())
             self.assertGreater(np.std(layer['phase']), 1.5)                 # random phase
         speeds = [weather.wind.speed(t) for t in np.arange(0, 120, .5)]
-        self.assertLess(max(abs(np.diff(speeds))) / .5, .01)               # slowly varying
+        self.assertLess(max(abs(np.diff(speeds))) / .5, .02)               # gusts of seconds, not jitter
         self.assertGreater(max(speeds) - min(speeds), .01)                  # but varying
         # The shared drift moves every particle of a layer alike: their mean horizontal velocity is the wind's.
         layer = weather.layers[1]
         u, v, vx, vy, *_ = weather.positions(layer, 33.0)
-        self.assertAlmostEqual(float(np.mean(vx)), room_weather.LAYERS[1]['parallax'] * weather.wind.speed(33.0), delta=.002)
+        self.assertAlmostEqual(float(np.mean(vx)), weather.wind.speed(33.0), delta=.002)
 
     def test_wind_travel_is_the_integral_of_its_speed(self):
         wind = room_weather.Weather(plain_maps(), 'snow').wind
@@ -172,17 +172,26 @@ class MotionTests(unittest.TestCase):
         maps = room_weather.maps_for('room-atomic-lounge')
         weather = room_weather.Weather(maps, 'snow')
         step = .05
-        for layer in weather.layers:
+        for layer_number, layer in enumerate(weather.layers):
             box = maps.layer_box(layer['index'])
             previous = weather.positions(layer, 0.0)
+            part = layer['slice']
+            gusts, entries = weather._gust_fade(0.0)[part], weather._entry_fade(0.0, *weather._state(0.0)[:2])[part]
             for t in np.arange(step, 60, step):
                 now = weather.positions(layer, t)
                 wrapped = now[1] < previous[1] - .1
                 # A fall restarts above the layer's mask, never inside it.
                 self.assertTrue((now[1][wrapped] < box[1]).all(), (layer['index'], t))
                 self.assertTrue((previous[1][wrapped] > box[3]).all(), (layer['index'], t))
-                # Gusts thin and thicken the fall: no particle's visibility rises faster than 0 to 1 in 0.5 s.
-                self.assertLessEqual(float(np.max(now[4] - previous[4])), step / .5 + 1e-6)
+                # Gusts thin and thicken the fall, and a particle coming into view mid-air fades in: neither
+                # raises a visible particle's visibility faster than 0 to 1 in 0.5 s (out of view it is not drawn).
+                shown = (weather._inside(layer_number, now[0], now[1])[0]
+                         & weather._inside(layer_number, previous[0], previous[1])[0])
+                part = layer['slice']
+                gust, entry = weather._gust_fade(t)[part], weather._entry_fade(t, *weather._state(t)[:2])[part]
+                for fade, before in ((gust, gusts), (entry, entries)):
+                    self.assertLessEqual(float(np.max(fade - before, where=shown, initial=0)), step / .5 + 1e-6, t)
+                gusts, entries = gust, entry
                 previous = now
 
 

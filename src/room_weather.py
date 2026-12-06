@@ -43,12 +43,13 @@ WEATHER_DIR = Path(os.environ.get('LISTENING_WEATHER_MAPS', HERE / 'weather'))
 # FRAME_BUDGET_MS of the GTK thread per frame at 3440x1440 (20 frames a second, so at most 8 % of one
 # core). The cost is per particle and does not grow with the window (the GPU scales the sprites).
 # PARTICLE_COST_US was measured with the real snapshot code (HoursLayer._weather into a Gtk.Snapshot,
-# 3440x1440, after the sprite cache warmed) on the development host: snow 2.0-2.7 ms for 545
-# particles, about 4 us each over a fixed 0.45 ms; leaves and petals, whose tumbling makes more
-# distinct sprites, about 9 us. Each cost below carries some headroom; the ceiling is what fits.
+# 3440x1440, after the sprite cache warmed) on the development host: snow 2.5-3.4 ms for 380-490 drawn
+# of 780-1280 simulated, about 5-6 us per drawn particle over a fixed part of up to 1.2 ms (the
+# simulation, the entry and gust fades); leaves and petals, whose tumbling makes more distinct sprites,
+# about 13-15 us. Each cost below carries some headroom; the ceiling is what fits.
 FRAME_BUDGET_MS = 4.0
-FRAME_OVERHEAD_US = 450.0
-PARTICLE_COST_US = {'snow': 5.0, 'leaves': 10.0, 'petals': 10.0, 'fireflies': 5.0}
+FRAME_OVERHEAD_US = 1200.0
+PARTICLE_COST_US = {'snow': 6.0, 'leaves': 14.0, 'petals': 14.0, 'fireflies': 6.0}
 
 
 def ceiling(kind):
@@ -58,17 +59,28 @@ def ceiling(kind):
 
 MAX_PARTICLES = max(ceiling(kind) for kind in PARTICLE_COST_US)
 LIMIT_SHARE = .9           # the expected drawn count stays at 90 % of the ceiling, so its spread stays under it
+# A small opening still shows a fall, not a stray flake: at least this many at once, within the ceiling.
+MIN_SHOWN = {'snow': 150, 'leaves': 70, 'petals': 70}
 SIMULATED_LIMIT = 3        # particles behind masks cost about 0.5 us of arithmetic each; at most 3x the ceiling
 EXPOSURE_S = 1 / 20                # motion blur: a streak covers one frame of travel
 FIREFLY_MAX_HZ = 0.8
+# A particle that comes into view below the top of the open air (from behind a mullion, a branch, the frame's
+# side) fades in over this long instead of appearing at once (criterion 5), read from ENTRY_SAMPLES points of
+# its path over that time.
+ENTRY_FADE_S = 0.8
+GUST_FADE_S = 1.0          # a particle the gusts bring or take fades in or out over this long
+GUST_WINDOW_S = 2.0        # read back this far (twice the fade, so a fade under way is seen from its start)
+GUST_SAMPLES = 40
+ENTRY_SAMPLES = 32
+REACH_SLOPE = 3            # px sideways per px down a falling particle may drift (wind and sway), map pixels
 
 # Depth layers, far to near. radius and sway in painting heights, speed in painting heights per
 # second, parallax scales the shared wind, share is the layer's part of the particles.
 LAYERS = (
-    {'name': 'far', 'depth': .86, 'radius': .0011, 'speed': .021, 'alpha': .50, 'parallax': .30, 'blur': 1, 'share': .40},
-    {'name': 'middle', 'depth': .62, 'radius': .0018, 'speed': .036, 'alpha': .70, 'parallax': .50, 'blur': 0, 'share': .30},
-    {'name': 'near', 'depth': .36, 'radius': .0031, 'speed': .062, 'alpha': .90, 'parallax': .75, 'blur': 0, 'share': .20},
-    {'name': 'nearest', 'depth': .12, 'radius': .0058, 'speed': .105, 'alpha': .80, 'parallax': 1.0, 'blur': 2, 'share': .10},
+    {'name': 'far', 'depth': .86, 'radius': .0011, 'speed': .021, 'alpha': .62, 'parallax': .30, 'blur': 1, 'share': .40},
+    {'name': 'middle', 'depth': .62, 'radius': .0018, 'speed': .036, 'alpha': .80, 'parallax': .50, 'blur': 0, 'share': .30},
+    {'name': 'near', 'depth': .36, 'radius': .0031, 'speed': .062, 'alpha': .95, 'parallax': .75, 'blur': 0, 'share': .20},
+    {'name': 'nearest', 'depth': .12, 'radius': .0058, 'speed': .105, 'alpha': .85, 'parallax': 1.0, 'blur': 2, 'share': .10},
 )
 DEPTH_SOFTNESS = .04
 
@@ -119,14 +131,21 @@ class Maps:
 
     @functools.lru_cache(maxsize=8)
     def layer_mask(self, index):
-        """open x visible(layer depth), its edge pulled 1 px inside the open map and softened (never wider)."""
+        """open x visible(layer depth), its edge pulled 1 px inside the open map and softened (never wider),
+        kept only where a particle falling from the top of the open air can reach (reachable)."""
         from PIL import Image, ImageFilter
         depth = Image.fromarray((self.depth * 255).astype(np.uint8)).resize((self.width, self.height), Image.Resampling.BILINEAR)
         depth = np.asarray(depth, dtype=np.float32) / 255.0
         visible = _smoothstep(-DEPTH_SOFTNESS, DEPTH_SOFTNESS, depth - LAYERS[index]['depth'])
-        mask = Image.fromarray(np.round(self.open * visible * 255).astype(np.uint8))
-        mask = mask.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.BoxBlur(1))
-        return np.asarray(mask, dtype=np.float32) / 255.0
+        mask = np.round(self.open * visible * 255).astype(np.uint8)
+        edged = np.pad(mask, 1, mode='edge')
+        h, w = mask.shape
+        for dy in range(3):              # 3x3 erosion: one pixel inside every edge
+            for dx in range(3):
+                np.minimum(mask, edged[dy:dy + h, dx:dx + w], out=mask)
+        mask = np.asarray(Image.fromarray(mask).filter(ImageFilter.BoxBlur(1)), dtype=np.float32) / 255.0
+        reach = Image.fromarray(reachable(mask > 0).astype(np.uint8) * 255).filter(ImageFilter.BoxBlur(1))
+        return mask * (np.asarray(reach, dtype=np.float32) / 255.0)
 
     @functools.lru_cache(maxsize=8)
     def layer_presence(self, index, block=8):
@@ -177,6 +196,31 @@ class Maps:
         top = light[y0, x0] * (1 - fx) + light[y0, x0 + 1] * fx
         bottom = light[y0 + 1, x0] * (1 - fx) + light[y0 + 1, x0 + 1] * fx
         return top * (1 - fy) + bottom * fy
+
+
+def reachable(open_air, slope=REACH_SLOPE):
+    """Where a particle falling from the top of the open air can be, staying in it: each column's first open
+    run, and anything below an open pixel up to slope pixels to either side of it, row by row. A pocket
+    below a rail, a transom or a branch is not reachable: nothing falls into it from nowhere (criterion 5)."""
+    h, w = open_air.shape
+    first = np.zeros_like(open_air)
+    seen = np.zeros(w, bool)
+    reach = np.zeros_like(open_air)
+    for y in range(h):
+        row = open_air[y]
+        top_run = row & ~seen if y == 0 else row & (first[y - 1] | ~seen)
+        first[y] = top_run
+        seen |= row
+        if y == 0:
+            reach[y] = row
+            continue
+        above = reach[y - 1]
+        grown = above.copy()
+        for k in range(1, slope + 1):
+            grown[k:] |= above[:-k]
+            grown[:-k] |= above[k:]
+        reach[y] = row & (grown | top_run)
+    return reach
 
 
 def light_from_image(image, width=160):
@@ -380,31 +424,33 @@ def _hash(a, b):
 
 
 class Wind:
-    """One slowly varying wind for the whole window, with gusts. Values in painting heights per second."""
-    TERMS = ((.008, 29.0), (.005, 11.0))
+    """One wind for the whole window: a steady drift, slow swells, and gusts of a few seconds that push every
+    particle alike (painting heights per second). The sway is each particle's own, faster than any of these.
+    gust() is the slower swell of the fall's density (criterion 5: density changes slowly)."""
+    TERMS = ((.004, 29.0), (.003, 13.0), (.006, 6.3), (.004, 9.1))
     GUSTS = ((.6, 47.0), (.4, 17.0))
 
     def __init__(self, rng):
-        self.base = .010
+        self.base = .012
         self.phases = rng.uniform(0, math.tau, len(self.TERMS))
         self.gust_phases = rng.uniform(0, math.tau, len(self.GUSTS))
 
     def gust(self, t):
         """0..1, slow: at most about 0.11 per second."""
-        value = sum(a * math.sin(math.tau * t / p + f) for (a, p), f in zip(self.GUSTS, self.gust_phases))
-        return min(1.0, max(0.0, .5 + .5 * value))
+        value = sum(a * np.sin(math.tau * t / p + f) for (a, p), f in zip(self.GUSTS, self.gust_phases))
+        return float(np.clip(.5 + .5 * value, 0.0, 1.0)) if np.ndim(value) == 0 else np.clip(.5 + .5 * value, 0, 1)
 
     def speed(self, t):
-        terms = sum(a * math.sin(math.tau * t / p + f) for (a, p), f in zip(self.TERMS, self.phases))
-        return self.base + terms + .014 * self.gust(t)
+        terms = sum(a * np.sin(math.tau * t / p + f) for (a, p), f in zip(self.TERMS, self.phases))
+        return self.base + terms + .010 * self.gust(t)
 
     def travel(self, t):
         """The integral of speed from 0 to t (gust term integrated without its clamp, which it rarely meets)."""
-        terms = sum(-a * p / math.tau * (math.cos(math.tau * t / p + f) - math.cos(f))
+        terms = sum(-a * p / math.tau * (np.cos(math.tau * t / p + f) - math.cos(f))
                     for (a, p), f in zip(self.TERMS, self.phases))
-        gusts = sum(-a * p / math.tau * (math.cos(math.tau * t / p + f) - math.cos(f))
+        gusts = sum(-a * p / math.tau * (np.cos(math.tau * t / p + f) - math.cos(f))
                     for (a, p), f in zip(self.GUSTS, self.gust_phases))
-        return self.base * t + terms + .014 * (.5 * t + .5 * gusts)
+        return self.base * t + terms + .010 * (.5 * t + .5 * gusts)
 
 
 class Weather:
@@ -432,7 +478,9 @@ class Weather:
             shown = per_area * float(maps.layer_presence(index).mean()) * aspect     # where it is drawn at all
             wanted.append((index, span, per_area * (span[2] - span[0]) * aspect * (span[3] - span[1]), shown))
         shown = sum(w[3] for w in wanted)
-        scale = min(1.0, LIMIT_SHARE * limit / shown) if shown else 0
+        # A small opening still shows a fall, not a stray flake: at least MIN_SHOWN at once, within the ceiling.
+        least = min(MIN_SHOWN.get(kind, 0), LIMIT_SHARE * limit)
+        scale = min(max(1.0, least / shown), LIMIT_SHARE * limit / shown) if shown else 0
         simulated = sum(w[2] for w in wanted) * scale
         if simulated > SIMULATED_LIMIT * limit:
             scale *= SIMULATED_LIMIT * limit / simulated
@@ -445,6 +493,69 @@ class Weather:
             self.layers.append(self._seed(index, span, count, rng))
             self.expected += show * scale
         self.count = sum(len(layer['x0']) for layer in self.layers)
+        self._flatten()
+
+    PER_PARTICLE = ('x0', 'y0', 'size', 'speed', 'alpha', 'frequency', 'phase', 'sway', 'rank', 'spin', 'flip',
+                    'turn', 'tint', 'id')
+
+    def _flatten(self):
+        """Every layer's particles side by side (layer['slice'] is a layer's share), so a frame is worked out
+        in one pass; and what each layer needs to know where a particle may appear (_prepare)."""
+        self._last = None
+        if not self.layers:
+            self.f = None
+            return
+        names = self.PER_PARTICLE + (('rate', 'periods') if self.kind == 'fireflies' else ())
+        f = {name: np.concatenate([layer[name] for layer in self.layers]) for name in names}
+        start = 0
+        for number, layer in enumerate(self.layers):
+            count = len(layer['x0'])
+            layer['slice'] = slice(start, start + count)
+            start += count
+        sizes = [len(layer['x0']) for layer in self.layers]
+        f['layer'] = np.repeat(np.arange(len(self.layers)), sizes)
+        for j, name in enumerate(('sx0', 'sy0', 'sx1', 'sy1')):
+            f[name] = np.repeat([layer['span'][j] for layer in self.layers], sizes)
+        f['blur'] = np.repeat([LAYERS[layer['index']]['blur'] for layer in self.layers], sizes)
+        self.f = f
+        prepared = [self._prepare(layer) for layer in self.layers]
+        self._mask, self._top, self._clearance = (np.stack(part) for part in zip(*prepared))
+        self._presence = np.stack([self.maps.layer_presence(layer['index']) for layer in self.layers])
+        wind = self.wind.base + sum(a for a, _ in self.wind.TERMS) + .010
+        f['reach'] = ENTRY_FADE_S * (f['speed'] * 1.3 + self.style['wind'] * wind
+                                     + f['sway'] * math.tau * f['frequency'] * 1.3)
+
+    def _prepare(self, layer):
+        """A layer's mask, the top of its open air over each column (the highest open pixel within 3 % of the
+        width either side), and its clearance: how far (painting heights, in 8 px cells) each cell lies from
+        what could hide a particle that then appears mid-air (the rails, mullions and branches below that
+        top, and the painting's sides). A particle farther in than it can travel in ENTRY_FADE_S cannot have
+        just come into view."""
+        mask = self.maps.layer_mask(layer['index']) >= .5
+        h, w = mask.shape
+        top = np.where(mask.any(axis=0), np.argmax(mask, axis=0), h).astype(np.float32) / h
+        reach = max(1, int(.03 * w))
+        top = np.lib.stride_tricks.sliding_window_view(np.pad(top, reach, mode='edge'), 2 * reach + 1).min(axis=1)
+        block = 8
+        gh, gw = -(-h // block), -(-w // block)
+        hides = ~mask & (np.arange(h)[:, None] > top[None, :] * h)
+        padded = np.zeros((gh * block, gw * block), bool)
+        padded[:h, :w] = hides
+        covered = padded.reshape(gh, block, gw, block).any(axis=(1, 3))
+        covered[:, 0] = covered[:, -1] = True
+        clearance = np.where(covered, 0, -1)
+        steps = 0
+        while (clearance < 0).any() and steps < 64:
+            steps += 1
+            grown = covered.copy()
+            grown[1:] |= covered[:-1]
+            grown[:-1] |= covered[1:]
+            grown[:, 1:] |= grown[:, :-1].copy()
+            grown[:, :-1] |= grown[:, 1:].copy()
+            clearance[(clearance < 0) & grown] = steps
+            covered = grown
+        clearance[clearance < 0] = steps + 1
+        return mask, top, (clearance - 1).clip(0) * block / h
 
     def _seed(self, index, span, count, rng):
         layer, style = LAYERS[index], self.style
@@ -471,41 +582,123 @@ class Weather:
             seeds['periods'] = rng.uniform(7, 15, (count, 4))
         return seeds
 
-    def positions(self, layer, t):
-        """(u, v) in painting units, velocity (painting heights/s), visibility (gust fade), angle, flip."""
-        x0, y0, x1, y1 = layer['span']
-        aspect = self.maps.aspect
-        lay = LAYERS[layer['index']]
-        gust = self.wind.gust(t)
-        active = .6 + .4 * gust
-        visible = _smoothstep(0.0, .12, active - layer['rank'])
-        phase = math.tau * layer['frequency'] * t + layer['phase']
-        if self.kind == 'fireflies':
-            p = layer['periods']
-            u = x0 + (x1 - x0) * ((layer['x0'] + .035 * np.sin(math.tau * t / p[:, 0] + layer['phase'])
-                                    + .02 * np.sin(math.tau * t / p[:, 1] + 2 * layer['phase'])) % 1)
-            v = y0 + (y1 - y0) * np.clip(layer['y0'] + .03 * np.sin(math.tau * t / p[:, 2] + layer['turn'])
-                                         + .015 * np.sin(math.tau * t / p[:, 3]), 0, 1)
-            glow = (.5 - .5 * np.cos(math.tau * layer['rate'] * t + layer['phase'])) ** 2
-            zero = np.zeros_like(u)
-            return u, v, zero, zero, visible * glow, zero, np.ones_like(u)
-        span_y = y1 - y0
-        fallen = layer['y0'] * span_y + layer['speed'] * t
+    def _place(self, idx, t, fallen, travel=None):
+        """u, v and sway phase of particles idx at times t (arrays that broadcast), fallen = distance fallen."""
+        f = self.f
+        x0, y0 = f['sx0'][idx], f['sy0'][idx]
+        span_y = f['sy1'][idx] - y0
         cycle = np.floor(fallen / span_y)
+        phase = math.tau * f['frequency'][idx] * t + f['phase'][idx]
         v = y0 + (fallen - cycle * span_y)
-        # A new place across at each fall, so nothing repeats.
-        across = (layer['x0'] + _hash(layer['id'], cycle)) % 1
-        drift = lay['parallax'] * self.style['wind'] * self.wind.travel(t)
-        sway = layer['sway'] * np.sin(phase)
+        sway = f['sway'][idx]
         if self.style.get('sway') and self.kind != 'snow':
-            v = v + .25 * layer['sway'] * np.sin(2 * phase)     # a falling leaf dips at the middle of each swing
-        span_x = (x1 - x0) * aspect
-        u = x0 + ((across * span_x + drift + sway) % span_x) / aspect
-        vx = lay['parallax'] * self.style['wind'] * self.wind.speed(t) + layer['sway'] * math.tau * layer['frequency'] * np.cos(phase)
-        vy = layer['speed']
-        angle = layer['turn'] + layer['spin'] * t
-        flip = np.abs(np.cos(math.tau * layer['flip'] * t * .5 + layer['turn']))
-        return u, v, vx, vy, visible, angle, flip
+            v = v + .25 * sway * np.sin(2 * phase)     # a falling leaf dips at the middle of each swing
+        # A new place across at each fall, so nothing repeats; one shared wind moves every layer alike on
+        # screen (depth shows in size, fall and sway).
+        across = (f['x0'][idx] + _hash(f['id'][idx], cycle)) % 1
+        span_x = (f['sx1'][idx] - x0) * self.maps.aspect
+        drift = self.style['wind'] * (self.wind.travel(t) if travel is None else travel)
+        u = x0 + ((across * span_x + drift + sway * np.sin(phase)) % span_x) / self.maps.aspect
+        return u, v, phase
+
+    def _inside(self, layer, u, v):
+        """Whether (u, v) shows in the layer's mask (layer: indices into self.layers), and its column, row."""
+        _, h, w = self._mask.shape
+        col = np.clip((u * w).astype(int), 0, w - 1)
+        row = np.clip((v * h).astype(int), 0, h - 1)
+        return (u >= 0) & (u < 1) & (v >= 0) & (v < 1) & self._mask[layer, row, col], col, row
+
+    def _entry_fade(self, t, u, v):
+        """A particle that came into view below the top of the open air within the last ENTRY_FADE_S (from
+        behind a mullion, a branch, the frame's side) fades in from that moment instead of appearing at once.
+        Read from its own path over that last stretch, so it stays a function of t alone."""
+        f = self.f
+        fade = np.ones(len(u))
+        inside, col, row = self._inside(f['layer'], u, v)
+        _, gh, gw = self._clearance.shape
+        cell = self._clearance[f['layer'], np.minimum(row // 8, gh - 1), np.minimum(col // 8, gw - 1)]
+        near = cell <= f['reach']
+        # Out of view where it could come back mid-air: nothing to show yet (also at the mask's soft edge).
+        hidden = np.flatnonzero(near & ~inside)
+        if hidden.size:
+            low = v[hidden] - self._top[f['layer'][hidden], col[hidden]] > .03 + 3 * f['size'][hidden]
+            fade[hidden[low]] = 0.0
+        idx = np.flatnonzero(near & inside)
+        if not idx.size:
+            return fade
+        back = t - ENTRY_FADE_S * np.arange(1, ENTRY_SAMPLES + 1) / ENTRY_SAMPLES       # most recent first
+        column = idx[:, None]
+        fallen = (f['y0'][column] * (f['sy1'][column] - f['sy0'][column])) + f['speed'][column] * back[None, :]
+        pu, pv, _ = self._place(column, back[None, :], fallen, self.wind.travel(back)[None, :])
+        was, _, _ = self._inside(f['layer'][column], pu, pv)
+        out = ~was
+        came = np.flatnonzero(out.any(axis=1))
+        if not came.size:
+            return fade
+        first_in = np.argmax(out[came], axis=1) - 1     # the sample after the latest one out of view (-1: now)
+        at = np.maximum(first_in, 0)
+        now = first_in < 0
+        eu = np.where(now, u[idx[came]], pu[came, at])
+        ev = np.where(now, v[idx[came]], pv[came, at])
+        # It came in between its last sample out of view and the next one: halfway, on average.
+        since = t - .5 * (back[first_in + 1] + np.where(now, t, back[at]))
+        _, ecol, _ = self._inside(f['layer'][idx[came]], eu, ev)
+        midair = ev - self._top[f['layer'][idx[came]], ecol] > .03 + 3 * f['size'][idx[came]]
+        fade[idx[came[midair]]] = np.clip(since[midair] / ENTRY_FADE_S, 0, 1)
+        return fade
+
+    def _gust_fade(self, t):
+        """The gusts thin and thicken the fall: a particle shows while its rank is under the gust's level, and
+        when the level crosses it, it fades in (or out) over GUST_FADE_S, read from the level over that time."""
+        samples = np.arange(GUST_SAMPLES + 1)
+        level = .6 + .4 * self.wind.gust(t - GUST_WINDOW_S * samples / GUST_SAMPLES)
+        above = level[None, :] > self.f['rank'][:, None]                  # now first, then back in time
+        visible = above[:, 0].astype(float)
+        moving = np.flatnonzero((above != above[:, :1]).any(axis=1))
+        if moving.size:
+            # Follow the level from the oldest sample on, at most 1/GUST_FADE_S per second either way.
+            step = GUST_WINDOW_S / GUST_SAMPLES / GUST_FADE_S
+            state = above[moving, -1].astype(float)
+            for k in range(GUST_SAMPLES - 1, -1, -1):
+                state += np.clip(above[moving, k] - state, -step, step)
+            visible[moving] = state
+        return visible
+
+    def _state(self, t):
+        """Every particle at t: u, v (painting units), vx, vy (painting heights/s), visibility, angle, flip."""
+        if self._last is not None and self._last[0] == t:
+            return self._last[1]
+        f = self.f
+        if self.kind == 'fireflies':
+            # They glow on and off anyway: the gust's level fades them smoothly, never adding a flicker.
+            visible = _smoothstep(0.0, .12, .6 + .4 * self.wind.gust(t) - f['rank'])
+        else:
+            visible = self._gust_fade(t)
+        if self.kind == 'fireflies':
+            x0, y0, x1, y1 = f['sx0'], f['sy0'], f['sx1'], f['sy1']
+            p = f['periods']
+            u = x0 + (x1 - x0) * ((f['x0'] + .035 * np.sin(math.tau * t / p[:, 0] + f['phase'])
+                                   + .02 * np.sin(math.tau * t / p[:, 1] + 2 * f['phase'])) % 1)
+            v = y0 + (y1 - y0) * np.clip(f['y0'] + .03 * np.sin(math.tau * t / p[:, 2] + f['turn'])
+                                         + .015 * np.sin(math.tau * t / p[:, 3]), 0, 1)
+            glow = (.5 - .5 * np.cos(math.tau * f['rate'] * t + f['phase'])) ** 2
+            zero = np.zeros_like(u)
+            state = (u, v, zero, zero, visible * glow, zero, np.ones_like(u))
+        else:
+            fallen = f['y0'] * (f['sy1'] - f['sy0']) + f['speed'] * t
+            u, v, phase = self._place(slice(None), t, fallen)
+            visible = visible * self._entry_fade(t, u, v)
+            vx = self.style['wind'] * self.wind.speed(t) + f['sway'] * math.tau * f['frequency'] * np.cos(phase)
+            angle = f['turn'] + f['spin'] * t
+            flip = np.abs(np.cos(math.tau * f['flip'] * t * .5 + f['turn']))
+            state = (u, v, vx, f['speed'], visible, angle, flip)
+        self._last = (t, state)
+        return state
+
+    def positions(self, layer, t):
+        """One layer's particles at t: (u, v) in painting units, velocity (painting heights/s), visibility
+        (gust and entry fades, firefly glow), angle, flip."""
+        return tuple(part[layer['slice']] for part in self._state(t))
 
     def records(self, t, box, light=None):
         """What to draw at time t for a painting drawn at box = (x, y, w, h) output pixels, far to near.
@@ -515,68 +708,67 @@ class Weather:
         A list of (layer index, [(cx, cy, side, sprite key), ...]): a square of side px centred on (cx, cy)
         showing the sprite; a key is (shape, r, g, b, a, levels): colour quantised to levels, alpha to
         ALPHA_LEVELS (see sprite_rgba)."""
+        if self.f is None:
+            return []
         bx, by, bw, bh = box
-        out = []
-        for layer in self.layers:
-            u, v, vx, vy, visible, angle, flip = self.positions(layer, t)
-            alpha = layer['alpha'] * visible
-            presence = self.maps.layer_presence(layer['index'])
-            gh, gw = presence.shape
-            gx = np.clip((u * self.maps.width / 8).astype(int), 0, gw - 1)
-            gy = np.clip((v * self.maps.height / 8).astype(int), 0, gh - 1)
-            inside = (u >= 0) & (u < 1) & (v >= 0) & (v < 1)
-            keep = inside & presence[gy, gx] & (alpha > .02)
-            if not keep.any():
-                continue
-            idx = np.flatnonzero(keep)
-            u, v, alpha = u[idx], v[idx], alpha[idx]
-            radius = layer['size'][idx] * bh
-            # Smaller than a pixel: keep the light, not the size (dim, never aliased).
-            small = radius < .6
-            alpha = np.where(small, alpha * (radius / .6) ** 2, alpha)
-            radius = np.maximum(radius, .6)
-            colour = self._colour(layer, idx, u, v, light)
-            levels = COLOUR_LEVELS
-            rgb = np.rint(colour * levels).astype(int).tolist()
-            steps = ALPHA_LEVELS if self.kind == 'snow' else ALPHA_LEVELS // 2
-            alphas = (np.maximum(1, np.rint(alpha * steps)).astype(int) * (ALPHA_LEVELS // steps)).tolist()
-            index = layer['index']
-            blur = LAYERS[index]['blur']
-            if self.kind == 'snow':
-                vxx = np.broadcast_to(vx, u.shape) if np.ndim(vx) == 0 else vx[idx]
-                fall = layer['speed'][idx]
-                length = np.hypot(vxx, fall) * bh * EXPOSURE_S
-                streak = length > .7 * radius
-                theta = np.clip(np.rint(np.degrees(np.arctan2(vxx, fall)) / 8) * 8, -48, 48).astype(int).tolist()
-                stretch = ASPECTS[np.searchsorted(ASPECT_EDGES, (length + 2 * radius) / (2 * radius))].tolist()
-                side = np.where(streak, (length + 2 * radius) * 32 / 26, 2 * radius * 32 / 22)
-                dot = ('dot', blur)
-                shapes = [('streak', a, b, blur) if s else dot for s, a, b in zip(streak.tolist(), theta, stretch)]
-            elif self.kind in ('leaves', 'petals'):
-                name = 'leaf' if self.kind == 'leaves' else 'petal'
-                turn = np.rint((np.degrees(angle[idx]) % (180 if name == 'leaf' else 360)) / 20).astype(int) * 20 % 360
-                width = np.array(FLIPS)[np.minimum(3, (flip[idx] * 4).astype(int))]
-                shapes = [(name, a, b) for a, b in zip(turn.tolist(), width.tolist())]
-                side = 2 * radius * 32 / 26
-            else:
-                shapes = [('glow',)] * len(idx)
-                side = 2 * radius * 32 / 12
-            cx, cy = bx + u * bw, by + v * bh
-            keys = [(shape, c[0], c[1], c[2], a, levels) for shape, c, a in zip(shapes, rgb, alphas)]
-            out.append((index, list(zip(cx.tolist(), cy.tolist(), side.tolist(), keys))))
-        return out
+        f = self.f
+        u, v, vx, vy, visible, angle, flip = self._state(t)
+        alpha = f['alpha'] * visible
+        _, gh, gw = self._presence.shape
+        gx = np.clip((u * self.maps.width / 8).astype(int), 0, gw - 1)
+        gy = np.clip((v * self.maps.height / 8).astype(int), 0, gh - 1)
+        keep = (u >= 0) & (u < 1) & (v >= 0) & (v < 1) & self._presence[f['layer'], gy, gx] & (alpha > .02)
+        idx = np.flatnonzero(keep)
+        if not idx.size:
+            return []
+        u, v, alpha = u[idx], v[idx], alpha[idx]
+        radius = f['size'][idx] * bh
+        # Smaller than a pixel: keep the light, not the size (dim, never aliased).
+        small = radius < .6
+        alpha = np.where(small, alpha * (radius / .6) ** 2, alpha)
+        radius = np.maximum(radius, .6)
+        colour = self._colour(idx, u, v, light)
+        levels = COLOUR_LEVELS
+        rgb = np.rint(colour * levels).astype(int).tolist()
+        steps = ALPHA_LEVELS if self.kind == 'snow' else ALPHA_LEVELS // 2
+        alphas = (np.maximum(1, np.rint(alpha * steps)).astype(int) * (ALPHA_LEVELS // steps)).tolist()
+        if self.kind == 'snow':
+            vxx = np.broadcast_to(vx, f['x0'].shape)[idx]
+            fall = f['speed'][idx]
+            length = np.hypot(vxx, fall) * bh * EXPOSURE_S
+            streak = length > .7 * radius
+            theta = np.clip(np.rint(np.degrees(np.arctan2(vxx, fall)) / 8) * 8, -48, 48).astype(int).tolist()
+            stretch = ASPECTS[np.searchsorted(ASPECT_EDGES, (length + 2 * radius) / (2 * radius))].tolist()
+            side = np.where(streak, (length + 2 * radius) * 32 / 26, 2 * radius * 32 / 22)
+            shapes = [('streak', a, b, blur) if s else ('dot', blur)
+                      for s, a, b, blur in zip(streak.tolist(), theta, stretch, f['blur'][idx].tolist())]
+        elif self.kind in ('leaves', 'petals'):
+            name = 'leaf' if self.kind == 'leaves' else 'petal'
+            turn = np.rint((np.degrees(angle[idx]) % (180 if name == 'leaf' else 360)) / 20).astype(int) * 20 % 360
+            width = np.array(FLIPS)[np.minimum(3, (flip[idx] * 4).astype(int))]
+            shapes = [(name, a, b) for a, b in zip(turn.tolist(), width.tolist())]
+            side = 2 * radius * 32 / 26
+        else:
+            shapes = [('glow',)] * len(idx)
+            side = 2 * radius * 32 / 12
+        cx, cy = bx + u * bw, by + v * bh
+        items = list(zip(cx.tolist(), cy.tolist(), side.tolist(),
+                         [(shape, c[0], c[1], c[2], a, levels) for shape, c, a in zip(shapes, rgb, alphas)]))
+        bounds = np.searchsorted(idx, [layer['slice'].start for layer in self.layers] + [len(f['x0'])]).tolist()
+        return [(layer['index'], items[bounds[n]:bounds[n + 1]]) for n, layer in enumerate(self.layers)
+                if bounds[n + 1] > bounds[n]]
 
-    def _colour(self, layer, idx, u, v, light=None):
+    def _colour(self, idx, u, v, light=None):
         """Lit colour: the painting's local light, so a particle is bright near a lamp and dark in shadow."""
         light = self.maps.light_at(u, v, light)
         lum = light @ np.array([.2126, .7152, .0722], np.float32)
         if self.kind == 'snow':
-            target = np.clip(.24 + 1.3 * lum, 0, 1)
+            target = np.clip(.28 + 1.35 * lum, 0, 1)
             hue = light / np.maximum(lum, 1e-3)[:, None]
             colour = .55 * hue * target[:, None] + .45 * target[:, None]
         elif self.kind in ('leaves', 'petals'):
             albedo = np.array(LEAF_ALBEDO if self.kind == 'leaves' else PETAL_ALBEDO, np.float32)
-            base = albedo[layer['tint'][idx] % len(albedo)]
+            base = albedo[self.f['tint'][idx] % len(albedo)]
             # Lit by the local light's brightness (in 24 steps), keeping their own hue: a leaf is brown in any light.
             level = np.rint((lum * (1.15 if self.kind == 'leaves' else 1.2) + .03) * 24) / 24
             colour = base * level[:, None]
@@ -676,10 +868,20 @@ def render_layer(weather, t, size, box=None, light=None):
         layer = np.zeros((h, w, 4), np.float32)
         for cx, cy, side, key in items:
             s = max(1, int(round(side)))
-            x0, y0 = int(round(cx - s / 2)), int(round(cy - s / 2))
-            if x0 >= w or y0 >= h or x0 + s <= 0 or y0 + s <= 0:
+            # Placed at its exact sub-pixel position, as the window draws it: a flake drifts smoothly, never
+            # in whole-pixel steps.
+            fx, fy = cx - s / 2, cy - s / 2
+            x0, y0 = math.floor(fx), math.floor(fy)
+            fx, fy = fx - x0, fy - y0
+            if x0 >= w or y0 >= h or x0 + s + 1 <= 0 or y0 + s + 1 <= 0:
                 continue
-            sprite = _scaled_sprite(key, s)
+            base = _scaled_sprite(key, s)
+            sprite = np.zeros((s + 1, s + 1, 4), np.float32)
+            sprite[:s, :s] += (1 - fx) * (1 - fy) * base
+            sprite[:s, 1:] += fx * (1 - fy) * base
+            sprite[1:, :s] += (1 - fx) * fy * base
+            sprite[1:, 1:] += fx * fy * base
+            s += 1
             sx0, sy0 = max(0, -x0), max(0, -y0)
             sx1, sy1 = min(s, w - x0), min(s, h - y0)
             patch = sprite[sy0:sy1, sx0:sx1]
