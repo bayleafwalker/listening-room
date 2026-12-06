@@ -496,10 +496,13 @@ PROFILES = ('speakers', 'headphones')
 # steps near the centre (0 to 3 dB) carry a delay of at most one sample, too short to cancel anything below 12 kHz.
 SPATIAL = {
     'headphones': {'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
-                   'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .5, 'forward_db': 3.5, 'forward_beds': {}, 'air': {'train-carriage': .35, 'forest-wind': .3},
+                   'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .7, 'forward_db': 0.0, 'lift_db': 3.0, 'talker_db': 3.5,
+                   'forward_beds': {'train-carriage': 2.5, 'rain-glass': 2.0}, 'lift_beds': {'train-carriage': 7.0},
+                   'mid_beds': {'train-carriage': .5, 'cafe-murmur': .5, 'rain-glass': .55},
+                   'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15)}, 'air': {'train-carriage': .35, 'forest-wind': .3},
                    'talkers': ((-4.0, .17), (4.0, .17), (-2.0, .17), (2.0, .17))},
     'speakers': {'ild': (0, .4, .8, 1.2, 1.6), 'delay_ms': (0, 0, 0, 0, 0), 'weights': (.35, .45, .2, 0, 0),
-                 'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'forward_db': 0.0, 'forward_beds': {'cafe-murmur': 1.5}, 'air': {},
+                 'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'forward_db': 0.0, 'lift_db': 0.0, 'talker_db': 1.5, 'forward_beds': {}, 'lift_beds': {}, 'mid_beds': {}, 'weights_beds': {}, 'air': {},
                  'talkers': ((-1.0, 0), (.8, 0), (-.4, 0), (.4, 0))},
 }
 ORBIT_WHOLE = {'rain-glass': 2, 'fireplace': 4, 'distant-thunder': 1, 'forest-wind': 1,
@@ -576,6 +579,7 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
     """Float stereo (n, 2) for the bed in the profile, before levelling."""
     import numpy as np
     spec = spatial_profile(profile)
+    spec = dict(spec, weights=spec['weights_beds'].get(identity, spec['weights']))
     layers = layers_of(identity, rate, seconds)
     n = len(layers['wash'])
     # the same random stream serves both profiles: events sit on the same steps, with different distances
@@ -586,14 +590,17 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
     # raising the events lowers the low roar and the slow sway of the wash after levelling)
     forward = 10 ** (spec['forward_beds'].get(identity, spec['forward_db']) / 20)
     wash = np.asarray(layers['wash'], float)
-    if forward != 1:
-        # the placed sounds are lifted, and levelling would lower everything else with them, the low roar and
-        # the slow sway first of all (they carry little A-weighted level): the wash below 300 Hz is lifted too
+    lift = 10 ** (spec['lift_beds'].get(identity, spec['lift_db']) / 20)
+    if lift != 1:
+        # placed sounds carry more power than their wash once they are placed (a level difference adds power on
+        # the louder side), and levelling takes that from everything else, the low roar and the slow sway first
+        # (they carry little A-weighted level): the wash below 300 Hz gets it back
         freqs = np.fft.rfftfreq(n, 1 / rate)
         low = 1 - np.clip((freqs - 300) / 300, 0, 1)
-        wash = circular_filter(np, wash, 1 + (forward - 1) * low * low * (3 - 2 * low))
+        wash = circular_filter(np, wash, 1 + (lift - 1) * low * low * (3 - 2 * low))
     side = circular_filter(np, wash, decorrelator(np, n, rate, rng))
-    a, b = math.sqrt(spec['mid']), math.sqrt(1 - spec['mid'])
+    mid = spec['mid_beds'].get(identity, spec['mid'])
+    a, b = math.sqrt(mid), math.sqrt(1 - mid)
     swing = spec['swing_db'] * np.sin(math.tau * whole * np.arange(n) / n + start)
     # the scene sways as a whole: the diffuse part and the talkers; placed events keep their steps (a swing on
     # top of a step would take the level difference below what keeps their delay safe in the fold-down)
@@ -621,7 +628,7 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
     # the talkers sit where they are; their voices are below 3 kHz, where the short delays used here cannot
     # comb the fold-down, so a smaller level difference is enough
     for source, (ild, delay) in zip(layers['sources'], spec['talkers']):
-        l, r = place_at(np, forward * np.asarray(source, float), rate, ild, delay)
+        l, r = place_at(np, 10 ** (spec['talker_db'] / 20) * np.asarray(source, float), rate, ild, delay)
         left += l * sway[0]
         right += r * sway[1]
     return np.stack([left, right], axis=1)
