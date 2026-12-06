@@ -14,15 +14,15 @@ A15a inspect reports the doorway as shown with the proposal on screen
 A4 Skip closes the doorway, enters no room, starts no music and keeps the page
 A6a Rooms has a "Find me a room" control
 A6c asking left the once-only record as it was (dismissed)
-C first-0 the first child ran its checks and exited without crashing (exit 0)
+C the first child ran its checks and exited without crashing
 A5b a later launch after the doorway was dismissed shows no doorway and inspect still says dismissed
-C again-1 the again child ran its checks and exited without crashing (exit 0)
+C the again dismissed child ran its checks and exited without crashing
 A3 pressing Enter on the doorway enters its room: Now shows it and its music is playing
-C enter-2 the enter child ran its checks and exited without crashing (exit 0)
+C the enter child ran its checks and exited without crashing
 A5b a later launch after the doorway was entered shows no doorway and inspect still says entered
-C again-3 the again child ran its checks and exited without crashing (exit 0)
+C the again entered child ran its checks and exited without crashing
 A5c a state already in use before this version (a saved session, no doorway record) never shows the doorway
-C upgrade-4 the upgrade child ran its checks and exited without crashing (exit 0)
+C the upgrade child ran its checks and exited without crashing
 P0 Midnight library is on Now and its music plays from the local stream in a real mpv (probe premise)
 B7a entering a room rings one arrival chime
 B7b the chime is 0.8-6 s long and rings after the room music starts, not over a crossover
@@ -40,6 +40,6 @@ B12c a sleep timer ending during a room change: one bell after the crossover, or
 L15a every played chime started exactly one player process and every skipped one none
 L15b the log holds only kinds arrival and closing and outcomes played and skipped, with a level 0-1
 B11d Preferences has a switch "Arrival chimes", on by default
-C chimes-5 the chimes child ran its checks and exited without crashing (exit 0)
+C the chimes child ran its checks and exited without crashing
 A11e the Arrival chimes switch is still off after a relaunch (inspect and Preferences agree)
-C again-6 the again child ran its checks and exited without crashing (exit 0)
+C the again chimes-off child ran its checks and exited without crashing

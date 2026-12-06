@@ -148,3 +148,22 @@ No criterion is revised. Where the plan says "about" or leaves a measurement ope
 Not exercised by the probe: Escape on the doorway (Xvfb has no window manager; the Skip button is tested), a real sound
 card (the players run with `--ao=null`), a window closed while the doorway is open, "no network" for the chime beyond the
 netguard that covers the oracle suite's child processes.
+
+### 2026-12-06 (later), acceptance author: probe fixes after the first implementation run, and the fixture decision
+
+No criterion changed.
+
+- B7b (original): `since` was taken before `rig.enter_ui`, which pumps about 2.5 s before pressing Enter, and the chime was
+  required within 1 s of it (criterion 7, no music playing). Cause: the reference time was the start of the probe's own
+  navigation, not the entering. Fix: the reference is the moment the application asks the session to `enter` (the probe wraps
+  `service.execute` for that call); the 1 s bound is unchanged.
+- A3 (original): the probe's check name had drifted from expected/o16r.checks and no longer required the music. Fix: one
+  name, "... Now shows it and its music is playing", requiring Now, an `enter` command, the proposed room and the music layer
+  playing (criterion 3 unchanged).
+- C checks (original): names carried the child's index and exit code ("C again-6 ... (exit 0)"), so the same check could be
+  listed under another name after any exit status. Fix: stable names without index or exit code ("C the again dismissed child
+  ran its checks and exited without crashing"; the exit code moves to the detail), all seven listed in o16r.checks.
+- Fixture (`tests/probes/o6_env.py`, implementer): accepted. Writing the doorway record as dismissed before the controller
+  starts is the escalation section's allowed route; never-launched is chosen by `LISTENING_PROBE_LAUNCHED=0` or a probe file
+  name containing `o16r` (every o16r child re-executes this file, so it applies). Residual coupling noted: the record's file name
+  and shape are the implementer's, so the probe's `upgrade` and state-carrying children rely only on the state folder, not on it.

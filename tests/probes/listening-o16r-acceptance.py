@@ -262,9 +262,10 @@ def child_enter(env, check, info, step, args):
     env.pump(1.5)
     entered = [c for c in env.commands(before) if c[0] == 'enter']
     active = str(env.controller.active).lower()
-    check('A3 pressing Enter on the doorway enters its room: Now shows it and the room is the proposed one',
-          window.current_page() == 'now' and bool(entered) and (room in active or ROOM_NAMES.get(room, '?').lower() in active),
-          (room, window.current_page(), entered[:2], active[:200]))
+    music = ((env.controller.live or {}).get('music') or {}).get('status')
+    check('A3 pressing Enter on the doorway enters its room: Now shows it and its music is playing',
+          window.current_page() == 'now' and bool(entered) and (room in active or ROOM_NAMES.get(room, '?').lower() in active)
+          and music == 'Playing', (room, window.current_page(), entered[:2], music, active[:200]))
     check('A5a the doorway is gone after entering and inspect says entered',
           doorway(env)[1] is None and (arrival().get('doorway') or {}).get('state') == 'entered', arrival().get('doorway'))
     save_state(env, Path(args.state_out))
@@ -354,7 +355,16 @@ def child_chimes(env, check, info, step, args, rig):
 
     step('Midnight library from Rooms')
     since = time.time()
+    clicked = []
+    execute = env.service.execute
+
+    def timed(action, arguments=None, *a, **k):          # the moment the application asks the session to enter
+        if action == 'enter' and not clicked:
+            clicked.append(time.time())
+        return execute(action, arguments, *a, **k)
+    env.service.execute = timed
     rig.enter_ui('Midnight library')
+    env.service.execute = execute
     unit, player = rig.wait_music()
     check('P0 Midnight library is on Now and its music plays from the local stream in a real mpv (probe premise)',
           unit is not None and window.current_page() == 'now', (unit, window.current_page()))
@@ -365,7 +375,7 @@ def child_chimes(env, check, info, step, args, rig):
     rings = played(since, 'arrival')
     check('B7a entering a room rings one arrival chime', len(rings) == 1, chime_log())
     if rings:
-        problems = oracles.judge_arrival(since, {'started': rings[0]['started'], 'duration': rings[0]['duration']},
+        problems = oracles.judge_arrival(clicked[0] if clicked else since, {'started': rings[0]['started'], 'duration': rings[0]['duration']},
                                          recorder.series, music_was_playing=False)
         info('arrival %s, problems %s' % (rings[0], problems))
         check('B7b the chime is 0.8-6 s long and rings after the room music starts, not over a crossover',
@@ -660,8 +670,9 @@ def run_parent(args):
             elif line.startswith('INFO '):
                 print(line, flush=True)
         crashed = not isinstance(code, int) or code < 0
-        check('C %s the %s child ran its checks and exited without crashing (exit %s)' % (label, mode, code),
-              seen > 0 and not crashed and 'CHECKS-DONE' in text, text[-800:])
+        name = mode + (' ' + options['expect'] if 'expect' in options else '')
+        check('C the %s child ran its checks and exited without crashing' % name,
+              seen > 0 and not crashed and 'CHECKS-DONE' in text, 'exit %s: %s' % (code, text[-800:]))
         summary['children'][label] = {'exit': code}
     shutil.rmtree(states, ignore_errors=True)
     summary['uptime_end'] = uptime()
