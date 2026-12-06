@@ -7,6 +7,8 @@
 # Known main-baseline artifacts (they fail or pass on main only because there is no placement or frame counter yet): the
 # premises H0/H0b, F1 and the three X0 (popped and playing before the exit), and V1c/T2k, where main's separate mpv window
 # covers the main window so the magenta measurement passes while V1b fails.
+# 2026-12-06 revisions 1-8 (plan, "### O20V acceptance revisions"): T2i2, T2m, F2b, VS0-VS8 and VL0-VL4 added; the pictures are now
+# the window's own render, so main's V1c/T2k no longer pass by the covering window.
 P0 Watch plays the local fixture: the snapshot has a Playing video and a process holds the file (probe premise)
 R1 the room pauses around Watch and offers Resume (existing guarantee)
 V1a the snapshot says the video is in the window and the document is valid
@@ -19,6 +21,7 @@ V1g the Play/Pause button pauses and plays the embedded video
 V1h the volume control sets the video volume
 T2a the Pop out button exists and works (placement becomes popped)
 T2b the video is in a separate window after Pop out (a Video toplevel; no longer in the main window)
+T2m ... and the popped window shows the picture (magenta covers 10 % or more of it)
 T2c position carries over within 1 s
 T2d the move reports a gap of at most 300 ms, no restart, a shift within 1 s
 T2e the position clock never stalls for more than 300 ms across the move (independent of the report)
@@ -26,6 +29,7 @@ T2f still one decoder while popped
 T2g the button now says Bring back; Preferences remembers popped
 T2h the popped window carries the controls too (Play or Pause, Seek, Stop, Bring back)
 T2i a keyboard shortcut for the toggle is in the shortcut table
+T2i2 ... and its accelerator is installed for that action
 T2j the shortcut brings the video back into the main window
 T2k the picture is back in the main window
 T2l the same shortcut pops it out again
@@ -56,7 +60,30 @@ H3 the popped window keeps drawing while the main window is hidden
 I1 listening-roomctl inspect reports the video placement (window, then popped)
 F1 embedded 1080p30 for 10 s drops at most 2 % of frames and shows about 300 (frame counters)
 F2 the GTK main loop stays responsive: lateness p99 <= 50 ms, worst <= 200 ms
+F2b the GTK thread itself never stalls: lateness not spent waiting for a CPU, p99 <= 50 ms, worst <= 200 ms
 F3 still one decoder at 1080p
+VS0 the vista plays: a process holds its file (probe premise)
+VS1 choosing a vista opens no window: no player window on X, no Video or Vista toplevel
+VS1b the vista is in the main window (its cyan covers 10 % or more of it)
+VS1c one decoder for the vista
+VS1d the snapshot reports the vista in the window (layers.picture view window, embedded)
+VS2 Pop out moves the vista to its own window of the application (one Video or Vista toplevel showing it, gone from the main window)
+VS2b ... with no player window on X and one decoder, the same process as before (not reopened)
+VS2c ... the snapshot says popped and the one placement setting follows (video_placement popped)
+VS3b ... and back: view window, video_placement window
+VS3 Bring back returns the vista to the main window
+VS4 the shortcut pops the vista out and brings it back
+VS5 closing the popped vista window brings it back into the main window, still playing
+VS6 stopping the vista ends it: no player process holds it (the application's own scene may keep its file), no Video or Vista window, no player window
+VS7 the next vista opens popped out (remembered), in the application's own window, one decoder
+VS8 with no video playing, the session's video placement action moves the vista (popped, then window)
+VL0 the link vista plays: a process holds its file (probe premise)
+VL1 a link vista opens no window and is reported embedded in the window
+VL1b the link vista is in the main window (its green covers 10 % or more of it)
+VL1c one decoder for the link vista
+VL2 popped out, the link vista shows in its own application window and no longer in the main window, same decoder
+VL3 closing its window brings the link vista back into the main window, still playing
+VL4 stopping the link vista leaves no holder and no window
 C embed the embed child ran its checks and exited without crashing (exit 0)
 X9 after the embed child no player process is left on the host
 X0 quit: the video was popped out and playing before the exit (probe premise)

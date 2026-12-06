@@ -30,6 +30,10 @@ NOT EXERCISED: real Wayland/Hyprland (Xvfb only; "pop out" is a toplevel here), 
 product's own measurement), 4K or HDR. Criterion 6's exit paths are this probe's own children; the existing
 listening-exit-paths probe stays the room-wide guard.
 
+Revisions 1-8 (2026-12-06: holders per fd, full action names, the window's own render instead of an X grab, exit-quit
+under Gtk.Application.run, fresh readings, F2 off-thread refresh with load and run-queue accounting, vistas, H1's
+crossfade) are recorded with their original failures in the plan's "### O20V acceptance revisions".
+
 Writes OUTPUT/o20v-acceptance.json (judged by acceptance_verdict.py against expected/o20v.checks). Ends with
 "N passed, M failed".   scripts/listening-dev.sh acceptance OUT o20v   (LISTENING_O20V_ARGS='--only embed')
 """
@@ -72,7 +76,12 @@ HIDE_SETTLE_S = 1.0   # author: from hiding until no more frames are drawn
 LATENCY_P99_MS = 50   # author: GTK main-loop lateness, 99th percentile, while 1080p30 plays in the window
 LATENCY_MAX_MS = 200  # author: and the worst single stall
 EXIT_S = 10           # author: from the exit trigger until no player is left
+QUIET_LOAD = 8.       # author: 1-minute load at or below which F2's window counts as a quiet host (half this host's 16 CPUs)
+QUIET_WAIT_S = 300    # author: how long F2 waits for that before it measures anyway
 READY_S = 90
+FIXTURE_FPS = 30      # the fixtures' frame rate (make_video)
+VISTA_ID = 'o20v-probe-vista'   # the probe's vista preset: a local cyan video (revision 7)
+VISTA_LINK = 'https://www.youtube.com/watch?v=o20vvistaln'   # a vista from a link: a local green video (revision 9)
 CRASHES = {signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGILL, signal.SIGFPE, signal.SIGTRAP}
 
 
@@ -103,12 +112,12 @@ def reexec_isolated():
 
 # ------------------------------------------------------------------------------------------------- fixtures
 
-def make_video(path, size, seconds):
-    """Magenta with a moving white bar and a 440 Hz tone: the picture is unmistakable in a screenshot."""
+def make_video(path, size, seconds, colour='0xff00ff'):
+    """Magenta (the vista's: cyan) with a moving white bar and a 440 Hz tone: unmistakable in a screenshot."""
     width, height = size
     bar = 'drawbox=x=mod(t*200\\,%d):y=%d:w=%d:h=%d:color=white:t=fill' % (width - width // 16, height // 2, width // 16, height // 6)
     for codec in (['-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-pix_fmt', 'yuv420p'], ['-c:v', 'mpeg4', '-q:v', '4']):
-        result = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0xff00ff:s=%dx%d:r=30' % size,
+        result = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=%s:s=%dx%d:r=30' % ((colour,) + tuple(size)),
                                  '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', str(seconds),
                                  '-vf', bar, *codec, '-c:a', 'aac', '-shortest', str(path)], capture_output=True, text=True)
         if result.returncode == 0:
@@ -167,12 +176,17 @@ def holders(path):
         if not entry.name.isdigit():
             continue
         try:
-            for fd in (entry / 'fd').iterdir():
-                if os.readlink(fd) == str(path):
-                    found.add(int(entry.name))
-                    break
-        except OSError:
+            fds = list((entry / 'fd').iterdir())
+        except OSError:                 # the process ended, or is not ours to read
             continue
+        for fd in fds:
+            try:
+                target = os.readlink(fd)
+            except OSError:             # this fd closed since the listing (always so for the listing's own fd in
+                continue                # this process): skip the fd, never the whole process (revision 1)
+            if target == str(path):
+                found.add(int(entry.name))
+                break
     return sorted(found)
 
 
@@ -271,6 +285,26 @@ class XWindows:
             self.lib.XFree(kids)
         return found
 
+    def geometry(self):
+        """[(title, x, y, width, height)] of viewable top-level windows: evidence of where Xvfb put them."""
+        if not self.display:
+            return None
+        root = self.lib.XDefaultRootWindow(self.display)
+        a, b, kids, count = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+        if not self.lib.XQueryTree(self.display, root, ctypes.byref(a), ctypes.byref(b), ctypes.byref(kids), ctypes.byref(count)):
+            return None
+        found = []
+        for index in range(count.value):
+            attributes = self.Attributes()
+            self.lib.XGetWindowAttributes(self.display, kids[index], ctypes.byref(attributes))
+            name = ctypes.c_char_p()
+            self.lib.XFetchName(self.display, kids[index], ctypes.byref(name))
+            if attributes.map_state == 2:
+                found.append(((name.value or b'').decode(errors='replace'), attributes.x, attributes.y, attributes.width, attributes.height))
+        if kids:
+            self.lib.XFree(kids)
+        return found
+
 
 # ------------------------------------------------------------------------------------------------------- rig
 
@@ -352,8 +386,17 @@ class Rig:
         model = Gtk.Window.get_toplevels()
         return [model.get_item(i) for i in range(model.get_n_items())]
 
-    def video_toplevels(self):
-        return [w for w in self.toplevels() if (w.get_title() or '').startswith('Video') and w.get_visible()]
+    def video_toplevels(self, prefixes=('Video',)):
+        return [w for w in self.toplevels() if (w.get_title() or '').startswith(prefixes) and w.get_visible()]
+
+    def foreign_windows(self):
+        """Viewable X top-levels that are none of this process's visible Gtk toplevels (a player's own window), by
+        title; None when X could not be read."""
+        titles = self.xwindows.titles()
+        if titles is None:
+            return None
+        ours = [w.get_title() or '' for w in self.toplevels() if w.get_visible()]
+        return [t for t in titles if t not in ours and t != 'python3']      # python3: GTK's own client leader
 
     def video_titles(self):
         """Viewable windows whose title starts with Video: Gtk toplevels of this process, and foreign X windows
@@ -390,20 +433,97 @@ class Rig:
         self.pump(.1)
         return True
 
-    def shot(self, name):
-        path = self.env.shot(self.window, name)
-        from PIL import Image
-        return Image.open(path).convert('RGB')
+    def shot(self, name, window=None):
+        """What ``window`` (default the main window) itself draws, rendered by its own GSK renderer.
 
-    def magenta(self, image=None):
-        """Fraction of the main window's pixels that are the fixture's magenta."""
+        Revision 3: this was a grab of the X screen at (0, 0, width, height). Xvfb has no window manager, so every
+        toplevel maps at (0, 0) and the popped Video window, mapped last, covered the main window: the grab saw the
+        popped picture as the main window's (and on main, the player's own window as an "embedded" picture). A
+        render of the window's own widget tree sees only what that window draws, whatever lies above it on screen."""
+        window = window or self.window
+        Gtk, Gdk = self.env.Gtk, self.env.Gdk
+        from gi.repository import Graphene
+        from PIL import Image
+        self.pump(.5)
+        width, height = window.get_width(), window.get_height()
+        assert width and height, 'window did not construct'
+        self.shots = getattr(self, 'shots', 0) + 1               # every render kept, numbered, as evidence
+        path = self.env.output / ('%03d-%s.png' % (self.shots, name))
+        # A window between frames can hand out no render node (an all-black image, not even its own controls): that is
+        # no reading, so render again after a frame, for at most a second. A window always draws its chrome and
+        # controls, so a render that stays all black is kept and judged as it is.
+        for _attempt in range(10):
+            snapshot = Gtk.Snapshot.new()
+            Gtk.WidgetPaintable.new(window).snapshot(snapshot, width, height)
+            node = snapshot.to_node()
+            if node is None:
+                Image.new('RGB', (width, height)).save(path)
+            else:
+                texture = window.get_native().get_renderer().render_texture(node, Graphene.Rect().init(0, 0, width, height))
+                texture.save_to_png(str(path))
+            image = Image.open(path).convert('RGB')
+            if image.getextrema() != ((0, 0), (0, 0), (0, 0)):
+                break
+            self.pump(.1)
+        return image
+
+    def magenta(self, image=None, window=None, name='frame'):
+        """Fraction of the window's pixels (default the main window) that are the fixture's magenta."""
         import numpy as np
-        pixels = np.asarray(image or self.shot('frame')).astype(int)
+        pixels = np.asarray(image or self.shot(name, window)).astype(int)
         hit = (pixels[..., 0] > 200) & (pixels[..., 1] < 70) & (pixels[..., 2] > 200)
         return float(hit.mean())
 
+    def cyan(self, window=None, name='vista'):
+        """Fraction of the window's pixels (default the main window) that are the vista fixture's cyan."""
+        import numpy as np
+        pixels = np.asarray(self.shot(name, window)).astype(int)
+        hit = (pixels[..., 0] < 70) & (pixels[..., 1] > 200) & (pixels[..., 2] > 200)
+        return float(hit.mean())
+
+    def green(self, window=None, name='link-vista'):
+        """Fraction of the window's pixels (default the main window) that are the link vista fixture's green."""
+        import numpy as np
+        pixels = np.asarray(self.shot(name, window)).astype(int)
+        hit = (pixels[..., 0] < 70) & (pixels[..., 1] > 200) & (pixels[..., 2] < 70)
+        return float(hit.mean())
+
+    def picture_layer(self):
+        """The snapshot's picture layer, read fresh."""
+        self.fresh()
+        return (self.env.controller.snapshot().get('layers') or {}).get('picture') or {}
+
     def frames(self):
         return ((self.video() or {}).get('frames') or {})
+
+    # Revision 5: readings that a check compares over time are taken fresh. The snapshot changes only when the
+    # controller refreshes (every 0.25 s in pump), and the frame counter inside it is the player's report, itself
+    # refreshed every REPORT_SECONDS on the GTK loop, so a plain read lagged by up to ~0.75 s: frames drawn before a
+    # hide were counted after it, and a 2 s position span measured on nominal times was off by up to a quarter.
+    def fresh(self):
+        """(time, video) read just now: the controller refreshed, the time taken at that refresh."""
+        before = time.monotonic()
+        self.env.controller.refresh()
+        return (before + time.monotonic()) / 2, (self.video() or {})
+
+    def fresh_position(self):
+        moment, video = self.fresh()
+        return moment, video.get('position') or 0
+
+    def shown_at_report(self, seconds=1.5):
+        """The frame counter just after the player's report next changes: what had been drawn at most one poll
+        (about 20 ms) ago. While nothing is drawn the report does not change, and the last reading is returned."""
+        def shown():
+            while self.env.context.pending():
+                self.env.context.iteration(False)
+            return (self.fresh()[1].get('frames') or {}).get('shown') or 0
+        start, deadline = shown(), time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            value = shown()
+            if value != start:
+                return value
+            time.sleep(.02)
+        return shown()
 
 
 # ------------------------------------------------------------------------------------------------- scenarios
@@ -432,7 +552,7 @@ def embed(rig, check, info, step):
     rig.pump(.5)
     window.show_now()
     rig.pump(1.)
-    fraction = rig.magenta()
+    fraction = rig.magenta(name='v1c')
     check('V1c the picture is in the main window (magenta covers 10 % or more of it)', fraction >= .10, '%.3f' % fraction)
     check('V1d in-window controls: Play or Pause, a Seek scale, Volume, Stop, Pop out',
           all([rig.find('Pause', 'Play', kind=Gtk.Button), rig.find('Seek', kind=Gtk.Scale),
@@ -441,10 +561,11 @@ def embed(rig, check, info, step):
           {word: len(rig.find(word)) for word in ('Pause', 'Play', 'Seek', 'Volume', 'Stop', 'Pop out')})
     holder_list = holders(rig.fixture)
     check('V1e one decoder: at most one process holds the video open', dev.decoders_ok(holder_list), holder_list)
-    first = rig.position()
+    first = rig.fresh_position()
     rig.pump(2.)
+    last = rig.fresh_position()
     check('V1f the video advances at real time while embedded (position clock)',
-          dev.audio_continues_ok([(0, first or 0), (2., rig.position() or 0)]), (first, rig.position()))
+          dev.audio_continues_ok([first, last]), (first, last))
     check('V1g the Play/Pause button pauses and plays the embedded video',
           rig.press('Pause') and rig.wait_for(lambda: (rig.video() or {}).get('status') == 'Paused')
           and rig.press('Play') and rig.wait_for(lambda: (rig.video() or {}).get('status') == 'Playing'),
@@ -458,9 +579,14 @@ def embed(rig, check, info, step):
           pressed and rig.wait_for(lambda: (rig.video() or {}).get('placement') == 'popped'),
           (pressed, (rig.video() or {}).get('placement')))
     samples = rig.sample_positions(1.5)
+    main_after_pop = rig.magenta(name='t2b')
+    info('X top-levels after Pop out (title, x, y, width, height): %r' % (rig.xwindows.geometry(),))
     check('T2b the video is in a separate window after Pop out (a Video toplevel; no longer in the main window)',
-          len(rig.video_toplevels()) == 1 and rig.magenta() < .02,
-          (len(rig.video_toplevels()), '%.3f' % rig.magenta()))
+          len(rig.video_toplevels()) == 1 and main_after_pop < .02,
+          (len(rig.video_toplevels()), '%.3f' % main_after_pop))
+    pops = rig.video_toplevels()
+    check('T2m ... and the popped window shows the picture (magenta covers 10 % or more of it)',
+          len(pops) == 1 and rig.magenta(window=pops[0]) >= .10, pops and '%.3f' % rig.magenta(window=pops[0]))
     after = rig.position()
     check('T2c position carries over within 1 s',
           before is not None and after is not None and dev.carry_over_ok(before, after - 1.5, time.monotonic() - popped_at - 1.5),
@@ -479,21 +605,29 @@ def embed(rig, check, info, step):
           bool(rig.find_all_windows('Bring back')) and bool(rig.find_all_windows('Seek')) and bool(rig.find_all_windows('Stop')),
           len(rows))
     import next_window
-    action = next((row.action for _page, items in next_window.SHORTCUT_PAGES for row in items
-                   if row.action and ('pop out' in row[2].lower() or 'bring back' in row[2].lower())), None)
+    row = next((row for _page, items in next_window.SHORTCUT_PAGES for row in items
+                if row.action and ('pop out' in row[2].lower() or 'bring back' in row[2].lower())), None)
+    action = row.action if row is not None else None
     check('T2i a keyboard shortcut for the toggle is in the shortcut table', bool(action), 'no row mentions Pop out')
-    if action:
-        window.activate_action(action[len('win.'):] if action.startswith('win.') else action, None)
+    # revision 2: the action is activated by its full name ('win.video-pop'): GTK4 looks actions up with their group
+    # prefix, so the bare name was never found. The accelerator the table names must also be installed for it.
+    accels = list(env.app.get_accels_for_action(action)) if action and action.startswith('win.') else []
+    parse = lambda accel: tuple(Gtk.accelerator_parse(accel)[1:])
+    check('T2i2 ... and its accelerator is installed for that action', bool(row) and parse(row[0]) in [parse(a) for a in accels],
+          (action, row and row[0], accels))
+    activated = bool(action) and window.activate_action(action, None)
+    if activated:
         rig.wait_for(lambda: (rig.video() or {}).get('placement') == 'window')
-    check('T2j the shortcut brings the video back into the main window', (rig.video() or {}).get('placement') == 'window'
-          and rig.video_toplevels() == [], (rig.video() or {}).get('placement'))
+    check('T2j the shortcut brings the video back into the main window', activated and (rig.video() or {}).get('placement') == 'window'
+          and rig.video_toplevels() == [], (activated, (rig.video() or {}).get('placement')))
     rig.pump(1.)
-    check('T2k the picture is back in the main window', rig.magenta() >= .10, '%.3f' % rig.magenta())
-    if action:
-        window.activate_action(action[len('win.'):] if action.startswith('win.') else action, None)
+    fraction = rig.magenta(name='t2k')
+    check('T2k the picture is back in the main window', fraction >= .10, '%.3f' % fraction)
+    activated = bool(action) and window.activate_action(action, None)
+    if activated:
         rig.wait_for(lambda: (rig.video() or {}).get('placement') == 'popped')
-    check('T2l the same shortcut pops it out again', (rig.video() or {}).get('placement') == 'popped',
-          (rig.video() or {}).get('placement'))
+    check('T2l the same shortcut pops it out again', activated and (rig.video() or {}).get('placement') == 'popped',
+          (activated, (rig.video() or {}).get('placement')))
 
     step('criterion 4: closing the popped window while playing brings it back and does not stop it')
     pops = rig.video_toplevels()
@@ -564,19 +698,23 @@ def embed(rig, check, info, step):
           rig.settings().get('video_placement'))
     video = rig.watch()
     rig.pump(1.)
+    main_after_open = rig.magenta(name='m1')
     check('M1 the next video opens popped out (remembered)', (video or {}).get('placement') == 'popped'
-          and len(rig.video_toplevels()) == 1 and rig.magenta() < .02, (video, len(rig.video_toplevels())))
-    window.activate_action('preferences', None)
+          and len(rig.video_toplevels()) == 1 and main_after_open < .02, (video, len(rig.video_toplevels()), '%.3f' % main_after_open))
+    opened = window.activate_action('win.preferences', None)        # revision 2: the full action name
     rig.pump(1.)
     dialog = next((w for w in rig.toplevels() if 'Adw.PreferencesDialog' in type(w).__name__ or 'Preferences' in (w.get_title() or '')), None)
     texts = list(env.texts(dialog)) if dialog is not None else []
     for text in env.texts(window):
         texts.append(text)
     shown = [t for t in texts if 'pop' in t.lower() and ('video' in t.lower() or 'watch' in t.lower())]
-    check('M2 Preferences shows the video placement (a row about popping out video)', bool(shown), 'no such row: %r' % texts[:30])
+    check('M2 Preferences shows the video placement (a row about popping out video)', opened and bool(shown),
+          'opened %r; no such row: %r' % (opened, texts[:30]))
     for top in rig.toplevels():
         if top is not window and 'Preferences' in type(top).__name__ + (top.get_title() or '') and hasattr(top, 'close'):
             top.close()
+    for dialog in [w for w in env.widgets(window) if isinstance(w, env.Adw.Dialog)]:      # an Adw.Dialog lives in the window
+        dialog.close()
     rig.pump(.3)
 
     step('adversarial: stop while popped (the Stop button of the popped window)')
@@ -623,30 +761,42 @@ def embed(rig, check, info, step):
     shown_before = rig.frames().get('shown')
     rig.pump(1.)
     check('H0b premise: the frame counter grows while shown', (rig.frames().get('shown') or 0) > (shown_before or 0), rig.frames())
+    at_page = rig.shown_at_report()
+    leaving = time.monotonic()
     window.show_rooms()
-    at_page = rig.frames().get('shown') or 0
+    # Revision 8: the page change is a crossfade during which Now (and its picture) is still on screen; frames drawn
+    # then are not "off screen". They are allowed at the video's own rate for the measured time until no stack in the
+    # window runs a transition (the 5 ms poll can only overstate it by 5 ms); after that the oracle is unchanged.
+    stacks = [w for w in env.widgets(window) if isinstance(w, Gtk.Stack)]
+    while any(s.get_transition_running() for s in stacks) and time.monotonic() - leaving < 2.:
+        while env.context.pending():
+            env.context.iteration(False)
+        time.sleep(.005)
+    onscreen_s = time.monotonic() - leaving
+    onscreen = int(onscreen_s * FIXTURE_FPS + .999)
+    info('H1: the page change kept Now on screen for %.0f ms (%d frames at %d fps)' % (onscreen_s * 1000, onscreen, FIXTURE_FPS))
     rig.pump(HIDE_SETTLE_S)
-    settled = rig.frames().get('shown') or 0
-    first = (time.monotonic(), rig.position() or 0)
+    settled = rig.shown_at_report(0)
+    first = rig.fresh_position()
     rig.pump(2.)
-    end = rig.frames().get('shown') or 0
-    last = (time.monotonic(), rig.position() or 0)
-    check('H1 on another page no frames are rendered off screen (counter still)', dev.hidden_render_ok(at_page, settled, end)
-          and (rig.video() or {}).get('rendering') is False, (at_page, settled, end, (rig.video() or {}).get('rendering')))
+    end = rig.shown_at_report(0)
+    last = rig.fresh_position()
+    check('H1 on another page no frames are rendered off screen (counter still)', dev.hidden_render_ok(at_page + onscreen, settled, end)
+          and (rig.video() or {}).get('rendering') is False, (at_page, onscreen, settled, end, (rig.video() or {}).get('rendering')))
     check('H1b ... and the audio continues (position advances at real time, Playing)',
           dev.audio_continues_ok([first, last]) and (rig.video() or {}).get('status') == 'Playing', (first, last))
     window.show_now()
     rig.pump(1.5)
     check('H1c back on Now it draws again', (rig.frames().get('shown') or 0) > end and (rig.video() or {}).get('rendering') is True,
           (rig.frames(), end))
+    at_hide = rig.shown_at_report()
     window.set_visible(False)
-    at_hide = rig.frames().get('shown') or 0
     rig.pump(HIDE_SETTLE_S)
-    settled = rig.frames().get('shown') or 0
-    first = (time.monotonic(), rig.position() or 0)
+    settled = rig.shown_at_report(0)
+    first = rig.fresh_position()
     rig.pump(2.)
-    end = rig.frames().get('shown') or 0
-    last = (time.monotonic(), rig.position() or 0)
+    end = rig.shown_at_report(0)
+    last = rig.fresh_position()
     check('H2 with the main window hidden no frames are rendered and the audio continues',
           dev.hidden_render_ok(at_hide, settled, end) and dev.audio_continues_ok([first, last])
           and (rig.video() or {}).get('rendering') is False and (rig.video() or {}).get('status') == 'Playing',
@@ -694,38 +844,217 @@ def embed(rig, check, info, step):
     rig.placement('window') if rig.video() else None
     rig.settings()
     rig.command('settings', {'video_placement': 'window'}, wait=0)     # a refusal is data (main: unknown setting)
+    # Revision 6: the window is measured on a host that is not overloaded when one can be had. Before the 40 s HD fixture
+    # starts, the run waits (at most QUIET_WAIT_S, pumping) for the 1-minute load to fall to QUIET_LOAD; the load and the
+    # GTK thread's own wait for a CPU are recorded, and a failing F2 on a busy host is labelled INCONCLUSIVE in its
+    # detail. It still fails: an overloaded host never passes F2, and no budget changed.
+    waited = time.monotonic()
+    while os.getloadavg()[0] > QUIET_LOAD and time.monotonic() - waited < QUIET_WAIT_S:
+        rig.pump(2.)
+    load_before = os.getloadavg()
+    info('F2 window: waited %.0f s for load <= %.1f; load now %.2f %.2f %.2f' % ((time.monotonic() - waited, QUIET_LOAD) + load_before))
     rig.watch(rig.hd)
     window.show_now()
     rig.pump(1.5)
+    rig.shown_at_report()                # both counter readings at a report edge (revision 5)
     base = dict(rig.frames())
-    gaps, last, end = [], time.monotonic(), time.monotonic() + 10.
-    lateness = []
+    end = time.monotonic() + 10.
+    lateness, own = [], []           # ms late per 10 ms tick; and the part not spent waiting for a CPU (schedstat)
     GLib = env.GLib
+    schedstat = Path('/proc/thread-self/schedstat')
+    queued = lambda: int(schedstat.read_text().split()[1]) / 1e6
+    last = [time.monotonic(), queued()]
 
     def tick():
-        nonlocal last
-        now = time.monotonic()
-        lateness.append((now - last - .01) * 1000)
-        last = now
+        now, waiting = time.monotonic(), queued()
+        late = (now - last[0] - .01) * 1000
+        lateness.append(late)
+        own.append(late - (waiting - last[1]))
+        last[:] = [now, waiting]
         return True
+    # The snapshot is refreshed off the GTK thread, as the session daemon does in the product (revision 6: the probe
+    # refreshed on the GTK thread on every iteration for a quarter of each second, its own load on the measured thread).
+    stop = __import__('threading').Event()
+
+    def refresher():
+        while not stop.wait(.25):
+            env.controller.refresh()
+    thread = __import__('threading').Thread(target=refresher, daemon=True)
+    thread.start()
     source = GLib.timeout_add(10, tick)
     while time.monotonic() < end:
         env.context.iteration(False)
         time.sleep(.002)
-        if int(time.monotonic() * 4) % 4 == 0:
-            env.controller.refresh()
     GLib.source_remove(source)
-    now = rig.frames()
+    stop.set()
+    thread.join(2)
+    load_after = os.getloadavg()
+    rig.shown_at_report()
+    now = dict(rig.frames())
     shown, dropped = (now.get('shown') or 0) - (base.get('shown') or 0), (now.get('dropped') or 0) - (base.get('dropped') or 0)
     lateness.sort()
+    own.sort()
     p99 = lateness[int(len(lateness) * .99)] if lateness else 1e9
-    info('1080p30 for 10 s: shown %d dropped %d, loop lateness p99 %.1f ms max %.1f ms' % (shown, dropped, p99, lateness[-1] if lateness else -1))
+    own_p99 = own[int(len(own) * .99)] if own else 1e9
+    info('1080p30 for 10 s: shown %d dropped %d, loop lateness p99 %.1f ms max %.1f ms; not waiting for a CPU p99 %.1f ms '
+         'max %.1f ms; load %s -> %s' % (shown, dropped, p99, lateness[-1] if lateness else -1, own_p99, own[-1] if own else -1,
+                                       load_before, load_after))
     check('F1 embedded 1080p30 for 10 s drops at most 2 % of frames and shows about 300 (frame counters)',
-          dev.drop_ok(shown, dropped) and shown >= 240, (shown, dropped))
+          dev.drop_ok(shown, dropped) and shown >= 240, (shown, dropped, (rig.video() or {}).get('status')))
+    busy = max(load_before[0], load_after[0]) > QUIET_LOAD
     check('F2 the GTK main loop stays responsive: lateness p99 <= 50 ms, worst <= 200 ms', p99 <= LATENCY_P99_MS and
-          (lateness[-1] if lateness else 1e9) <= LATENCY_MAX_MS, (p99, lateness[-1:] or None))
+          (lateness[-1] if lateness else 1e9) <= LATENCY_MAX_MS,
+          ('INCONCLUSIVE: host load %.1f / %.1f over %.1f during the window; ' % (load_before[0], load_after[0], QUIET_LOAD) if busy else '')
+          + repr((p99, lateness[-1:] or None, 'not waiting for a CPU', own_p99, own[-1:] or None)))
+    check('F2b the GTK thread itself never stalls: lateness not spent waiting for a CPU, p99 <= 50 ms, worst <= 200 ms',
+          own_p99 <= LATENCY_P99_MS and (own[-1] if own else 1e9) <= LATENCY_MAX_MS, (own_p99, own[-1:] or None))
     check('F3 still one decoder at 1080p', dev.decoders_ok(holders(rig.hd)), holders(rig.hd))
     rig.command('video', {'action': 'stop'})
+    vista(rig, check, info, step)
+
+
+def vista(rig, check, info, step):
+    """Revision 7: criterion 1's "vistas played as video" (a room's picture layer playing a video preset). Read by
+    meaning through surfaces that do not depend on how the vista is wired: the room's existing `layer` command chooses
+    it, X and the Gtk toplevels show where it is, the main window's own render shows its cyan picture, the processes
+    holding its file are its decoders. The toggle is the same Pop out / Bring back control and shortcut as Watch's."""
+    env, window, dev = rig.env, rig.window, oracles
+    prefixes = ('Video', 'Vista')
+    pops = lambda: rig.video_toplevels(prefixes)
+    held = lambda: holders(rig.vista)
+
+    def choose():
+        rig.command('layer', {'layer': 'picture', 'action': 'select', 'preset_id': VISTA_ID}, wait=.5)
+        rig.wait_for(lambda: bool(held()), 15.)
+        window.show_now()
+        rig.pump(1.5)
+
+    step('criterion 1 for a vista: chosen, it plays in the main window and opens no window')
+    rig.command('settings', {'video_placement': 'window'}, wait=0)
+    choose()
+    check('VS0 the vista plays: a process holds its file (probe premise)', bool(held()),
+          (held(), env.controller.snapshot().get('errors')))
+    foreign = rig.foreign_windows()
+    check('VS1 choosing a vista opens no window: no player window on X, no Video or Vista toplevel',
+          foreign in ([], None) and pops() == [], (foreign, [w.get_title() for w in pops()]))
+    fraction = rig.cyan(name='vs1b')
+    check('VS1b the vista is in the main window (its cyan covers 10 % or more of it)', fraction >= .10, '%.3f' % fraction)
+    check('VS1c one decoder for the vista', dev.decoders_ok(held()), held())
+    layer = rig.picture_layer()
+    check('VS1d the snapshot reports the vista in the window (layers.picture view window, embedded)',
+          layer.get('view') == 'window' and layer.get('embedded') is True, layer)
+
+    step('criterion 2 for a vista: Pop out, Bring back, the shortcut')
+    before = held()
+    pressed = rig.press('Pop out')
+    rig.wait_for(lambda: len(pops()) == 1)
+    rig.pump(1.)
+    check('VS2 Pop out moves the vista to its own window of the application (one Video or Vista toplevel showing it, '
+          'gone from the main window)', pressed and len(pops()) == 1 and rig.cyan(pops()[0], 'vs2-pop') >= .10
+          and rig.cyan(name='vs2-main') < .02,
+          (pressed, len(pops()), pops() and '%.3f' % rig.cyan(pops()[0]), '%.3f' % rig.cyan()))
+    foreign = rig.foreign_windows()
+    check('VS2b ... with no player window on X and one decoder, the same process as before (not reopened)',
+          foreign in ([], None) and dev.decoders_ok(held()) and held() == before, (foreign, before, held()))
+    layer = rig.picture_layer()
+    check('VS2c ... the snapshot says popped and the one placement setting follows (video_placement popped)',
+          layer.get('view') == 'popped' and rig.settings().get('video_placement') == 'popped',
+          (layer.get('view'), rig.settings().get('video_placement')))
+    pressed = rig.press('Bring back')
+    rig.wait_for(lambda: pops() == [])
+    rig.pump(1.)
+    check('VS3b ... and back: view window, video_placement window',
+          rig.picture_layer().get('view') == 'window' and rig.settings().get('video_placement') == 'window',
+          (rig.picture_layer().get('view'), rig.settings().get('video_placement')))
+    check('VS3 Bring back returns the vista to the main window', pressed and pops() == [] and rig.cyan(name='vs3') >= .10,
+          (pressed, len(pops()), '%.3f' % rig.cyan()))
+    import next_window
+    row = next((row for _page, items in next_window.SHORTCUT_PAGES for row in items
+                if row.action and ('pop out' in row[2].lower() or 'bring back' in row[2].lower())), None)
+    action = row.action if row is not None else None
+    there = bool(action) and window.activate_action(action, None)
+    rig.wait_for(lambda: len(pops()) == 1)
+    out = len(pops()) == 1
+    back = bool(action) and window.activate_action(action, None)
+    rig.wait_for(lambda: pops() == [])
+    check('VS4 the shortcut pops the vista out and brings it back', there and out and back and pops() == [],
+          (action, there, out, back, len(pops())))
+
+    step('criterion 4 for a vista: closing its window brings it back')
+    rig.press('Pop out')
+    rig.wait_for(lambda: len(pops()) == 1)
+    closed = pops()
+    for popup in closed:
+        popup.close()
+    rig.wait_for(lambda: pops() == [])
+    rig.pump(1.)
+    check('VS5 closing the popped vista window brings it back into the main window, still playing',
+          bool(closed) and pops() == [] and rig.cyan(name='vs5') >= .10 and bool(held()),
+          (len(closed), len(pops()), '%.3f' % rig.cyan(), held()))
+
+    step('criterion 3 for a vista: the placement is remembered')
+    rig.press('Pop out')
+    rig.wait_for(lambda: len(pops()) == 1)
+    rig.command('layer', {'layer': 'picture', 'action': 'stop'}, wait=.5)
+    rig.wait_for(lambda: set(held()) <= {os.getpid()} and pops() == [], 5.)
+    foreign = rig.foreign_windows()
+    check('VS6 stopping the vista ends it: no player process holds it (the application\'s own scene may keep its file), '
+          'no Video or Vista window, no player window', set(held()) <= {os.getpid()} and pops() == [] and foreign in ([], None),
+          (held(), len(pops()), foreign))
+    choose()
+    rig.wait_for(lambda: len(pops()) == 1)
+    foreign = rig.foreign_windows()
+    check("VS7 the next vista opens popped out (remembered), in the application's own window, one decoder",
+          len(pops()) == 1 and foreign in ([], None) and dev.decoders_ok(held()) and bool(held()),
+          (len(pops()), foreign, held()))
+    rig.command('settings', {'video_placement': 'window'}, wait=0)
+    rig.placement('window')
+    rig.wait_for(lambda: pops() == [])
+    out = rig.placement('popped')
+    rig.wait_for(lambda: len(pops()) == 1)
+    there = len(pops()) == 1
+    back = rig.placement('window')
+    rig.wait_for(lambda: pops() == [])
+    check('VS8 with no video playing, the session\'s video placement action moves the vista (popped, then window)',
+          there and pops() == [] and 'error' not in out and 'error' not in back, (out, there, back, len(pops())))
+    rig.command('layer', {'layer': 'picture', 'action': 'stop'}, wait=.5)
+    rig.pump(.5)
+    rig.command('settings', {'video_placement': 'window'}, wait=0)
+
+    step('a vista from a link: the same in the window, through its own embedded player')
+    linked = lambda: holders(rig.link_vista)
+    started = rig.command('link', {'url': VISTA_LINK, 'destination': 'picture'}, wait=.5)
+    rig.wait_for(lambda: bool(linked()), 15.)
+    window.show_now()
+    rig.pump(1.5)
+    check('VL0 the link vista plays: a process holds its file (probe premise)', bool(linked()), (started, linked()))
+    foreign, layer = rig.foreign_windows(), rig.picture_layer()
+    check('VL1 a link vista opens no window and is reported embedded in the window',
+          foreign in ([], None) and pops() == [] and layer.get('view') == 'window' and layer.get('embedded') is True,
+          (foreign, len(pops()), layer))
+    fraction = rig.green(name='vl1b')
+    check('VL1b the link vista is in the main window (its green covers 10 % or more of it)', fraction >= .10, '%.3f' % fraction)
+    check('VL1c one decoder for the link vista', dev.decoders_ok(linked()), linked())
+    before = linked()
+    rig.placement('popped')
+    rig.wait_for(lambda: len(pops()) == 1)
+    rig.pump(1.)
+    check('VL2 popped out, the link vista shows in its own application window and no longer in the main window, '
+          'same decoder', len(pops()) == 1 and rig.green(pops()[0], 'vl2-pop') >= .10 and rig.green(name='vl2-main') < .02
+          and linked() == before and rig.foreign_windows() in ([], None),
+          (len(pops()), pops() and '%.3f' % rig.green(pops()[0]), '%.3f' % rig.green(), before, linked()))
+    closed = pops()
+    for popup in closed:
+        popup.close()
+    rig.wait_for(lambda: pops() == [])
+    rig.pump(1.)
+    check('VL3 closing its window brings the link vista back into the main window, still playing',
+          bool(closed) and pops() == [] and rig.green(name='vl3') >= .10 and linked() == before,
+          (len(closed), len(pops()), '%.3f' % rig.green(), linked()))
+    rig.command('layer', {'layer': 'picture', 'action': 'stop'}, wait=.5)
+    rig.wait_for(lambda: not linked() and pops() == [], 5.)
+    check('VL4 stopping the link vista leaves no holder and no window', not linked() and pops() == []
+          and rig.foreign_windows() in ([], None), (linked(), len(pops())))
 
 
 def exit_child(rig, check, info, step, how):
@@ -759,16 +1088,19 @@ def run_child(mode, args):
     def info(text):
         print('INFO ' + text, flush=True)
 
-    small, hd = work / 'small.mp4', work / 'hd.mp4'
+    small, hd, vista_file = work / 'small.mp4', work / 'hd.mp4', work / 'vista.mp4'
     make_video(small, (640, 360), 120)
     if mode == 'embed':
         make_video(hd, (1920, 1080), 40)
+        make_video(vista_file, (640, 360), 60, colour='0x00ffff')
+        make_video(work / 'link-vista.mp4', (640, 360), 60, colour='0x00ff00')
     import o6_env
     env = o6_env.Env(__doc__, '/tmp/listening-o20v-acceptance', extra_args={
         '--child': {'default': ''}, '--only': {'default': ''}, '--repo': {'default': ''}})
     status = 0
     try:
         with env:
+            import ambience
             import online_services
             import room_session
             from unittest import mock
@@ -776,22 +1108,33 @@ def run_child(mode, args):
             fake_class = type(env.backend)
 
             class Hybrid(fake_class):
-                """o6_env's double for everything but video, which goes to the product's real backend."""
+                """o6_env's double for everything but video and the picture layer (vistas, revision 7), which go to the
+                product's real backend; the layers report carries the real picture layer."""
                 def __getattribute__(self, name):
-                    if any(word in name for word in ('video', 'placement', 'pop')) and not name.startswith('__'):
+                    if any(word in name for word in ('video', 'placement', 'pop', 'picture')) and not name.startswith('__'):
                         return getattr(real, name)
+                    if name == 'layers':
+                        fake_layers = object.__getattribute__(self, 'layers')
+                        return lambda *a, **k: dict(fake_layers(*a, **k), picture=ambience.state('ambience') or {'status': 'Stopped'})
                     return object.__getattribute__(self, name)
             env.backend.__class__ = Hybrid
             holder = {}
             patch = mock.patch.object(online_services, 'preview_link', side_effect=lambda value: {
+                'kind': 'youtube', 'name': 'Green link vista', 'url': str(holder['rig'].link_vista), 'original': value,
+                'actions': ['original', 'picture']} if VISTA_LINK in str(value) else {
                 'kind': 'youtube', 'name': 'Magenta test', 'url': str(holder['rig'].fixture), 'original': value, 'actions': ['original']})
             patch.start()
             shim = SystemdShim()                 # no user systemd under Xvfb: units become plain detached processes
-            import ambience
             shim_patch = mock.patch.object(ambience, '_run', side_effect=shim)
             shim_patch.start()
+            real_presets = ambience.presets
+            vista_patch = mock.patch.object(ambience, 'presets', side_effect=lambda *a, **k: real_presets(*a, **k) + [
+                {'id': VISTA_ID, 'name': 'Cyan vista', 'url': str(vista_file), 'kind': 'local', 'description': 'probe vista'}])
+            vista_patch.start()
             window = env.launch(page='rooms')
             rig = Rig(env, work, small, hd)
+            rig.vista = vista_file
+            rig.link_vista = work / 'link-vista.mp4'
             rig.window = window
             holder['rig'] = rig
             try:
@@ -799,15 +1142,26 @@ def run_child(mode, args):
                     embed(rig, check, info, step)
                 else:
                     how = exit_child(rig, check, info, step, mode.split('-', 1)[1])
-                    if how == 'quit':
-                        GLib.timeout_add(1500, lambda: (env.app.quit(), False)[1])
                     signal.signal(signal.SIGINT, signal.default_int_handler)
-                    GLib.timeout_add_seconds(READY_S, lambda: (env.app.quit(), False)[1])
-                    try:
-                        env.pump(READY_S)           # until the parent ends this process (or quit ran)
-                    except KeyboardInterrupt:
-                        print('INTERRUPTED', flush=True)
-                        raise
+                    if how == 'quit':
+                        # Revision 4: the main loop is the application's own (Gtk.Application.run, as `listening-room`
+                        # runs it, as listening-exit-paths does), and the listener closes the window. Pumping the
+                        # context by hand for READY_S could not end early, so app.quit() never ended the process.
+                        def close_windows():
+                            print('QUIT: closing the window', flush=True)
+                            for top in list(env.app.get_windows()):
+                                top.close()
+                            return False
+                        env.app.window = window      # activate presents this window rather than opening another
+                        GLib.timeout_add(1500, close_windows)
+                        GLib.timeout_add_seconds(READY_S, lambda: (print('NO-EXIT: quitting', flush=True), env.app.quit(), False)[2])
+                        print('RUN-RETURNED %s' % env.app.run(['listening-room']), flush=True)
+                    else:
+                        try:
+                            env.pump(READY_S)           # until the parent ends this process
+                        except KeyboardInterrupt:
+                            print('INTERRUPTED', flush=True)
+                            raise
             except KeyboardInterrupt:
                 status = 130
             except Exception as failure:          # an exception is a failed check, the rest still reported
@@ -819,6 +1173,7 @@ def run_child(mode, args):
             env.pump(.3)
             patch.stop()
             shim_patch.stop()
+            vista_patch.stop()
             if mode == 'embed':
                 shim.close()                     # the exit children leave theirs: that is what the exit checks look at
             print('CHECKS-DONE %d failed' % failures[0], flush=True)
@@ -882,7 +1237,8 @@ def run_exit(mode, output, args, check):
           bool(ready) and ready.get('popped') and bool(ready.get('holders')), (ready, text[-500:]))
     signum = -code if isinstance(code, int) and code < 0 else 0
     check('X1 %s while popped out: the process ends without a native crash' % how,
-          code is not None and signum not in CRASHES and (how != 'quit' or 'CHECKS-DONE' in text), (code, text[-400:]))
+          code is not None and signum not in CRASHES and (how != 'quit' or ('CHECKS-DONE' in text and 'RUN-RETURNED' in text
+                                                                               and 'NO-EXIT' not in text)), (code, text[-400:]))
     check('X2 %s while popped out: no player or decoder is left behind (no process holds the video, no listed child alive)' % how,
           bool(ready) and not remaining, remaining)
     return text
