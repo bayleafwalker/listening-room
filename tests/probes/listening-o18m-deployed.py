@@ -108,7 +108,8 @@ def hold_link(remote, token, seconds):
     def run():
         try:
             while True:
-                opcode, data, _ = oracles.ws_read(stream)
+                opcode, data, _ = oracles.ws_read(stream, lambda op, payload: op == 9 and (
+                    state.__setitem__('pings', state['pings'] + 1) or sock.sendall(oracles.ws_frame(10, payload, True))))
                 if opcode == 8:
                     state['closed'] = 'close frame'
                     return

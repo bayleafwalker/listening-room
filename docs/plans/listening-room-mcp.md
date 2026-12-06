@@ -235,4 +235,70 @@ until O18S fills it.
 
 ## Acceptance revisions
 
-None yet.
+### 2026-12-06, acceptance author: strengthening (source: independent review 2026-12-06)
+
+The independent review of the implementation (`feat/o18m` at `9dfd5f7`) found gaps that the suite did not cover.
+No criterion is weakened. Each item below adds checks and states the bar. All of the new checks are in
+`tests/test_listening_o18m_oracles.py`.
+
+1. **Hostile play definitions (criterion 11, extended to the Play here path).**
+   - A definition from the service, whether a link `play` or a Play here resolution, is accepted only if every
+     source is one of these. This applies to `sources`, `fallbacks` and a room's station:
+     - a `library` source with a Jellyfin `reference` and no `url`;
+     - a built-in catalogue source by id with no `url`;
+     - a `youtube-video` or `twitch-channel` source whose `url` is `https` on youtube.com/youtu.be or twitch.tv.
+   - Anything else refuses the whole definition: a url to loopback, the LAN, another host or another scheme, an
+     unknown source id, a `resolver` flag, or presenter clip `audio`. The link answers `ok:false`,
+     `desktop_link.resolve()` raises, and no session action and no fetch happens.
+   - The checks are `HostileDefinitions.test_link_path_refuses_hostile_definitions` and
+     `HostileDefinitions.test_play_here_path_refuses_hostile_definitions`. Hostile URLs point at a loopback canary
+     port that must see no connection, and a library station is the positive control.
+2. **Slow and partial requests (criterion 2, extended).** A request whose head and body have not arrived within
+   30 s of the connection opening is closed. That covers sending nothing, part of a head, a head with a short body,
+   and one byte every 2 s, which defeats a per-read timeout. While 256 idle connections are open, an
+   authenticated request is still served within 5 s. The check is
+   `SlowClients.test_slow_partial_and_idle_connections` (author-set numbers: `HEAD_BODY_S` 30, `IDLE_BURST` 256,
+   `SERVED_S` 5). Control: the same check run on a copy of `9dfd5f7` with a 10 s per-read socket timeout fails only
+   the drip case.
+3. **A control frame between fragments (criteria 11 and 12).** A ping between the fragments of a text message is
+   answered, and the message still assembles. This holds on the service side (`FragmentedFramesService`) and the
+   link side (`FragmentedFrames`).
+   - The author's own `ws_read` had the same bug: it returned the control frame and dropped the fragments read so
+     far. It now hands mid-message control frames to a handler, and a new self-test (`WebSocketOracle`) covers it,
+     with a negative control. The fakes and the deployed probe pass handlers.
+4. **Request framing (criterion 3, extended).** These requests are refused with a 4xx or 501 (or the connection
+   is closed) and have no effect:
+   - a request with `Transfer-Encoding` (chunked, chunked with a `Content-Length`, or identity);
+   - a request with two `Content-Length` headers, equal or different;
+   - a request with a `Content-Length` list.
+   A plainly framed call on the same service is the positive control. The check is
+   `FramedRequests.test_transfer_encoding_and_duplicate_content_length_refused`.
+5. **Play here end to end (criterion 7, extended).**
+   - `GET /desktop/play?station=ID|room=ID` answers the desktop token with `{"station"|"room": definition}`. It
+     refuses a client token and a missing token.
+   - `desktop_link.resolve(uri, service=…, token_file=…)` returns `{name, enter}` and starts nothing on the session.
+   - The window asks before playing. The confirmation's default response and its close response play nothing (Cancel
+     is the default), and only choosing Play enters, once.
+   - The window check drives `next_listen.ListenPage.open_play_here(uri)` in a child process with
+     `Adw.AlertDialog`, `run_async` and `resolve` replaced by fakes. It binds to the implementation's entry point at
+     `9dfd5f7`, because no GUI probe covers the dialog yet. The checks are
+     `PlayHere.test_service_play_definition_and_resolve_start_nothing` and
+     `PlayHere.test_window_confirms_and_cancel_is_the_default`.
+6. **File modes (criterion 5, extended).** The state directory is 0700, and every non-empty file in it is 0600. This
+   holds for a new directory, and also when the directory existed at 0755 with 0644 files: the service either
+   tightens the modes, or `token add`/`serve` refuses with a message that names the mode. Empty lock files are
+   exempt. The check is `StateModes.test_modes_fresh_and_preexisting`.
+
+**Accepted reading: "close after 401".** For an unauthenticated body over 64 KiB, the service may answer 401 and close
+without draining the body. The client then sees the 401 or a closed connection, never a success.
+`Authentication.test_authentication_comes_before_parsing` now accepts a closed connection for that body only; every
+smaller unauthenticated body must still get 401.
+
+**Results:**
+- On main: 53 tests. The 11 self-tests pass, and the 42 product checks fail cleanly.
+- On a clean export of `9dfd5f7`: 45 pass and 8 fail. The 8 are `test_link_path_refuses_hostile_definitions`,
+  `test_play_here_path_refuses_hostile_definitions`, `test_slow_partial_and_idle_connections`,
+  `test_link_answers_a_ping_between_fragments`, `test_service_answers_a_ping_between_fragments`,
+  `test_transfer_encoding_and_duplicate_content_length_refused` (chunked is refused; `Transfer-Encoding: identity`
+  is served), `test_window_confirms_and_cancel_is_the_default` (the default is Play) and
+  `test_modes_fresh_and_preexisting` (a pre-existing directory stays 0755).
