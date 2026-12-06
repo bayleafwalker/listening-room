@@ -243,6 +243,15 @@ presence floor and two more rulings. Each revision has its original failure and 
      frames over the elapsed time of a 3 s pump. Nothing is forced. The budget is unchanged: 17 frames a second.
      The room's video loop plays during it, as it does whenever a listener sees weather; the check reports the
      host's load average, because the probe runs at low CPU priority and a busy host slows it.
+   Result of the corrected check on 488664f: it fails, and this time it is the implementation. 13.2 frames/s
+   in the acceptance run (load average 8.8); 11.6-14.5 in fifteen more 3 s windows on Long chant and Northern
+   quiet at load 3-7, at low and at normal priority. Same host, minutes apart, same rooms with their video loops
+   playing: the base source (2.9.2's weather, 64f1fa3) keeps 18.6-20.9. With Moving picture off and motion forced
+   (not a state a listener can reach) 488664f keeps 17.0-19.2, which is the implementer's "about 20 for the layer
+   alone". So the loop is not what costs the clock; the new weather drawn over a playing loop is, on the probe
+   host's software renderer. `W7c` (one frame built in 2.43 ms against 4.0) does not see it because it times
+   building the nodes, not rendering them. `W7d` stays at 17 and stays failing until the window keeps its clock
+   with the weather over a moving picture.
 3. Presence floor (strengthening, asked for by the coordinator after the screenshot above). The criteria had only
    two floors: 0.05 % of the unmistakable sky covered per frame, and 100 flakes at once on Long chant by day, both
    counted at a difference of 8/255, which the eye does not see; the painted rooms and the night had none. New
