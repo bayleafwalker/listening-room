@@ -139,6 +139,63 @@ class Units(unittest.TestCase):
                     store.add_token('bad', **bad)
             self.assertNotIn(token, (Path(directory) / 'state' / 'tokens.json').read_text())
 
+    def test_a_handoff_token_never_touches_another_token(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = mcp_store.Store(Path(directory) / 'state')
+            operator, _ = store.add_token('handoff-den', ['read'])
+            with self.assertRaises(mcp_store.StoreError):
+                store.handoff_token('den', 'handoff-den')
+            store.revoke_handoff('den')
+            self.assertEqual(store.token(operator, 'client')['name'], 'handoff-den', 'the operator\'s token is untouched')
+            plain, _ = store.add_token('handoff-attic', listener=[])
+            with self.assertRaises(mcp_store.StoreError):
+                store.handoff_token('attic', 'handoff-attic')
+            store.revoke_handoff('attic')
+            self.assertIsNotNone(store.token(plain, 'listener'))
+            first, record = store.handoff_token('study', 'handoff-study')
+            self.assertEqual((record['name'], record['kind'], record['stations']), ('handoff-study', 'listener', ['handoff-study']))
+            second, _ = store.handoff_token('study', 'handoff-study')
+            self.assertIsNone(store.token(first, 'listener'))
+            self.assertIsNotNone(store.token(second, 'listener'))
+            store.revoke_handoff('study')
+            self.assertIsNone(store.token(second, 'listener'))
+            # two long session names with the same first 56 characters get different token names
+            one, two = 'a' * 60 + '1', 'a' * 60 + '2'
+            names = {store.handoff_name(one), store.handoff_name(two)}
+            self.assertEqual(len(names), 2)
+            self.assertTrue(all(mcp_store.NAME.fullmatch(name) for name in names))
+            kept, _ = store.handoff_token(one, 'handoff-' + one)
+            store.handoff_token(two, 'handoff-' + two)
+            store.revoke_handoff(two)
+            self.assertIsNotNone(store.token(kept, 'listener'))
+
+    def test_a_response_cut_short_is_no_track_and_no_crash(self):
+        answers = [b'HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n' + b'x' * 100,
+                   b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n400\r\n' + b'x' * 100]
+        server = socket.socket()
+        server.bind(('127.0.0.1', 0))
+        server.listen()
+        self.addCleanup(server.close)
+
+        def serve():
+            for number in range(4):
+                try:
+                    connection, _ = server.accept()
+                except OSError:
+                    return
+                connection.recv(65536)
+                connection.sendall(answers[number % 2])
+                connection.close()
+        threading.Thread(target=serve, daemon=True).start()
+        library = station_stream.Library({'JELLYFIN_URL': 'http://127.0.0.1:%d' % server.getsockname()[1],
+                                          'JELLYFIN_TOKEN': 't', 'JELLYFIN_USER_ID': 'u'})
+        with tempfile.TemporaryDirectory() as directory:
+            for _ in answers:
+                self.assertFalse(library.fetch('abc', Path(directory) / 'x'))
+            for _ in answers:
+                with self.assertRaises(station_stream.StreamError):
+                    library.tracks({'id': 'abc', 'type': 'Audio'})
+
     def test_station_options_are_validated(self):
         with tempfile.TemporaryDirectory() as directory:
             store = mcp_store.Store(Path(directory) / 'state')
@@ -518,11 +575,11 @@ class Programme(unittest.TestCase):
             def configured(self):
                 return True
 
-            def tracks(self, reference):
+            def tracks(self, reference, timeout=8):
                 return [{'provider': 'jellyfin', 'id': identity, 'type': 'Audio', 'name': identity.upper(),
                          'artist': 'Fixture'} for identity in owner.files]
 
-            def fetch(self, identity, path, cancelled=None):
+            def fetch(self, identity, path, cancelled=None, timeout=30):
                 shutil.copy(owner.files[identity], path)
                 return True
 
@@ -580,6 +637,101 @@ class Programme(unittest.TestCase):
         self.assertLess(abs(received['full'] - received['music']), 2 * 523, 'both variants carried the same clock')
         seconds = received['full'] * 8 / (station_stream.BITRATE * 1000)
         self.assertTrue(7 < seconds < 9.5, 'three 2 s tracks and one 2 s slot: %.1f s' % seconds)
+
+    def slow_library(self, seconds=1., fail=None):
+        """The fixture library, slower, counting its fetches; `fail(count)` may raise in a fetch."""
+        library, fetch, owner = self.stations.library, self.stations.library.fetch, self
+        self.fetches = []
+
+        def slow(identity, path, cancelled=None, timeout=30):
+            owner.fetches.append(identity)
+            if fail:
+                fail(len(owner.fetches))
+            time.sleep(seconds)
+            return fetch(identity, path)
+        library.fetch = slow
+
+    def test_two_plays_of_one_station_start_it_once(self):
+        self.slow_library()
+        results = []
+
+        def play():
+            results.append(self.stations.start('s', self.station(end_policy='repeat'), reuse=True))
+        threads = [threading.Thread(target=play) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(20)
+        self.assertEqual(len(results), 3)
+        self.assertEqual(len({id(stream) for stream, _ in results}), 1, 'every play got the one stream')
+        self.assertEqual(self.fetches.count(self.fetches[0]), 1, 'the first track was fetched once')
+        self.assertEqual(sorted(starts is None for _, starts in results), [False, True, True])
+        self.assertFalse(self.stations.starting)
+
+    def test_a_start_in_progress_counts_toward_the_limit(self):
+        self.slow_library()
+        self.addCleanup(setattr, station_stream, 'MAX_STREAMS', station_stream.MAX_STREAMS)
+        station_stream.MAX_STREAMS = 1
+        outcomes = {}
+
+        def play(key):
+            try:
+                outcomes[key] = self.stations.start(key, self.station(end_policy='repeat'))[0]
+            except station_stream.StreamError as error:
+                outcomes[key] = error
+        threads = [threading.Thread(target=play, args=(key,)) for key in ('a', 'b', 'c')]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(20)
+        running = [key for key, value in outcomes.items() if isinstance(value, station_stream.Stream)]
+        self.assertEqual(len(running), 1, outcomes)
+        self.assertEqual(self.fetches.count(self.fetches[0]), 1)
+        self.assertEqual(sum('already runs' in str(value) for value in outcomes.values()), 2)
+
+    def test_a_start_that_fails_unexpectedly_leaves_nothing_behind(self):
+        private = tempfile.mkdtemp(dir=self.tmp.name)
+        self.addCleanup(setattr, tempfile, 'tempdir', tempfile.tempdir)
+        tempfile.tempdir = private
+
+        def explode(count):
+            raise http.client.IncompleteRead(b'x', 4900)
+        self.slow_library(0, explode)
+        with self.assertRaises(station_stream.StreamError) as caught:
+            self.stations.start('s', self.station())
+        self.assertIn('could not start', str(caught.exception))
+        self.assertEqual(os.listdir(private), [], 'no station directory is left')
+        self.assertIsNone(self.stations.get('s'))
+        self.assertFalse(self.stations.starting)
+        self.stations.library.tracks = lambda reference, timeout=8: 1 / 0
+        with self.assertRaises(station_stream.StreamError):
+            self.stations.start('s', self.station())
+        self.assertEqual(os.listdir(private), [])
+
+    def test_a_thread_that_fails_takes_the_station_off_air(self):
+        def explode(count):
+            if count > 1:
+                raise http.client.IncompleteRead(b'x', 4900)
+        self.slow_library(0, explode)
+        stream, _ = self.stations.start('s', self.station(end_policy='repeat'))
+        listener = stream.join('full', 'phone')
+        self.assertTrue(wait_until(stream.stopped.is_set, 5), 'the station does not air silence for ever')
+        self.assertIn('station-prepare failed', stream.reason)
+        self.assertTrue(wait_until(lambda: listener.read(0) is None, 3), 'its listeners\' streams end')
+        self.assertTrue(wait_until(lambda: all(v.process.poll() is not None for v in stream.variants.values()), 5),
+                        'its encoders are gone')
+        self.assertIsNone(self.stations.get('s'), 'and it no longer counts toward the limit')
+
+    def test_next_is_carried_out_once(self):
+        stream, _ = self.stations.start('s', self.station(end_policy='repeat'))
+        time.sleep(.5)
+        first = stream.status()['item']
+        stream.skip()
+        self.assertTrue(wait_until(lambda: stream.status()['item'] not in (first, None), 3))
+        second = stream.status()['item']
+        time.sleep(.8)
+        self.assertEqual(stream.status()['item'], second, 'one next skips one track')
+        self.assertFalse(stream.skip_track.is_set())
 
     def test_idle_stop(self):
         self.stations.idle_seconds = 1

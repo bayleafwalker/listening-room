@@ -24,6 +24,7 @@ like the desktop's: PRESENTER_LLM_URL and PRESENTER_VOICE_URL (optional bearers 
 PRESENTER_VOICE_TOKEN). Without them the programme is music in both variants, and the status says why.
 """
 import collections
+import http.client
 import json
 import logging
 import os
@@ -57,6 +58,8 @@ IDLE_SECONDS = 900                           # a stream nobody listens to stops 
 SLOT_PAD = .5                                # bed alone before and after the speech of a presenter slot
 PRESENTER_TIMEOUT = 20                       # each presenter request; the slot is prepared during the track before it
 START_ATTEMPTS = 3                           # tracks tried before a station that cannot fetch any is unavailable
+START_SECONDS = 12                           # a start (listing and first track) gives up after this: the desktop's
+                                             # handoff request waits 20 s, and must get an answer, not a timeout
 RETRY_SECONDS = 2                            # after a track that cannot be fetched
 ITEM_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')      # a Jellyfin item id; never a path
 STATION_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}')
@@ -102,7 +105,7 @@ class Library:
         url = self.base.rstrip('/') + path + ('?' + urllib.parse.urlencode(params) if params else '')
         return urllib.request.Request(url, headers={'X-Emby-Token': self.token, 'User-Agent': 'listening-mcp'})
 
-    def tracks(self, reference):
+    def tracks(self, reference, timeout=8):
         """The Audio items a library reference stands for: itself, an album's tracks or a playlist's."""
         import online_services
         identity, kind = item_id(reference.get('id')), reference.get('type')
@@ -116,10 +119,10 @@ class Library:
             request = self._request('/Items', dict(fields, ParentId=identity, Recursive='true', IncludeItemTypes='Audio',
                                                    SortBy='ParentIndexNumber,IndexNumber,SortName'))
         try:
-            rows = http_fetch.fetch_json(request, 8, 8 * 1024 * 1024, direct=True)['Items']
+            rows = http_fetch.fetch_json(request, timeout, 8 * 1024 * 1024, direct=True)['Items']
             if not isinstance(rows, list):
                 raise ValueError
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as error:
             if hasattr(error, 'close'):
                 error.close()
             raise StreamError('the library cannot be reached; try again later') from None
@@ -137,19 +140,21 @@ class Library:
                 result.append(item)
         return result
 
-    def fetch(self, identity, path, cancelled=lambda: False):
-        """Download one track to `path`. False when it cannot be had (never raises for the network)."""
+    def fetch(self, identity, path, cancelled=lambda: False, timeout=30):
+        """Download one track to `path`. False when it cannot be had (never raises for the network; a response cut
+        short is http.client.IncompleteRead, which is no OSError)."""
         try:
             request = self._request('/Audio/' + item_id(identity) + '/stream', {'static': 'true'})
-            with http_fetch.open_url(request, 30, direct=True) as response, open(path, 'wb') as output:
-                total = 0
+            with http_fetch.open_url(request, timeout, direct=True) as response, open(path, 'wb') as output:
+                total, length = 0, response.headers.get('Content-Length')
                 while chunk := response.read(256 * 1024):
                     total += len(chunk)
                     if total > MAX_TRACK_BYTES or cancelled():
                         return False
                     output.write(chunk)
-                return total > 0
-        except (OSError, ValueError, StreamError) as error:
+                # A response cut short is no track: half a file would air as a track that ends early.
+                return total > 0 and (length is None or not length.isdigit() or int(length) == total)
+        except (OSError, ValueError, StreamError, http.client.HTTPException) as error:
             if hasattr(error, 'close'):
                 error.close()
             return False
@@ -197,7 +202,8 @@ class Voice(presenter.Presenter):
 def _pcm(arguments, seconds):
     """Exactly `seconds` of PCM from an ffmpeg run, cut or padded with silence. Raises OSError when it fails."""
     wanted = int(seconds * RATE) * FRAME
-    result = subprocess.run([ffmpeg(), '-nostdin', '-loglevel', 'error', *arguments, '-t', '%.3f' % seconds,
+    result = subprocess.run([ffmpeg(), '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file',
+                             *arguments, '-t', '%.3f' % seconds,
                              '-f', 's16le', '-ar', str(RATE), '-ac', str(CHANNELS), 'pipe:1'],
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     if result.returncode or not result.stdout:
@@ -211,7 +217,7 @@ def render_slot(speech_path, duration):
     seconds = duration + 2 * SLOT_PAD
     fades = 'afade=t=in:d=0.15,afade=t=out:st=%.3f:d=0.15' % (seconds - .15)
     music = _pcm(['-f', 'lavfi', '-i', BED + ',volume=.9,' + fades], seconds)
-    full = _pcm(['-i', str(speech_path), '-f', 'lavfi', '-i', BED + ',volume=.4,' + fades, '-filter_complex',
+    full = _pcm(['-f', 'wav', '-i', str(speech_path), '-f', 'lavfi', '-i', BED + ',volume=.4,' + fades, '-filter_complex',
                  '[0:a]aresample=%d,aformat=sample_fmts=s16:channel_layouts=stereo,adelay=%d:all=1,apad[s];'
                  '[s][1:a]amix=inputs=2:duration=shortest:normalize=0' % (RATE, int(SLOT_PAD * 1000))], seconds)
     return full, music
@@ -330,6 +336,7 @@ class Stream:
         self.reason = None
         self.problems = collections.deque(maxlen=5)
         self.attempts = self.fetched = 0
+        self.on_air, self.first = False, None
         self.last_listener = time.monotonic()
         setting = self.station['presenter']
         self.speaks = setting['enabled'] and self.voice.configured()
@@ -338,11 +345,19 @@ class Stream:
 
     # ------------------------------------------------------------------------------------------- life cycle
 
-    def start(self, item=None, position=0., requested=None):
+    def start(self, item=None, position=0., requested=None, deadline=None):
         """Fetch the first track, then go on air. With `item` (a handoff) the station starts at that track,
         `position` seconds in plus the time since `requested`; an item that is not in the station, or a position
-        past its end, starts the next track from its beginning. Returns {'item', 'position'}: where it started."""
-        requested = time.monotonic() if requested is None else requested
+        past its end, starts the next track from its beginning. Gives up at `deadline` (monotonic). Returns
+        {'item', 'position'}: where it started. Whatever goes wrong, nothing is left running or on disk."""
+        try:
+            return self._start(item, position, time.monotonic() if requested is None else requested,
+                               time.monotonic() + START_SECONDS if deadline is None else deadline)
+        except BaseException:
+            self._abort()
+            raise
+
+    def _start(self, item, position, requested, deadline):
         program = ffmpeg()
         handed = None
         if item is not None:
@@ -354,10 +369,13 @@ class Stream:
                 handed = None
         first = None
         for _ in range(START_ATTEMPTS):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise StreamError('the library answered too slowly to start the station within %d s' % START_SECONDS)
             track = self.program.next()
             if track is None:
                 break
-            entry = self._fetched(track)
+            entry = self._fetched(track, lambda: time.monotonic() > deadline, max(1., left))
             if entry is None:
                 continue
             if handed is not None and track.get('id') == handed['id']:
@@ -367,10 +385,11 @@ class Stream:
                 if duration is not None and entry['seek'] >= duration:
                     entry['path'].unlink(missing_ok=True)
                     continue
-            first = entry
+            first = self.first = entry
             break
         if first is None:
-            shutil.rmtree(self.directory, ignore_errors=True)
+            if time.monotonic() > deadline:
+                raise StreamError('the library answered too slowly to start the station within %d s' % START_SECONDS)
             raise StreamError('no track of this station could be fetched from the library')
         try:
             for variant in self.variants.values():
@@ -381,15 +400,52 @@ class Stream:
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
             self._decoder(first)
         except OSError:
-            self.stop('ffmpeg could not start')
             raise StreamError('station streams need a working ffmpeg on the service') from None
+        self.on_air = True
         for variant in self.variants.values():
-            threading.Thread(target=self._encoded, args=(variant,), name='station-' + variant.name, daemon=True).start()
-        threading.Thread(target=self._programme, args=(first,), name='station-programme', daemon=True).start()
-        threading.Thread(target=self._prepare, name='station-prepare', daemon=True).start()
+            self._thread(self._encoded, 'station-' + variant.name, variant)
+        self._thread(self._programme, 'station-programme', first)
+        self._thread(self._prepare, 'station-prepare')
         log.info('station:%s on air (%d tracks, %d sources skipped)', self.key, len(self.program.candidates),
                  len(self.skipped))
         return {'item': first['item'].get('id'), 'position': round(first['seek'], 1)}
+
+    def _thread(self, target, name, *args):
+        """A stream thread never dies quietly: whatever it raises is logged and takes the station off air, so no
+        station is left airing silence with its encoders running."""
+        def run():
+            try:
+                target(*args)
+            except Exception as error:
+                log.exception('station:%s %s failed', self.key, name)
+                self.stop('%s failed on the service (%s)' % (name, error.__class__.__name__))
+        threading.Thread(target=run, name=name, daemon=True).start()
+
+    def _abort(self):
+        """A start that failed: no hook, no threads; end the encoders and remove the directory."""
+        self.stopped.set()
+        self._reap()
+        self._discard(self.first)
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def _reap(self):
+        for variant in self.variants.values():
+            process = variant.process
+            if process is None:
+                continue
+            try:
+                process.kill()
+            except OSError:
+                pass
+            for pipe in (process.stdin, process.stdout):
+                try:
+                    pipe.close()
+                except (OSError, ValueError):
+                    pass
+            try:
+                process.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
 
     def stop(self, reason='stopped'):
         with self.lock:
@@ -400,7 +456,6 @@ class Stream:
             listeners = [listener for variant in self.variants.values() for listener in variant.listeners]
             for variant in self.variants.values():
                 variant.listeners = []
-        self.skip_track.set()
         for listener in listeners:
             listener.close()
         for variant in self.variants.values():
@@ -418,12 +473,8 @@ class Stream:
                 log.exception('station:%s stop hook failed', self.key)
 
     def _cleanup(self):
-        for variant in self.variants.values():
-            if variant.process:
-                try:
-                    variant.process.wait(5)
-                except subprocess.TimeoutExpired:
-                    variant.process.kill()
+        time.sleep(.5)                  # the encoders were asked to end; the programme thread sees its pipe close
+        self._reap()
         while True:
             try:
                 self._discard(self.ready.get_nowait())
@@ -483,11 +534,11 @@ class Stream:
 
     # ------------------------------------------------------------------------------------------- preparation
 
-    def _fetched(self, track):
+    def _fetched(self, track, cancelled=None, timeout=30):
         """The track on disk as a programme entry, or None when the library did not give it."""
         self.attempts += 1
         path = self.directory / ('track-%d' % self.attempts)
-        if not self.library.fetch(track.get('id'), path, self.stopped.is_set):
+        if not self.library.fetch(track.get('id'), path, cancelled or self.stopped.is_set, timeout):
             path.unlink(missing_ok=True)
             self.problems.append('could not fetch %s from the library' % self._title(track))
             return None
@@ -510,7 +561,8 @@ class Stream:
     def _decoder(self, entry):
         seek = ['-ss', '%.3f' % entry['seek']] if entry['seek'] > 0 else []
         entry['decoder'] = subprocess.Popen(
-            [ffmpeg(), '-nostdin', '-loglevel', 'error', *seek, '-i', str(entry['path']), '-vn', '-f', 's16le',
+            [ffmpeg(), '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file', *seek, '-i', str(entry['path']),
+             '-vn', '-f', 's16le',
              '-ar', str(RATE), '-ac', str(CHANNELS), 'pipe:1'],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
@@ -636,14 +688,19 @@ class Stream:
             for start in range(0, len(full), TICK_BYTES):
                 if self.stopped.is_set():
                     return
+                if self.skip_track.is_set():            # next during a slot ends the slot and plays its track
+                    self.skip_track.clear()
+                    break
                 self._emit(full[start:start + TICK_BYTES], music[start:start + TICK_BYTES])
-        self.skip_track.clear()
         self.track_bytes = 0
         self.now = {'kind': 'track', 'item': item.get('id'), 'title': str(item.get('name') or ''),
                     'artist': str(item.get('artist') or ''), 'album': str(item.get('album') or ''),
                     'seek': entry['seek']}
         output = entry['decoder'].stdout
-        while not self.skip_track.is_set():
+        while not self.stopped.is_set():
+            if self.skip_track.is_set():                # cleared only here, where the skip is carried out
+                self.skip_track.clear()
+                break
             chunk = output.read(TICK_BYTES)
             chunk = chunk[:len(chunk) - len(chunk) % FRAME]
             if not chunk:
@@ -726,53 +783,92 @@ class Stations:
         self.idle_seconds, self.on_stop = idle_seconds, on_stop
         self.lock = threading.Lock()
         self.streams = {}
+        self.starting = {}              # key -> Event set when that start has finished, either way
         self.ended = {}                 # key -> why the last stream of that key ended
 
     def get(self, key):
         with self.lock:
-            stream = self.streams.get(key)
-            if stream is not None and stream.stopped.is_set():
-                self.ended[key] = stream.reason
-                del self.streams[key]
-                stream = None
-            return stream
+            return self._get(key)
 
-    def start(self, key, station, item=None, position=0., requested=None):
-        """Put `station` on air under `key`: (stream, where it started). Raises StreamError, whose `skipped` lists
-        the sources left out, with a reason that can be shown. A key already on air is replaced."""
+    def _get(self, key):
+        stream = self.streams.get(key)
+        if stream is not None and stream.stopped.is_set():
+            self.ended[key] = stream.reason
+            del self.streams[key]
+            stream = None
+        return stream
+
+    def start(self, key, station, item=None, position=0., requested=None, reuse=False):
+        """Put `station` on air under `key`: (stream, where it started). With `reuse` a stream of that key already
+        on air, or one another request is starting, is returned as it is (where it started: None); without it the
+        new stream replaces the old. Raises StreamError, whose `skipped` lists the sources left out, with a reason
+        that can be shown.
+
+        The key is reserved under the lock for the seconds a start takes, so two requests never build one station
+        twice and a start in progress counts toward MAX_STREAMS."""
+        requested = time.monotonic() if requested is None else requested
+        deadline = time.monotonic() + START_SECONDS
+        while True:
+            with self.lock:
+                current, pending = self._get(key), self.starting.get(key)
+                if pending is None:
+                    if current is not None and reuse:
+                        return current, None
+                    others = {k for k in list(self.streams) if self._get(k) is not None} | set(self.starting)
+                    if len(others - {key}) >= MAX_STREAMS:
+                        error = StreamError('the service already runs %d station streams; stop one first' % MAX_STREAMS)
+                        error.skipped = split_sources(station)[1]
+                        raise error
+                    done = self.starting[key] = threading.Event()
+                    break
+            pending.wait(START_SECONDS + 5)       # that start ends first; then reuse its stream or replace it
+        stream = None
         leaving, skipped = split_sources(station)
         try:
-            if not leaving:
-                raise StreamError('no source of this station may leave the machine: only the owner\'s library '
-                                  'reaches a station stream')
-            if not self.library.configured():
-                raise StreamError('the library is not configured on the service (JELLYFIN_URL, JELLYFIN_TOKEN, '
-                                  'JELLYFIN_USER_ID)')
-            ffmpeg()
-            tracks, seen = [], set()
-            for source in leaving:
-                for track in self.library.tracks(source['reference']):
-                    if track['id'] not in seen:
-                        seen.add(track['id'])
-                        tracks.append(track)
-            if not tracks:
-                raise StreamError('its library sources hold no playable track')
+            stream = self._build(key, station, leaving, skipped, deadline)
+            starts = stream.start(item, position, requested, deadline)
             with self.lock:
-                live = [k for k, s in self.streams.items() if not s.stopped.is_set() and k != key]
-            if len(live) >= MAX_STREAMS:
-                raise StreamError('the service already runs %d station streams; stop one first' % MAX_STREAMS)
-            stream = Stream(key, dict(station, sources=leaving, fallbacks=[]), tracks, skipped, self.library,
-                            self.idle_seconds, self.on_stop)
-            starts = stream.start(item, position, requested)
+                older, self.streams[key] = self.streams.get(key), stream
+                self.ended.pop(key, None)
         except StreamError as error:
             error.skipped = skipped
             raise
-        with self.lock:
-            older, self.streams[key] = self.streams.get(key), stream
-            self.ended.pop(key, None)
+        except Exception as error:
+            log.exception('station:%s could not start', key)
+            if stream is not None:
+                stream._abort()
+            failure = StreamError('the station could not start on the service (%s)' % error.__class__.__name__)
+            failure.skipped = skipped
+            raise failure from None
+        finally:
+            with self.lock:
+                del self.starting[key]
+            done.set()
         if older is not None:
             older.stop('replaced by a new start')
         return stream, starts
+
+    def _build(self, key, station, leaving, skipped, deadline):
+        if not leaving:
+            raise StreamError('no source of this station may leave the machine: only the owner\'s library '
+                              'reaches a station stream')
+        if not self.library.configured():
+            raise StreamError('the library is not configured on the service (JELLYFIN_URL, JELLYFIN_TOKEN, '
+                              'JELLYFIN_USER_ID)')
+        ffmpeg()
+        tracks, seen = [], set()
+        for source in leaving:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise StreamError('the library answered too slowly to start the station within %d s' % START_SECONDS)
+            for track in self.library.tracks(source['reference'], min(8., max(1., left))):
+                if track['id'] not in seen:
+                    seen.add(track['id'])
+                    tracks.append(track)
+        if not tracks:
+            raise StreamError('its library sources hold no playable track')
+        return Stream(key, dict(station, sources=leaving, fallbacks=[]), tracks, skipped, self.library,
+                      self.idle_seconds, self.on_stop)
 
     def stop(self, key, reason='stopped'):
         stream = self.get(key)

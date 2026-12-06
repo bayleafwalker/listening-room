@@ -135,6 +135,38 @@ class Store:
                 raise StoreError('no token named %r' % name)
             tokens[name]['revoked'] = tokens[name].get('revoked') or int(time.time())
 
+    @staticmethod
+    def handoff_name(session):
+        """The name of a session's handoff token: handoff-<session>, or for a session too long for a token name its
+        first characters and a hash of the whole, so two sessions never share one."""
+        name = 'handoff-' + session
+        return name if NAME.fullmatch(name) else 'handoff-%s-%s' % (session[:39], digest(session)[:16])
+
+    def handoff_token(self, session, station):
+        """Issue the listener token of `session`'s handoff, for `station` alone. It replaces that session's earlier
+        handoff token and nothing else: a token of that name which is not this session's handoff token (an
+        operator's client, desktop or listener token) is left as it is, and StoreError says so."""
+        name, token = self.handoff_name(session), secrets.token_urlsafe(32)
+        record = {'name': name, 'kind': 'listener', 'stations': [station], 'handoff': session,
+                  'created': int(time.time())}
+        with self._write('tokens.json', {}) as tokens:
+            if name in tokens and not self._handoff(tokens[name], session):
+                raise StoreError('a token named %s exists and is not this session\'s handoff token; revoke or '
+                                 'rename it' % name)
+            tokens[name] = dict(record, sha256=digest(token), revoked=None)
+        return token, record
+
+    def revoke_handoff(self, session):
+        """Revoke `session`'s handoff token, if it has one. Never touches a token that is not one."""
+        name = self.handoff_name(session)
+        with self._write('tokens.json', {}) as tokens:
+            if self._handoff(tokens.get(name), session) and not tokens[name].get('revoked'):
+                tokens[name]['revoked'] = int(time.time())
+
+    @staticmethod
+    def _handoff(record, session):
+        return isinstance(record, dict) and record.get('kind') == 'listener' and record.get('handoff') == session
+
     def list_tokens(self):
         return [{key: value for key, value in record.items() if key != 'sha256'}
                 for _, record in sorted(self._load('tokens.json', {}).items())]

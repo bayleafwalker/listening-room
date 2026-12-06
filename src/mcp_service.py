@@ -307,7 +307,8 @@ def station_play(context, target, station_id, room_id):
         if not station:
             raise _unavailable(target, 'no saved station has this id')
         try:
-            stream, _ = context.stations.start(key, station)
+            # reuse: a second play while the first is still starting waits for it and gets the same stream
+            stream, _ = context.stations.start(key, station, reuse=True)
         except StreamError as error:
             raise _unavailable(target, error) from None
     return {'target': target, 'done': 'play', 'status': stream.status(), 'streams': stream.streams(),
@@ -537,7 +538,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     timeout = REQUEST_TIMEOUT       # every read and write before the link upgrade
 
     def log_message(self, form, *args):
-        log.info('%s %s', self.address_string(), form % args)
+        # Never a query string: a malformed request line reaches here whole, and a stream URL carries a token.
+        log.info('%s %s', self.address_string(), re.sub(r'\?\S*', '?…', form % args))
 
     def log_request(self, code='-', size='-'):
         # The path only: no header (the token lives there) and no query string.
@@ -745,7 +747,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if self.command == 'DELETE' and self.path.split('?', 1)[0] == '/desktop/handoff':
             entry = self.gate('desktop')
-            if entry is not None:
+            if entry is not None and (self.headers.get('Content-Length') or '0').strip() != '0':
+                self.refuse(400, 'DELETE /desktop/handoff takes no body')      # and closes: no body is left unread
+            elif entry is not None:
                 self.arrived()
                 stopped = self.server.end_handoff(entry['session'])
                 self.reply(200, {'station': handoff_key(entry['session']), 'stopped': stopped})
@@ -845,18 +849,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise ValueError('position is seconds into the item')
         except (ValueError, TypeError, UnicodeDecodeError, RecursionError) as error:
             return self.reply(400, {'error': str(error) or 'not a handoff'})
+        # Without --public-url the links would be http:// on the request's Host: fine on loopback, never elsewhere
+        # (the token would travel in clear, or the name would be one the phone cannot reach).
+        base = self.server.public_url
+        if not base:
+            if not self.server.loopback:
+                return self.reply(503, {'error': 'the service was started without --public-url, so it cannot name '
+                                                 'the address a phone would open'})
+            base = 'http://' + (self.headers.get('Host') or '%s:%d' % self.server.server_address[:2])
         self.server.end_handoff(session)
         try:
             stream, starts = self.server.stations.start(key, station, item['id'] if item else None, float(position),
                                                         requested)
-            token, _ = self.server.store.add_token(key[:64], listener=[key])
         except StreamError as error:
             return self.reply(409, {'error': 'station:%s is unavailable: %s' % (key, error),
                                     'skipped': getattr(error, 'skipped', [])})
-        except StoreError:
-            self.server.stations.stop(key, 'the listener token could not be written')
-            return self.reply(500, {'error': 'the service cannot write its token store'})
-        base = self.server.public_url or 'http://' + (self.headers.get('Host') or '%s:%d' % self.server.server_address[:2])
+        try:
+            token, _ = self.server.store.handoff_token(session, key)
+        except StoreError as error:
+            # Stopped without the hook's revocation, which would be this same refused write.
+            stream.on_stop = None
+            self.server.stations.stop(key, 'its listener token could not be issued')
+            return self.reply(409, {'error': 'station:%s is unavailable: %s' % (key, error), 'skipped': stream.skipped})
         suffix = '?' + urllib.parse.urlencode({'token': token})
         self.reply(200, {'station': key, 'name': stream.name,
                          'links': {variant: base + path + suffix for variant, path in stream.streams().items()},
@@ -950,6 +964,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.store, self.allow, self.trusted, self.origins = store, allow, trusted, set(origins)
         self.links = Links(store)
         self.public_url = public_url.rstrip('/')
+        self.loopback = protocol.loopback(host)
         self.stations = station_stream.Stations(idle_seconds=idle_stop, on_stop=self.station_stopped)
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.deadlines, self.deadlines_lock = {}, threading.Lock()
@@ -960,7 +975,7 @@ class Server(http.server.ThreadingHTTPServer):
         """A handoff's link dies with its station, however the station stopped (idle, replaced, deleted)."""
         if stream.key.startswith('handoff-'):
             try:
-                self.store.revoke_token(stream.key[:64])
+                self.store.revoke_handoff(stream.key[len('handoff-'):])
             except StoreError:
                 pass
 
@@ -969,7 +984,7 @@ class Server(http.server.ThreadingHTTPServer):
         key = handoff_key(session)
         stopped = self.stations.stop(key, 'the handoff ended')
         try:
-            self.store.revoke_token(key[:64])
+            self.store.revoke_handoff(session)
         except StoreError:
             pass
         return stopped
@@ -1143,6 +1158,9 @@ def main(argv=None):
     except StoreError as error:
         print('listening-mcp: %s' % error, file=sys.stderr)
         return 1
+    if not server.public_url and not server.loopback:
+        log.warning('no --public-url: "Continue on phone" is refused until the service knows the https:// name a '
+                    'phone opens')
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     log.info('serving MCP on %s (state %s, allow %s)', args.listen, Path(args.state),
              ', '.join(args.allow) or 'loopback only')

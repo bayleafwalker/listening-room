@@ -48,6 +48,7 @@ WRITE_SECONDS = 10       # a write to the service that takes longer drops the li
 TICK_SECONDS = .2       # how soon a queued frame (a response, a status) goes out
 MAX_REQUESTS = 4         # requests answered at once; more are refused as busy
 SESSION_TIMEOUT = 5
+HANDOFF_SECONDS = 20     # the service bounds a station's start at 12 s (station_stream.START_SECONDS) and then answers
 ROOMS = {recipe['id'] for recipe in room_catalogue.RECIPES}
 # transport action -> (session action, arguments). Pause and resume are the room's own Play/Pause (as MPRIS uses).
 TRANSPORT = {'pause': ('transport', {'action': 'pause'}), 'resume': ('transport', {'action': 'play'}),
@@ -435,7 +436,7 @@ def handoff(body, service=None, token_file=None):
                                               'Accept': 'application/json'})
     import http_fetch
     try:
-        answer = http_fetch.fetch_json(request, 15, 1024 * 1024)
+        answer = http_fetch.fetch_json(request, HANDOFF_SECONDS, 1024 * 1024)
     except urllib.error.HTTPError as error:
         try:
             said = json.loads(error.read(65536)).get('error')
@@ -448,7 +449,10 @@ def handoff(body, service=None, token_file=None):
                              'a new desktop token and save it in the token file.') from None
         raise ValueError('The Listening Room service did not start the station, so there is no link: %s'
                          % _scrub(str(said or 'HTTP %d' % error.code))[:300]) from None
-    except (OSError, ValueError):
+    except (OSError, ValueError) as error:
+        if isinstance(error, TimeoutError) or isinstance(getattr(error, 'reason', None), TimeoutError):
+            raise ValueError('The Listening Room service was reached but did not answer within %d s, so there is no '
+                             'link. Its library may be slow; try again in a moment.' % HANDOFF_SECONDS) from None
         raise ValueError('The Listening Room service at %s cannot be reached, so there is no link. Check that this '
                          'desktop is on the home network or WireGuard.' % parts.hostname) from None
     links = answer.get('links') if isinstance(answer, dict) else None
