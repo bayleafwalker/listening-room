@@ -132,6 +132,7 @@ stdenvNoCC.mkDerivation {
       ../docs/plans/listening-room-mcp.md         # the O18M documentation oracles read the plan, the programme's P4
       ../docs/plans/listening-room-programme.md   # note and the flake's listening-mcp output
       ../flake.nix
+      ../docs/plans/listening-room-arrival.md     # the O16R oracles read its own plan and the programme's P1 note
     ];
   };
   nativeBuildInputs = [

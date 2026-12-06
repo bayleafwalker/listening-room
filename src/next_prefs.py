@@ -944,6 +944,14 @@ class PreferencesDialog(Adw.PreferencesDialog):
             'follow_hours', self.hours_switch.get_active(), 'Follow the hour and season'))
         hours.add(self.hours_switch)
         page.add(hours)
+        arrival = Adw.PreferencesGroup(title='Arrival', description=(
+            'Soft sounds made on this computer, never louder than the room volume allows.'))
+        self.chimes_switch = Adw.SwitchRow(title='Arrival chimes', subtitle=(
+            'A chime when you enter a room, and a closing bell when the sleep timer ends.'))
+        self.chimes_switch.connect('notify::active', lambda *_: self.switch_changed(
+            'arrival_chimes', self.chimes_switch.get_active(), 'Arrival chimes'))
+        arrival.add(self.chimes_switch)
+        page.add(arrival)
         return page
 
     def refresh_from_snapshot(self):
@@ -959,6 +967,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.captions_switch.set_active(self.captions_shown())
             self.visible_switch.set_active(bool(settings.get('keep_controls')))
             self.hours_switch.set_active(settings.get('follow_hours', True) is not False)
+            self.chimes_switch.set_active(settings.get('arrival_chimes', True) is not False)
             self.pause_switch.set_active(bool(settings.get('pause_on_disconnect')))
             self.duck_switch.set_active(bool(settings.get('duck_on_call')))
             self.others_switch.set_active(bool(hub.state().get('pause_others_on_radio_start', False)))

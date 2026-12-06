@@ -5,6 +5,21 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Arrival and ritual (O16R). The first launch shows a **doorway**: a room chosen for the hour and the season
+  (the same moment gives the same room), with one button to enter it and one to skip. Nothing plays until you
+  choose, and it is never shown again unless you ask: **Find me a room** in Rooms opens it at any time. A
+  state that was already in use never sees it.
+- An **arrival chime** rings softly when you enter a room, after the music crossover has finished, and a
+  **closing bell** rings out and fades for a long time when the sleep timer ends. Both are synthesised on this
+  computer in the room's key, never louder than the room volume allows, silent when the room volume is 0 or the
+  music is muted, and not rung for the room already on Now, a preview, a cancelled timer or Stop. The
+  **Arrival chimes** switch in Preferences > Scene and motion (on by default) turns both off.
+  `listening-roomctl chime arrival|closing [--room ID] --out FILE.wav` writes the same sound to a file.
+- The presenter's requests carry the part of the day and the season in words ("at night in winter"), taken from
+  the clock and time zone; it still sends only captured metadata, with no place or coordinates.
+- `listening-roomctl inspect` reports `arrival`: the doorway's state and proposal, and the chimes' switch and log.
+
 ## [2.10.0] - 2026-12-06
 
 ### Added

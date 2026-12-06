@@ -15,6 +15,12 @@ import urllib.request
 import wave
 
 import online_services
+import room_arrival
+
+# How the part of the day reads in a link; the season is added in its own word. Only room_hours' phase and season
+# are used, so the request carries no place and no coordinates.
+HOUR_WORDS = {'night': 'at night', 'dawn': 'at dawn', 'golden-morning': 'in the morning, in golden light',
+              'day': 'in the daytime', 'golden-evening': 'in the evening, in golden light', 'dusk': 'at dusk'}
 
 DEFAULT_BUDGET = {'every_tracks': 4, 'max_seconds': 18}
 # The longest legitimate segment: 90 s of 48 kHz 16-bit stereo, plus header room.
@@ -48,6 +54,16 @@ def preferences(value=None):
     if not isinstance(enabled, bool):
         raise ValueError('Presenter must be on or off')
     return {'enabled': enabled, 'budget': budget(value.get('budget'))}
+
+
+def hour_context():
+    """A sentence for the language request that says what time of day and season it is, or '' when that cannot
+    be worked out: the hour never blocks or fails a segment."""
+    try:
+        value = room_arrival.hour_state()
+        return 'It is %s in %s; let that colour the link.' % (HOUR_WORDS[value['phase']], value['season'])
+    except Exception:
+        return ''
 
 
 def metadata_sources(record, item=None):
@@ -209,6 +225,9 @@ class Presenter:
 
     def _chat(self, sources, seconds, timeout):
         prompt = 'Write one brief presenter link using only this captured metadata: ' + json.dumps(sources)
+        context = hour_context()
+        if context:
+            prompt += '\n' + context
         raw = self._request('presenter_llm', '/v1/chat/completions',
                             {'model': 'presenter', 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': seconds * 3}, timeout)
         try: return json.loads(raw)['choices'][0]['message']['content']

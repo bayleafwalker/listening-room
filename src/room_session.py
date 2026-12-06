@@ -15,6 +15,7 @@ import math
 import os
 import re
 from pathlib import Path
+import subprocess
 import threading
 import time
 import traceback
@@ -29,6 +30,7 @@ import room_catalogue
 import station_engine
 import metadata_store
 import presenter
+import room_arrival
 
 
 class _CombinedCancel:
@@ -472,6 +474,14 @@ class Backend:
     def atmosphere_control(self, action, value=None):
         return audio_layers.control(action, value)
 
+    def start_chime(self, kind, room_id, level_value):
+        import room_chime
+        return room_chime.play(kind, room_id, level_value)
+
+    def stop_chime(self, player):
+        import room_chime
+        room_chime.stop(player)
+
     def start_presenter(self, segment, level_value, muted):
         import presenter_audio
         return presenter_audio.play(segment['_audio_path'], level_value, muted, segment['_max_seconds'])
@@ -568,7 +578,7 @@ def _config_generation():
 
 
 class Controller:
-    def __init__(self, backend=None, directory=None, clock=time.time):
+    def __init__(self, backend=None, directory=None, clock=time.time, arrival_path=None):
         self.backend = backend or Backend()
         self.directory = Path(directory or hub.STATE)
         self.clock = clock
@@ -584,6 +594,12 @@ class Controller:
                              pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True,
                              captions=None)   # captions: True, False, or None to follow the system's screen reader
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
+        # Arrival: the doorway's once-only record and the chimes switch live beside the other state, not in the
+        # session file, so they outlast it (see room_arrival).
+        self.arrival = room_arrival.Record(arrival_path)
+        self.chime_log = []
+        self.chime_player = None     # the chime ringing now: {'unit', 'kind', 'until'}
+        self.chime_timer = None      # an arrival chime waiting for the room's music to be heard
         # Placement bookkeeping lives beside the settings, not in them (the snapshot shows settings).
         marks = stored.get('placement') if isinstance(stored, dict) and isinstance(stored.get('placement'), dict) else {}
         self.placement_chosen = bool(marks.get('chosen') or self.settings.pop('placement_chosen', False))
@@ -931,6 +947,103 @@ class Controller:
             timers['break'] = offer['ready_at']
         return timers
 
+    # ---- arrival: the doorway's record and the chimes ----------------------------------------
+
+    CHIME_LOG = 50
+    ARRIVAL_EARLY_SECONDS = .45   # with no music to wait for, the chime rings while the room's music is starting
+
+    def doorway_state(self):
+        """pending, shown, entered or dismissed. A state in use before the doorway existed (a saved session or last
+        room, no record) is dismissed: the doorway is for a first launch only."""
+        state = self.arrival.doorway or 'pending'
+        if state == 'pending' and (self.last_session or self.last_entered_at):
+            return 'dismissed'
+        return state
+
+    def arrival_status(self):
+        return {'doorway': {'state': self.doorway_state()},
+                'chimes': {'enabled': bool(self.arrival.chimes), 'log': _copy(self.chime_log)}}
+
+    def mark_doorway(self, state):
+        with self.lock:
+            self.arrival.mark(state)
+        self._changed()
+
+    def _silence_chimes(self):
+        """A new room, Stop or a timer change ends a chime that is still ringing, and any waiting for its turn.
+        Callers may hold the lock (Stop is urgent): the player is only taken here, and stopped on its own thread."""
+        timer, self.chime_timer = self.chime_timer, None
+        if timer:
+            timer.cancel()
+        player, self.chime_player = self.chime_player, None
+        stop = getattr(self.backend, 'stop_chime', None)
+        if player and stop and player['until'] > time.monotonic():
+            def end():
+                try:
+                    stop(player['unit'])
+                except (OSError, ValueError, hub.HubError, subprocess.SubprocessError):
+                    pass
+            threading.Thread(target=end, daemon=True, name='room-chime-stop').start()
+
+    def _ring(self, kind, room_id, recipe, generation=None):
+        """Ring one chime, or say why not: the log gets one entry either way. The chime is never louder than the
+        room volume allows and is silent when the room volume is 0 or the music is muted (never rung later).
+        The room volume, the music layer's level and its mute are read now, not when the entry began."""
+        started = self.clock()
+        reason, level, player = '', 0., None
+        with self.lock:
+            if generation is not None and (generation != self.generation or self.closed):
+                return
+            music = (self.active['music'] if self.active is recipe else recipe.get('music')) or {}
+            live = self.live.get('music') or {}
+            muted = bool(music.get('muted') or (live.get('status') == 'Playing' and live.get('muted')))
+            volume = music.get('volume', 50)
+            if not self.arrival.chimes:
+                reason = 'chimes are off'
+            elif self.room_volume <= 0:
+                reason = 'the room volume is 0'
+            elif muted or not volume:
+                reason = 'the music is muted'
+            elif getattr(self.backend, 'start_chime', None) is None:
+                reason = 'sound is unavailable'
+            else:
+                level = int(min(1., self.room_volume / 100. * float(volume) / 100.) * 1000) / 1000.
+                self._silence_chimes()
+        if not reason:
+            try:
+                player = self.backend.start_chime(kind, room_id, level)     # outside the lock: it runs systemd-run
+            except (OSError, ValueError, hub.HubError, subprocess.SubprocessError) as error:
+                reason, level = str(error) or 'the chime could not start', 0.
+        stale = None
+        with self.lock:
+            seconds = float((player or {}).get('duration') or 0.)
+            if player and generation is not None and (generation != self.generation or self.closed):
+                stale = player            # the room changed while it was starting: it is logged, then ended at once
+            elif player:
+                self.chime_player = {'unit': player, 'kind': kind, 'until': time.monotonic() + seconds}
+            self.chime_log.append({'kind': kind, 'room': room_id or '', 'outcome': 'played' if player else 'skipped',
+                                   'reason': reason, 'level': level if player else 0., 'started': started,
+                                   'duration': seconds})
+            del self.chime_log[:-self.CHIME_LOG]
+        if stale is not None:
+            try:
+                self.backend.stop_chime(stale)
+            except (OSError, ValueError, hub.HubError, subprocess.SubprocessError, AttributeError):
+                pass
+        self._changed()
+
+    def _ring_when_music_starts(self, recipe, generation):
+        """Nothing was playing, so there is no crossover to wait for: ring a moment after entering, if the entry is
+        still the current one (the room's music is starting under it)."""
+        def ring():
+            self._ring('arrival', recipe.get('room_id'), recipe, generation)
+        timer = threading.Timer(self.ARRIVAL_EARLY_SECONDS, ring)
+        timer.daemon = True
+        with self.lock:
+            if generation == self.generation:
+                self.chime_timer = timer
+                timer.start()
+
     def _effective(self, value):
         """Level a player receives: the layer's own level scaled by room volume."""
         if self.room_volume >= 100 or value is None:
@@ -1088,6 +1201,8 @@ class Controller:
                                         'can_next': False, 'can_previous': False, 'hold': False}
                                        if self.active and self.active.get('music', {}).get('station') else None))})
             snapshot['living_light'] = living_light.inspect_status(snapshot)
+            snapshot['arrival'] = self.arrival_status()
+            snapshot['settings']['arrival_chimes'] = snapshot['arrival']['chimes']['enabled']
             return snapshot
 
     def _changed(self):
@@ -1316,6 +1431,7 @@ class Controller:
                 self.lighting_timer = None
             self.timer_ends.clear()
             self.transition = None
+            self._silence_chimes()
             self._presenter_release_slot()
             self.presenter_slot_pending = False
             if old_unit:
@@ -1330,6 +1446,7 @@ class Controller:
             expected = args.get('_request_generation')
             if expected is not None and expected != self.generation:
                 return {'message': 'Room entry cancelled'}
+            same_room = bool(self.active and self.active.get('id') == recipe['id'])
             generation, cancel = self._invalidate()
             if not args.get('_automatic'):
                 self.eof_attempted = None
@@ -1341,11 +1458,14 @@ class Controller:
             self.errors = {}
             self.transition = {'kind': 'enter', 'name': recipe['name'], 'id': generation}
             self.entry = {'id': generation, 'name': recipe['name'], 'state': 'connecting'}
-        self.worker.submit(self._enter, recipe, source, generation, cancel, args.get('_program_next'))
+        # A room chosen by name (Rooms, the doorway, roomctl enter) rings its arrival chime, unless it is the room
+        # already on Now; returning, resuming and a station's next track never do.
+        chime = bool((args.get('room_id') or args.get('variant_id')) and not args.get('_automatic') and not same_room)
+        self.worker.submit(self._enter, recipe, source, generation, cancel, args.get('_program_next'), chime)
         self._changed()
         return {'accepted': True, 'message': 'Entering ' + recipe['name'], 'id': generation}
 
-    def _enter(self, recipe, source, generation, cancel, program_next=None):
+    def _enter(self, recipe, source, generation, cancel, program_next=None, chime=False):
         strict_guard = None
         strict_started = False
         verified_file = None
@@ -1464,6 +1584,9 @@ class Controller:
                     self._save_verified_units()
                     self.strict_pending = strict_guard
                 playback_cancel = _CombinedCancel(cancel, strict_guard['event'])
+            music_was_playing = (self.live.get('music') or {}).get('status') == 'Playing'
+            if chime and not music_was_playing:
+                self._ring_when_music_starts(recipe, generation)
             attempts = [source, source]
             if station and station['preferences'].get('speech') != 'Strict instrumental':
                 for fallback in station.get('fallbacks', [])[fallback_offset if generated_fallback else 0:]:
@@ -1574,6 +1697,9 @@ class Controller:
                 self._persist()
                 if station and recipe['music'].get('reference'):
                     self._schedule_presenter(station, recipe['music']['reference'], generation, cancel)
+            if chime and music_was_playing:
+                # The music crossover has finished (the start waits for it): the chime follows it.
+                self._ring('arrival', recipe.get('room_id'), recipe, generation)
             # Picture and atmosphere failures do not roll back working music.
             for layer, launch, selection in (
                     ('atmosphere', self.backend.start_atmosphere, recipe['atmosphere']),
@@ -1609,6 +1735,10 @@ class Controller:
                 self._route_preferred()
                 self._home_action('activate_room_scene', recipe.get('room_id'), cancel_event=cancel)
         except (OSError, ValueError, hub.HubError) as error:
+            with self.lock:
+                if self.chime_timer and generation == self.generation:
+                    self.chime_timer.cancel()      # the room did not start: no chime for it
+                    self.chime_timer = None
             if valid() and not strict_guard and not previous and self.active is None:
                 # From idle, each layer fails on its own: a room whose ambience or scene can start is entered
                 # with its music failure on the Music layer. Only a room where nothing starts fails as a whole.
@@ -2162,12 +2292,17 @@ class Controller:
                 if leave:
                     self.stop()
                 else:
+                    music = dict(self.live.get('music') or {})
                     try:
                         self.backend.music_control('stop')
                     except (OSError, ValueError, hub.HubError) as error:
                         self.errors['music'] = str(error)
                     self.transition = None
                     self.timer_ends.pop('wind_down', None)
+                    if music.get('status') == 'Playing':
+                        # The music has faded to nothing: one bell rings out where it was, at the level it played at
+                        # (the layer's own, read now, with the room volume and mute as they are now).
+                        self._ring('closing', (self.active or {}).get('room_id'), self.active or {}, generation)
                     self.live['music']['status'] = 'Stopped'
                 self._changed()
                 return
@@ -2594,11 +2729,13 @@ class Controller:
             restore = values.pop('undo') is True
         allowed = {'placement', 'still', 'reduced_motion', 'living_light', 'preferred_output',
                    'pause_on_disconnect', 'duck_on_call', 'preferred_display', 'display',
-                   'lighting_sequence', 'keep_controls', 'follow_hours', 'captions'}
+                   'lighting_sequence', 'keep_controls', 'follow_hours', 'captions', 'arrival_chimes'}
         if not isinstance(values, dict) or set(values) - allowed:
             raise SessionError('Unknown room setting')
         if 'captions' in values and values['captions'] is not None and not isinstance(values['captions'], bool):
             raise SessionError('Captions are on, off, or follow the system')
+        if 'arrival_chimes' in values and not isinstance(values['arrival_chimes'], bool):
+            raise SessionError('Arrival chimes must be on or off')
         if values.get('placement', self.settings['placement']) not in ('9', 'here', 'pin', 'pip'):
             raise SessionError('Choose a supported picture location')
         routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call') if key in values}
@@ -2617,6 +2754,7 @@ class Controller:
                 adapter.configure(**routing)
             self.settings = dict(previous, **values)
             chosen_before = self.placement_chosen
+            chimes_before = self.arrival.chimes
             if 'placement' in values:
                 if restore:
                     self.placement_chosen = getattr(self, '_placement_chosen_undo', chosen_before)
@@ -2624,9 +2762,20 @@ class Controller:
                     self._placement_chosen_undo = chosen_before   # what an Undo of this change restores
                     self.placement_chosen = True
             try:
+                if 'arrival_chimes' in values:
+                    self.arrival.chimes = values['arrival_chimes']
+                    self.arrival.save()
+                    if not values['arrival_chimes']:
+                        self._silence_chimes()      # takes effect at once: a chime ringing now ends
                 self._persist()
             except (OSError, ValueError):
                 self.settings = previous
+                if 'arrival_chimes' in values:
+                    self.arrival.chimes = chimes_before
+                    try:
+                        self.arrival.save()
+                    except (OSError, ValueError):
+                        pass
                 self.placement_chosen = chosen_before
                 if prior_routing is not None:
                     try:
@@ -2708,6 +2857,22 @@ class Controller:
             # ignores the argument and returns its whole snapshot, which has no version.
             return {'version': PROTOCOL_VERSION}
         return dict(self.snapshot(), version=PROTOCOL_VERSION)
+
+    @action('arrival.seen')
+    def _act_arrival_seen(self, args):
+        """The window put the first-run doorway on screen: it is never offered again by itself."""
+        if self.doorway_state() == 'pending':
+            self.mark_doorway('shown')
+        return {'state': self.doorway_state()}
+
+    @action('arrival.resolve', args={'outcome': 'text'})
+    def _act_arrival_resolve(self, args):
+        """The listener entered the proposed room or skipped it; asking again from Rooms never comes here."""
+        outcome = args.get('outcome')
+        if outcome not in ('entered', 'dismissed'):
+            raise SessionError('The doorway ends as entered or dismissed')
+        self.mark_doorway(outcome)
+        return {'state': self.doorway_state()}
 
     @action('subscribe', args={'fields': 'list'}, stream=True)
     def _act_subscribe(self, args):

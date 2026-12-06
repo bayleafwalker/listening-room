@@ -142,6 +142,8 @@ class NextWindow(Adw.ApplicationWindow):
         self.room_key = self.cards_key = self.sources_key = None
         self.volume_timer = self.idle_timer = None
         self.selected_room = self.surface = None
+        self.doorway = None            # the open doorway dialog (next_doorway)
+        self.doorway_offered = False   # this window already offered the first-run doorway
         self.outputs, self.radio = [], []
         self.executor = pool('room-window', 3)
         self.urgent = pool('room-urgent')
@@ -1672,7 +1674,40 @@ class NextWindow(Adw.ApplicationWindow):
             self.listen_first = False
         self.guard('access', self.render_access, snapshot)
         self.update_living_light()
+        self.guard('doorway', self.consider_doorway, snapshot)
         return False
+
+    # ---- the doorway: a room for the hour, once on a first launch and whenever asked -------------------------------
+
+    def consider_doorway(self, snapshot):
+        """A first launch (the controller says the doorway is pending) opens it once the window and the rooms are up."""
+        state = ((snapshot.get('arrival') or {}).get('doorway') or {}).get('state')
+        if state == 'pending' and self.doorway is None and not self.doorway_offered and not self.offline and self.get_mapped():
+            self.open_doorway(first_run=True)
+
+    def open_doorway(self, first_run=False):
+        """Open the doorway for this hour; False when the rooms are not loaded yet. A first run records that it was
+        shown and how it ended; asking again from Rooms leaves that record as it was."""
+        import next_doorway
+        import room_arrival
+        if self.doorway is not None:
+            return True
+        proposal = room_arrival.propose()
+        entry = next((e for e in self.rooms.entries if e.get('kind') == 'room' and e.get('id') == proposal['room']), None)
+        if entry is None:
+            return False
+
+        def decide(outcome):
+            self.doorway = None
+            if first_run:
+                self.command('arrival.resolve', {'outcome': outcome}, quiet=True)
+
+        self.doorway = next_doorway.Doorway(proposal, entry, lambda: self.rooms.enter(entry), decide, self.set_artwork)
+        self.doorway_offered = True      # asked for or offered: the first-run one never pops straight after
+        if first_run:
+            self.command('arrival.seen', {}, quiet=True)
+        self.doorway.present(self)
+        return True
 
     def due(self, section, changed, *local):
         """Whether a playing-room surface must draw: a snapshot key it reads changed (``changed`` None: all), or

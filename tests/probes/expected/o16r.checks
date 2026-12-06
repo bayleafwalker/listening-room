@@ -1,0 +1,49 @@
+# O16R acceptance (tests/probes/listening-o16r-acceptance.py), written by the independent acceptance author.
+# This is the TARGET: every check passes on the finished outcome. How the open measurements are read: the plan's
+# "Acceptance revisions" entry of 2026-12-06. P0 is the probe's premise (the room's music plays in a real mpv); the
+# "C ..." checks say each child ran its checks and exited without crashing, and pass on any build.
+# A5a, A6b, B11e and B11f exist only once the feature does (unreached on main). Against main af185b9 (no doorway, no chimes): 8 pass (P0 and the seven C checks), 28 fail. Checks that hold trivially while nothing
+# is shown or rings (A1c, A4, A5c, B7c, B7d, B8b, B8c, B11a-c, B11e, B11f, B12c) are judged only once the feature has been seen,
+# so they fail on a build without it. Author-set limits: 3 s for the doorway, 12 s for a chime to appear, 6 s of watching "nothing rings",
+# the sleep timer set to 15-18 s (wind_down 0.25-0.3 minutes). Not exercised: Escape on the doorway, a real sound card, a window
+# closed while the doorway is open.
+A1a the first launch shows the doorway within 3 s with an Enter button and a Skip or Not now button
+A1b it names the proposed room and gives a reason naming the hour or the season in plain words
+A1c no room is entered and no music starts until the listener acts
+A15a inspect reports the doorway as shown with the proposal on screen
+A4 Skip closes the doorway, enters no room, starts no music and keeps the page
+A6a Rooms has a "Find me a room" control
+A6c asking left the once-only record as it was (dismissed)
+C the first child ran its checks and exited without crashing
+A5b a later launch after the doorway was dismissed shows no doorway and inspect still says dismissed
+C the again dismissed child ran its checks and exited without crashing
+A3 pressing Enter on the doorway enters its room: Now shows it and its music is playing
+C the enter child ran its checks and exited without crashing
+A5b a later launch after the doorway was entered shows no doorway and inspect still says entered
+C the again entered child ran its checks and exited without crashing
+A5c a state already in use before this version (a saved session, no doorway record) never shows the doorway
+C the upgrade child ran its checks and exited without crashing
+P0 Midnight library is on Now and its music plays from the local stream in a real mpv (probe premise)
+B7a entering a room rings one arrival chime
+B7b the chime is 0.8-6 s long and rings after the room music starts, not over a crossover
+B7c entering the room already on Now rings nothing
+B7d browsing and previewing a room rings nothing
+B12a the room change crosses over two audible players and the chime rings after it, not during it
+B12b with reduced motion (no dissolve) the chime still rings
+B11a with the room volume at 0 an entered room rings nothing
+B11b raising the volume afterwards does not release a delayed ring
+B11c at room volume 20 the chime is never louder than 0.2
+B8a when the sleep timer ends one closing bell rings, 8-40 s long, with the music at silence
+B8b a timer the listener cancels rings no bell
+B8c a manual Stop rings no bell
+B12c a sleep timer ending during a room change: one bell after the crossover, or none when the change cancelled the timer; never over an arrival chime
+L15a every played chime started exactly one player process and every skipped one none
+L15b the log holds only kinds arrival and closing and outcomes played and skipped, with a level 0-1
+B11d Preferences has a switch "Arrival chimes", on by default
+C the chimes child ran its checks and exited without crashing
+A11e the Arrival chimes switch is still off after a relaunch (inspect and Preferences agree)
+C the again chimes-off child ran its checks and exited without crashing
+A6b it opens the doorway with a proposal for the hour
+A5a the doorway is gone after entering and inspect says entered
+B11e with the switch off an entered room rings nothing and inspect says so
+B11f with the switch off the sleep timer rings no bell either
