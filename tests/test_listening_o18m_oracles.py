@@ -32,6 +32,7 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -283,9 +284,11 @@ class FakeDesktop:
 class FakeLinkService:
     """A service that accepts the desktop link (or refuses it) and records everything the desktop sends."""
 
-    def __init__(self, token, port=None, refuse=False):
-        self.token, self.refuse = token, refuse
+    def __init__(self, token, port=None, refuse=False, tls=None):
+        self.token, self.refuse, self.tls = token, refuse, tls
         self.attempts, self.heads, self.frames, self.responses, self.pongs = [], [], [], {}, []
+        self.pings, self.tls_failures, self.modes, self.hello_count = [], [], [], 0
+        self.send_lock = threading.Lock()
         self.connections = []
         self.hello = threading.Event()
         self.play_body = {}
@@ -310,6 +313,15 @@ class FakeLinkService:
             threading.Thread(target=self._serve, args=(connection,), daemon=True).start()
 
     def _serve(self, connection):
+        if self.tls is not None:
+            connection.settimeout(10)
+            try:
+                connection = self.tls.wrap_socket(connection, server_side=True)
+            except (ssl.SSLError, OSError) as error:
+                self.tls_failures.append(repr(error))
+                connection.close()
+                return
+            connection.settimeout(None)
         stream = connection.makefile('rb')
         try:
             start, headers = read_http_head(stream)
@@ -331,13 +343,27 @@ class FakeLinkService:
                                b'Connection: close\r\n\r\n')
             connection.close()
             return
+        mode = self.modes.pop(0) if self.modes else None
+        accept = ws_accept(headers.get('sec-websocket-key', ''))
+        if mode == 'garbage status line':
+            connection.sendall(b'SSH-2.0-not-http\r\n\r\n')
+            connection.close()
+            return
+        if mode == 'wrong accept key':
+            accept = ws_accept('not the key')
         connection.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
-                            'Sec-WebSocket-Accept: %s\r\n\r\n' % ws_accept(headers.get('sec-websocket-key', ''))).encode())
+                            'Sec-WebSocket-Accept: %s\r\n\r\n' % accept).encode())
+        if mode in ('wrong accept key', 'close after 101'):
+            time.sleep(.5)
+            connection.close()
+            return
         self.connections.append(connection)
 
         def control(opcode, data):
             if opcode == 9:
-                connection.sendall(ws_frame(10, data, mask=False))
+                self.pings.append(time.monotonic())
+                with self.send_lock:
+                    connection.sendall(ws_frame(10, data, mask=False))
             elif opcode == 10:
                 self.pongs.append(data)
         try:
@@ -353,6 +379,7 @@ class FakeLinkService:
                 self.frames.append(data)
                 message = json.loads(data)
                 if message.get('type') == 'hello':
+                    self.hello_count += 1
                     self.hello.set()
                 if message.get('type') == 'response':
                     self.responses[message.get('id')] = message
@@ -373,11 +400,16 @@ class FakeLinkService:
         data = json.dumps({'type': 'request', 'id': identity, 'op': op, 'args': args}).encode()
         if fragment:                 # first half, a ping, then the rest (RFC 6455 5.4)
             half = len(data) // 2
-            self.connections[-1].sendall(ws_frame(1, data[:half], False, fin=False) + ws_frame(9, MID_PING, False)
-                                         + ws_frame(0, data[half:], False))
+            self.inject(ws_frame(1, data[:half], False, fin=False) + ws_frame(9, MID_PING, False)
+                        + ws_frame(0, data[half:], False))
         else:
-            self.connections[-1].sendall(ws_frame(1, data, mask=False))
+            self.inject(ws_frame(1, data, mask=False))
         return wait_until(lambda: self.responses.get(identity), timeout)
+
+    def inject(self, data):
+        """Raw bytes to the newest link connection (hostile frames)."""
+        with self.send_lock:
+            self.connections[-1].sendall(data)
 
     def drop(self):
         for connection in list(self.connections):
@@ -765,13 +797,14 @@ class FakeSession:
 
 
 class RunningLink:
-    def __init__(self, directory, service_url, token_path, socket_path):
+    def __init__(self, directory, service_url, token_path, socket_path, environment=None):
         self.log = Path(directory) / ('link-%s.log' % os.urandom(3).hex())
         with open(self.log, 'ab') as output:
             self.process = subprocess.Popen(
                 [sys.executable, str(LINK), '--service', service_url, '--token-file', str(token_path), '--socket',
                  str(socket_path)], stdout=output, stderr=subprocess.STDOUT,
-                env=dict(os.environ, PYTHONUNBUFFERED='1', LISTENING_SESSION_SOCKET=str(socket_path)), cwd=directory)
+                env=dict(os.environ, PYTHONUNBUFFERED='1', LISTENING_SESSION_SOCKET=str(socket_path),
+                         **(environment or {})), cwd=directory)
 
     def output(self):
         return self.log.read_text(errors='replace') if self.log.exists() else ''
@@ -1419,8 +1452,8 @@ class LinkCase(unittest.TestCase):
         self.addCleanup(service.stop)
         return service
 
-    def link(self, url, socket_path, token_path=None):
-        link = RunningLink(self.dir, url, token_path or self.token_path, socket_path)
+    def link(self, url, socket_path, token_path=None, environment=None):
+        link = RunningLink(self.dir, url, token_path or self.token_path, socket_path, environment)
         self.addCleanup(link.stop)
         return link
 
@@ -1995,6 +2028,191 @@ class StateModes(ServiceCase):
             'name': 'Mode fixture 2', 'sources': [{'source_id': 'library',
                                                    'reference': station_definition()['sources'][0]['reference']}]})
         self.assert_private(loose, 'a pre-existing 0755 directory with 0644 files')
+
+
+# ================================================================================================= TLS 2026-12-06
+# Source: deployed run 2026-12-06. The released link crashed on its first TLS connection (SSLSocket.dup()) and
+# exited; the suite had only run the link against plain HTTP. Recorded in the plan's Acceptance revisions.
+
+PING_BOUND_S = 25         # the plan: the link pings at least every 25 s
+IDLE_HOLD_S = 32          # an idle TLS link held this long must see a ping and no reconnect
+
+
+def tls_material(directory):
+    """A private CA and a server certificate for localhost and 127.0.0.1, made with the openssl CLI.
+    Returns (ca_path, server SSLContext). Fails with an actionable message when openssl is missing."""
+    openssl = shutil.which('openssl')
+    if not openssl:
+        raise AssertionError('the TLS oracles need `openssl` on PATH (add pkgs.openssl to the package\'s '
+                             'nativeCheckInputs and the dev shell)')
+    directory = Path(directory) / 'tls'
+    directory.mkdir(mode=0o700, exist_ok=True)
+    (directory / 'server.ext').write_text(
+        'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n'
+        'extendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n'
+        'subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n')
+
+    def run(*args):
+        result = subprocess.run([openssl, *args], cwd=directory, capture_output=True, text=True, timeout=60)
+        if result.returncode != 0:
+            raise AssertionError('openssl %s failed: %s' % (args[0], result.stderr[-800:]))
+    run('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', 'ca.key',
+        '-out', 'ca.pem', '-days', '2', '-subj', '/CN=O18M test CA', '-addext', 'basicConstraints=critical,CA:TRUE',
+        '-addext', 'keyUsage=critical,keyCertSign,cRLSign')
+    run('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', 'server.key',
+        '-out', 'server.csr', '-subj', '/CN=localhost')
+    run('x509', '-req', '-in', 'server.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out',
+        'server.pem', '-days', '2', '-extfile', 'server.ext')
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(directory / 'server.pem', directory / 'server.key')
+    return directory / 'ca.pem', context
+
+
+def trusting(ca_path):
+    """How the link is told to trust a private CA: the standard OpenSSL variable that Python's default context
+    reads (and the Nix spelling of it). The deployed service needs none: its certificate is publicly trusted."""
+    return {'SSL_CERT_FILE': str(ca_path), 'NIX_SSL_CERT_FILE': str(ca_path)}
+
+
+class TlsOracle(unittest.TestCase):
+    """The TLS material verifies with Python's own default client context, and only with the CA trusted."""
+
+    def test_material_verifies_with_the_ca_and_not_without(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        ca, server = tls_material(directory.name)
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(4)
+        self.addCleanup(listener.close)
+
+        def accept():
+            for _ in range(2):
+                try:
+                    connection, _ = listener.accept()
+                    server.wrap_socket(connection, server_side=True).close()
+                except (OSError, ssl.SSLError):
+                    pass
+        threading.Thread(target=accept, daemon=True).start()
+        port = listener.getsockname()[1]
+        client = ssl.create_default_context(cafile=str(ca))
+        with socket.create_connection(('127.0.0.1', port), timeout=5) as raw:
+            client.wrap_socket(raw, server_hostname='localhost').close()
+        with self.assertRaises(ssl.SSLCertVerificationError, msg='negative control: the system store does not '
+                                                                 'trust the test CA'):
+            with socket.create_connection(('127.0.0.1', port), timeout=5) as raw:
+                ssl.create_default_context().wrap_socket(raw, server_hostname='localhost')
+
+
+class LinkTls(LinkCase):
+    """Criteria 5, 10 and 12 over TLS: the real link against a TLS fake service whose private CA it is told to trust
+    through SSL_CERT_FILE. It connects, answers play/transport/status, keeps an idle link with pings, refuses an
+    untrusted certificate (and keeps retrying), and survives any failure in a session by reconnecting."""
+
+    def setUp(self):
+        super().setUp()
+        self.ca, self.server_tls = tls_material(self.dir)
+
+    def tls_service(self, **kwargs):
+        return self.fake_service(tls=self.server_tls, **kwargs)
+
+    def tls_link(self, service, session_path, trust=True):
+        return self.link('https://localhost:%d' % service.port, session_path,
+                         environment=trusting(self.ca) if trust else None)
+
+    def test_connects_and_answers_over_tls(self):
+        session = self.session()
+        service = self.tls_service()
+        link = self.tls_link(service, session.path)
+        self.connected(service, link)
+        self.assertEqual(service.tls_failures, [], 'the TLS handshake succeeded')
+        answer = service.request('status', {})
+        self.assertTrue(answer and answer.get('ok'), 'status over TLS: %r' % answer)
+        answer = service.request('transport', {'action': 'pause'})
+        self.assertTrue(answer and answer.get('ok'), 'transport over TLS: %r' % answer)
+        answer = service.request('play', {'station': station_definition()})
+        self.assertTrue(answer and answer.get('ok'), 'play over TLS: %r' % answer)
+        acted = set(session.controller.acted())
+        self.assertTrue(acted & TRANSPORT_SESSION_ACTIONS and acted & PLAY_SESSION_ACTIONS, acted)
+        self.assertTrue(link.alive(), link.output()[-1500:])
+        self.assertEqual(listening_sockets(link.process.pid), [], 'no listener over TLS either')
+
+    def test_idle_tls_link_keeps_pinging(self):
+        session = self.session()
+        service = self.tls_service()
+        link = self.tls_link(service, session.path)
+        self.connected(service, link)
+        connected_at = time.monotonic()
+        service.inject(ws_frame(9, b'service-ping', False))
+        time.sleep(IDLE_HOLD_S)
+        self.assertIn(b'service-ping', service.pongs, 'the link answers the service\'s ping over TLS')
+        pings = [t for t in service.pings if t >= connected_at]
+        self.assertTrue(pings, 'the link sent no ping in %d s of idle (plan: at least every %d s)'
+                        % (IDLE_HOLD_S, PING_BOUND_S))
+        self.assertEqual(service.hello_count, 1, 'the idle link was not dropped and reopened')
+        self.assertTrue(link.alive())
+        answer = service.request('status', {})
+        self.assertTrue(answer and answer.get('ok'), 'the held link still answers: %r' % answer)
+
+    def test_untrusted_certificate_is_refused_and_retried(self):
+        session = self.session()
+        service = self.tls_service()
+        link = self.tls_link(service, session.path, trust=False)
+        self.assertFalse(service.hello.wait(6), 'the link connected to a certificate it was not told to trust')
+        self.assertGreaterEqual(len(service.tls_failures), 2, 'it keeps retrying (first retry within 2 s): %r'
+                                % service.tls_failures)
+        self.assertTrue(link.alive(), 'an untrusted certificate is not a reason to exit: ' + link.output()[-800:])
+        self.assertNotIn(self.token, link.output())
+
+    def usable_after(self, service, link, label, before_hellos):
+        """After a hostile event the link answers status again: on the same connection, or after reconnecting."""
+        deadline = time.monotonic() + CONNECT_S + 5
+        while time.monotonic() < deadline:
+            if not link.alive():
+                self.fail('%s: the link exited instead of retrying: %s' % (label, link.output()[-1500:]))
+            if service.connections and (service.hello_count > before_hellos or time.monotonic() > deadline - CONNECT_S):
+                try:
+                    answer = service.request('status', {}, timeout=3)
+                except (AssertionError, OSError):
+                    answer = None
+                if answer and answer.get('ok'):
+                    return
+            time.sleep(.3)
+        self.fail('%s: the link was not usable again within %d s: %s' % (label, CONNECT_S + 5, link.output()[-1500:]))
+
+    def test_any_failure_in_a_session_keeps_retrying(self):
+        session = self.session()
+        service = self.tls_service()
+        service.modes = ['garbage status line', 'wrong accept key', 'close after 101']
+        link = self.tls_link(service, session.path)
+        self.connected(service, link)
+        self.assertGreaterEqual(len(service.attempts), 4, 'the three broken handshakes were retried')
+        hostile = [
+            ('deeply nested JSON', ws_frame(1, b'[' * 200000, False)),
+            ('invalid UTF-8 text', ws_frame(1, b'\xff\xfe{"type": "request"}', False)),
+            ('reserved opcode', ws_frame(3, b'x', False)),
+            ('masked frame from the service', ws_frame(1, b'{"type": "request"}', True)),
+            ('oversized length', bytes([0x81, 127]) + (1 << 62).to_bytes(8, 'big')),
+            ('request with odd types', ws_frame(1, json.dumps({'type': 'request', 'id': {'a': [1]}, 'op': 7,
+                                                               'args': [1, 2]}), False)),
+            ('request with a huge id', ws_frame(1, json.dumps({'type': 'request', 'id': 'x' * 500000, 'op': 'status',
+                                                               'args': {}}), False)),
+            ('JSON null', ws_frame(1, b'null', False)),
+            ('a close frame with a bad payload', ws_frame(8, b'\x03', False)),
+            ('the connection reset', None),
+        ]
+        for label, data in hostile:
+            before = service.hello_count
+            if data is None:
+                service.drop()
+            else:
+                try:
+                    service.inject(data)
+                except (OSError, IndexError):
+                    pass
+            time.sleep(1)
+            self.usable_after(service, link, label, before)
+        self.assertTrue(link.alive())
 
 
 # ================================================================================================= PRODUCT: packaging and documents
