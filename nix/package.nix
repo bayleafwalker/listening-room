@@ -15,6 +15,7 @@
   gtk4,
   libadwaita,
   adwaita-icon-theme,
+  gsettings-desktop-schemas,
   gst_all_1,
   gobject-introspection,
   wrapGAppsHook4,
@@ -142,6 +143,8 @@ stdenvNoCC.mkDerivation {
     gtk4
     libadwaita
     adwaita-icon-theme
+    # org.gnome.desktop.a11y.applications: captions follow the system's screen reader (wrapped into XDG_DATA_DIRS)
+    gsettings-desktop-schemas
   ]
   ++ gstPlugins;
 
@@ -164,6 +167,7 @@ stdenvNoCC.mkDerivation {
     export LISTENING_AMBIENCE_SOURCE="$PWD/src/ambience.py"
     export PYTHONPATH="$PWD/src:$PWD/tests"
     export PYTHONDONTWRITEBYTECODE=1
+    export XDG_DATA_DIRS="${gsettings-desktop-schemas}/share/gsettings-schemas/${gsettings-desktop-schemas.name}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
     # Every tests/test_*.py runs unless tests/suites-manual.txt names it; the window suites and
     # station EOF below need their own environment and run after.
     python3 tests/run_suites.py --except test_listening_window_smoke.py test_listening_o10_control.py test_listening_station_eof.py
