@@ -32,12 +32,16 @@ tiers follow agentops routing: fast-build / standard-build / hard-build.
 | O16A | Accessibility: scene descriptions as accessible labels, presenter captions, high-contrast check | million #6 | fast-build | – | wave 1 |
 | O16R | Arrival and ritual: a first-run doorway that picks a room for the hour and season, an arrival chime, a closing bell on the sleep timer, presenter scripts that know the hour | million #4, #5 | fast-build | – | wave 1 |
 | O16S | Spatial soundscapes: procedural bed events placed in stereo (Haas/ITD), slow orbits, a Headphones toggle | million #3 | standard-build | – | wave 1 |
-| O17W | A storm room from the `wizard-valley-storm` WorldWindow release | O13W path | fast-build | operator's review of the storm record (kernel) | held |
+| O17K | WorldWindow kernel storm rework (EC-A) to its frozen criteria, ending in a review package; the operator rejected the integrated storm on 2026-11-24 and the rework stalled after 2026-11-25 | worldwindow-kernel | hard-build (Claude only: private repo) | – | wave 1 |
+| O17W | A storm room from the `wizard-valley-storm` WorldWindow release | O13W path | fast-build | O17K, then the operator's review and promotion | held |
 | O18M | MCP on the LAN: service beside the library on appservice, per-client tokens, read/compose/perform/configure grants, the desktop session's outbound connection | P4 (first half) | hard-build | – | wave 1 (plan) |
 | O18S | Station streams: headless station on appservice, full and music-only variants, authenticated LAN/WireGuard listeners, "Continue on phone" | P2 | hard-build | O18M's service skeleton | wave 2 |
 | O19H | Play history marks (chosen / station / someone else), inspectable and correctable preferences | P4 (last bullet) | standard-build | O18M | wave 2 |
 | O19C | Car and phones: Android/Android Auto and Jolla playback of the P2 stream, offline pre-rendered programme download | P3 | standard-build | O18S | wave 3 (device checks by the operator) |
 | O19O | Public MCP route for claude.ai and ChatGPT: kotona.app name via cloudflared, OAuth 2.1 (Authentik first) | P4 (second half) | hard-build | O18M | wave 3 (protected appservice change: the operator confirms the exposure before it is applied) |
+| O20V | Video plays in the main window, with a Pop out toggle (operator feedback 2026-12-06) | `listening-room-feedback-2026-12-06.md` | hard-build | – | wave 1b |
+| O20W | Weather in situ: masks, depth, wind, local light (operator feedback) | same | hard-build | O20K's maps for Long chant | wave 1b |
+| O20K | Long chant at the painting's resolution, with maps in the release (operator feedback) | same | standard-build (kernel: Claude only) | – | wave 1b |
 
 ## Operations
 
