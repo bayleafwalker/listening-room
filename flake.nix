@@ -44,7 +44,7 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           package = build pkgs;
-          # The MCP service (docs/plans/listening-room-mcp.md): `listening-mcp serve|token|bridge`,
+          # The MCP service (docs/plans/listening-room-mcp.md): `listening-mcp serve|token|identity|bridge`,
           # and its OCI image for appservice (`nix build .#listening-mcp-image`, then `docker load < result`).
           mcp = pkgs.callPackage ./nix/mcp.nix { };
         in

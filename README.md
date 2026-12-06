@@ -310,6 +310,100 @@ plays only when you choose Play. Each station source reports `may_leave`: only
 library sources may later reach a stream others hear; YouTube and Twitch stay on
 your machine.
 
+### A public route for claude.ai and ChatGPT
+
+The service can also answer the hosted connectors of claude.ai and ChatGPT. It
+does this on a **second listener**, which you start explicitly and publish
+yourself (a tunnel or reverse proxy with TLS); nothing is public until you do:
+
+```sh
+LISTENING_OAUTH_SECRET_CLAUDE=… listening-mcp serve --listen 0.0.0.0:8080 --state DIR \
+  --public-listen 0.0.0.0:8081 --public-config /etc/listening-mcp/public.json --trusted-proxy 10.0.0.0/8
+```
+
+The two listeners share the stations, rooms and desktop links, and no
+credential. The public one serves only the resources in its configuration and
+their metadata documents: no `/mcp`, no desktop link, no health check. It
+refuses LAN tokens, and the LAN listener refuses access tokens.
+
+Sign-in is OAuth at your own authorization server (written for Authentik), with
+one pre-registered confidential client per connector. The configuration holds
+no secret:
+
+```json
+{
+  "resources": [
+    {
+      "name": "claude",
+      "resource": "https://listen.example.org/claude/mcp",
+      "issuer": "https://auth.example.org/application/o/listening-mcp-claude/",
+      "introspection_endpoint": "https://auth.example.org/application/o/introspect/",
+      "client_id": "listening-mcp-claude",
+      "client_secret_env": "LISTENING_OAUTH_SECRET_CLAUDE",
+      "scopes": ["openid"],
+      "grants": ["read", "compose"]
+    }
+  ],
+  "limits": {"failed_auth_per_minute": 10, "requests_per_minute": 120, "anonymous_per_minute": 60}
+}
+```
+
+- `resource` is the URL you enter in the connector; its path is what the
+  listener serves. Use one resource, and one provider at the authorization
+  server, per connector.
+- `client_secret_env` names the environment variable that holds the client's
+  secret. A `client_secret` in the file is refused, as are plain `http` (except
+  introspection on loopback), two resources on one path, and an unknown grant.
+- `audience` is what the token's `aud` must contain. It defaults to
+  `client_id`, which is what Authentik issues; set it to the resource URL for a
+  server that honours RFC 8707.
+- `grants` is the resource's ceiling and defaults to `["read"]`. It may add
+  `compose` and `perform`. `configure` is never public: stations cannot be
+  renamed or deleted from a cloud chat. `perform` lets a chat start sound at
+  home, on the targets an identity names.
+- `limits` is optional; the values shown are the defaults. A request over a
+  budget gets `429` with `Retry-After`.
+
+Every request is checked with the authorization server (RFC 7662
+introspection, never cached): the token must be active, from that resource's
+issuer, for its audience and not expired. So a revocation there applies to the
+next request, and the public route is closed whenever the server does not
+answer within 10 s. The connectors find the server through
+`/.well-known/oauth-protected-resource/<path>` (RFC 9728) and the `401`
+challenge that points at it.
+
+**Identities.** A valid token is not enough. The account must be enrolled for
+that resource, and what it may do is the identity's grants within the
+resource's ceiling. No OAuth scope carries a grant.
+
+```sh
+listening-mcp identity add me-claude --state DIR --resource claude --subject SUB \
+  --grants read,compose,perform --target desktop:workstation
+listening-mcp identity list --state DIR
+listening-mcp identity revoke me-claude --state DIR
+```
+
+`SUB` is the `sub` of the account's tokens; an account that signs in before it
+is enrolled gets `403`, and the service's log names its subject. Adding a name
+again replaces it, and every change applies to the next request.
+
+**Connecting.** In both products add a custom connector with the resource URL,
+and enter the client id and secret of that connector's provider.
+
+- **claude.ai**: Settings > Connectors > Add custom connector, with the client
+  id and secret under the advanced settings. Register the redirect URI
+  `https://claude.ai/api/mcp/auth_callback` at the provider.
+- **ChatGPT**: add the connector in developer mode with a predefined OAuth
+  client, and register the redirect URI its page shows
+  (`https://chatgpt.com/connector_platform_oauth_redirect`).
+
+Behind a proxy, name it with `--trusted-proxy`: the client address is then the
+right-most `X-Forwarded-For` hop that is not a trusted proxy. On the public
+listener the address only keys the rate limits and the log. It never grants
+anything, so restrict the connectors' source ranges at your edge. What the
+tools return (library titles, saved stations, what a desktop plays) leaves
+your home to the connector's provider.
+
 ## Requirements
 
 GTK4, libadwaita, PyGObject, mpv, ffmpeg and yt-dlp, with `playerctl`,

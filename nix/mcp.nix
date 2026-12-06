@@ -1,4 +1,4 @@
-# The MCP service for the cluster (docs/plans/listening-room-mcp.md): `listening-mcp serve|token|bridge`.
+# The MCP service for the cluster (docs/plans/listening-room-mcp.md): `listening-mcp serve|token|identity|bridge`.
 # It runs the app's own station, room and source code (src/*.py) on a plain Python: no GTK, GStreamer,
 # models or third-party packages. The oracle suite runs in the main package's checkPhase.
 {
@@ -30,6 +30,7 @@ let
       # Everything the service and the link import loads without GTK.
       python3 -c 'import mcp_service, desktop_link, importlib.util as u, sys; assert u.find_spec("gi") is None; assert "gi" not in sys.modules'
       python3 mcp_service.py token add check --state "$HOME/state" --grants read | python3 -c 'import json, sys; assert len(json.loads(sys.stdin.read().splitlines()[-1])["token"]) >= 22'
+      python3 mcp_service.py identity add check --state "$HOME/state" --resource claude --subject sub --grants read | python3 -c 'import json, sys; assert json.loads(sys.stdin.read())["resource"] == "claude"'
       runHook postCheck
     '';
     installPhase = ''
@@ -52,6 +53,8 @@ let
   # The cluster image: the service alone, as nobody. Mount the volume at /var/lib/listening-mcp; the service
   # keeps its state in /var/lib/listening-mcp/state, which it creates 0700 (a mount point may belong to root).
   # Jellyfin comes from JELLYFIN_URL, JELLYFIN_TOKEN and JELLYFIN_USER_ID.
+  # The public listener (docs/plans/listening-room-public-mcp.md) is off in the image: the deployment adds
+  # --public-listen and --public-config to the command, and the client secrets to the environment.
   image = dockerTools.buildLayeredImage {
     name = "listening-mcp";
     tag = version;
