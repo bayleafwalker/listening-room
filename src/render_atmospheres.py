@@ -497,9 +497,9 @@ PROFILES = ('speakers', 'headphones')
 SPATIAL = {
     'headphones': {'match': True, 'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
                    'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .7, 'talker_db': 3.5, 'drift_beds': {'distant-thunder': -7.0},
-                   'forward_beds': {'train-carriage': 1.0, 'rain-glass': 2.0}, 'lift_beds': {'train-carriage': 4.0},
+                   'forward_beds': {'train-carriage': 1.0, 'rain-glass': 2.0, 'distant-thunder': 6.0}, 'lift_beds': {'train-carriage': 4.0},
                    'mid_beds': {'train-carriage': .5, 'cafe-murmur': .5, 'rain-glass': .55, 'distant-thunder': .8},
-                   'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15), 'distant-thunder': (.6, .3, .1, 0, 0)},
+                   'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15), 'distant-thunder': (.2, .2, .2, .2, .2)},
                    'drift_weights_beds': {'distant-thunder': (1, 0, 0, 0, 0)}, 'air': {'train-carriage': .35, 'forest-wind': .3},
                    'talkers': ((-4.0, .17), (4.0, .17), (-2.0, .17), (2.0, .17))},
     'speakers': {'match': False, 'ild': (0, .4, .8, 1.2, 1.6), 'delay_ms': (0, 0, 0, 0, 0), 'weights': (.35, .45, .2, 0, 0),
