@@ -133,7 +133,7 @@ class Maps:
         self.name = name
 
     @functools.lru_cache(maxsize=8)
-    def layer_mask(self, index):
+    def layer_mask(self, index, falling=True):
         """open x visible(layer depth), its edge pulled 1 px inside the open map and softened (never wider),
         kept only where a particle falling from the top of the open air can reach (reachable)."""
         from PIL import Image, ImageFilter
@@ -147,14 +147,15 @@ class Maps:
             for dx in range(3):
                 np.minimum(mask, edged[dy:dy + h, dx:dx + w], out=mask)
         mask = np.asarray(Image.fromarray(mask).filter(ImageFilter.BoxBlur(1)), dtype=np.float32) / 255.0
-        mask[~_deep_runs(mask > 0, MIN_OPENING_RADII * LAYERS[index]['radius'] * self.height)] = 0
+        if falling:                      # hovering fireflies are not cut by a slit as falling flakes are
+            mask[~_deep_runs(mask > 0, MIN_OPENING_RADII * LAYERS[index]['radius'] * self.height)] = 0
         reach = Image.fromarray(reachable(mask > 0).astype(np.uint8) * 255).filter(ImageFilter.BoxBlur(1))
         return mask * (np.asarray(reach, dtype=np.float32) / 255.0)
 
     @functools.lru_cache(maxsize=8)
-    def layer_presence(self, index, block=8):
+    def layer_presence(self, index, block=8, falling=True):
         """A coarse grid (block x block pixels per cell, grown by one cell): could anything of this layer show here?"""
-        mask = self.layer_mask(index) > 0
+        mask = self.layer_mask(index, falling) > 0
         h, w = mask.shape
         gh, gw = -(-h // block), -(-w // block)
         padded = np.zeros((gh * block, gw * block), bool)
@@ -168,9 +169,9 @@ class Maps:
         return grown
 
     @functools.lru_cache(maxsize=8)
-    def layer_box(self, index):
+    def layer_box(self, index, falling=True):
         """The layer's extent (x0, y0, x1, y1) in painting units (0..1), or None when it shows nowhere."""
-        mask = self.layer_mask(index) > 0
+        mask = self.layer_mask(index, falling) > 0
         rows, cols = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
         if not rows.size:
             return None
@@ -479,6 +480,7 @@ class Weather:
 
     def __init__(self, maps, kind, seed=7, limit=None):
         self.maps, self.kind = maps, kind
+        self.falling = kind != 'fireflies'          # fireflies hover: a slit of sky still shows them
         self.style = KINDS[kind]
         rng = np.random.default_rng(int(hashlib.sha256(('%s:%s:%d' % (maps.name, kind, seed)).encode()).hexdigest()[:8], 16))
         self.wind = Wind(rng)
@@ -488,7 +490,7 @@ class Weather:
         # its mask leaves open; particles outside the mask cost only arithmetic and are never drawn.
         wanted = []
         for index in self.style['layers']:
-            box = maps.layer_box(index)
+            box = maps.layer_box(index, self.falling)
             if box is None:
                 continue
             layer = LAYERS[index]
@@ -496,7 +498,7 @@ class Weather:
             margin_x = reach / aspect + .01
             span = (box[0] - margin_x, box[1] - reach - .01, box[2] + margin_x, box[3] + reach + .01)
             per_area = self.style['density'] * layer['share']
-            shown = per_area * float(maps.layer_presence(index).mean()) * aspect     # where it is drawn at all
+            shown = per_area * float(maps.layer_presence(index, falling=self.falling).mean()) * aspect     # where it is drawn at all
             wanted.append((index, span, per_area * (span[2] - span[0]) * aspect * (span[3] - span[1]), shown))
         shown = sum(w[3] for w in wanted)
         # A small opening still shows a fall, not a stray flake: at least MIN_SHOWN at once, within the ceiling.
@@ -541,7 +543,7 @@ class Weather:
         self.f = f
         prepared = [self._prepare(layer) for layer in self.layers]
         self._mask, self._top, self._clearance = (np.stack(part) for part in zip(*prepared))
-        self._presence = np.stack([self.maps.layer_presence(layer['index']) for layer in self.layers])
+        self._presence = np.stack([self.maps.layer_presence(layer['index'], falling=self.falling) for layer in self.layers])
         wind = self.wind.base + sum(a for a, _ in self.wind.TERMS) + .010
         f['reach'] = ENTRY_FADE_S * (f['speed'] * 1.3 + self.style['wind'] * wind
                                      + f['sway'] * math.tau * f['frequency'] * 1.3)
@@ -552,7 +554,7 @@ class Weather:
         what could hide a particle that then appears mid-air (the rails, mullions and branches below that
         top, and the painting's sides). A particle farther in than it can travel in ENTRY_FADE_S cannot have
         just come into view."""
-        mask = self.maps.layer_mask(layer['index']) >= .5
+        mask = self.maps.layer_mask(layer['index'], self.falling) >= .5
         h, w = mask.shape
         top = np.where(mask.any(axis=0), np.argmax(mask, axis=0), h).astype(np.float32) / h
         reach = max(1, int(.03 * w))
@@ -909,7 +911,7 @@ def render_layer(weather, t, size, box=None, light=None):
             region = layer[y0 + sy0:y0 + sy1, x0 + sx0:x0 + sx1]
             region *= (1 - patch[..., 3:4])
             region += patch
-        mask = Image.fromarray(np.round(weather.maps.layer_mask(index) * 255).astype(np.uint8))
+        mask = Image.fromarray(np.round(weather.maps.layer_mask(index, weather.falling) * 255).astype(np.uint8))
         full = np.zeros((h, w), np.float32)
         left, top = int(round(bx)), int(round(by))
         mw, mh = max(1, int(round(bw))), max(1, int(round(bh)))

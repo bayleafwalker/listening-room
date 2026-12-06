@@ -41,14 +41,14 @@ def _sprite(key):
     return texture
 
 
-def _mask(maps, index):
-    found = _MASKS.get((id(maps), index))
+def _mask(maps, index, falling):
+    found = _MASKS.get((id(maps), index, falling))
     if found is None or found[0] is not maps:
         if len(_MASKS) > 16:
             _MASKS.clear()
-        mask = (maps.layer_mask(index) * 255 + .5).astype('uint8')
+        mask = (maps.layer_mask(index, falling) * 255 + .5).astype('uint8')
         texture = Gdk.MemoryTexture.new(maps.width, maps.height, Gdk.MemoryFormat.A8, GLib.Bytes.new(mask.tobytes()), maps.width)
-        found = _MASKS[(id(maps), index)] = (maps, texture)
+        found = _MASKS[(id(maps), index, falling)] = (maps, texture)
     return found[1]
 
 
@@ -197,7 +197,7 @@ class HoursLayer(Gtk.Widget):
         drawn = 0
         for index, items in self.weather.records(time.monotonic() - self.started, box):
             snapshot.push_mask(Gsk.MaskMode.ALPHA)
-            snapshot.append_scaled_texture(_mask(maps, index), Gsk.ScalingFilter.LINEAR, frame)
+            snapshot.append_scaled_texture(_mask(maps, index, self.weather.falling), Gsk.ScalingFilter.LINEAR, frame)
             snapshot.pop()
             for cx, cy, side, key in items:
                 snapshot.append_texture(_sprite(key), Graphene.Rect().init(cx - side / 2, cy - side / 2, side, side))
