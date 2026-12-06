@@ -10,6 +10,9 @@ Nothing else passes: no other stream URL, no resolver flag of the sender's choos
 desktop also refuses any link to this machine or a private network (`non_public`). GTK-free.
 """
 import ipaddress
+import json
+import os
+from pathlib import Path
 import socket
 import urllib.parse
 
@@ -49,8 +52,20 @@ def non_public(value):
     return not address.is_global
 
 
+def _link(source_id, url):
+    """True for an https link on the source's own host (youtube.com, youtu.be, twitch.tv), never a private one."""
+    try:
+        parts = urllib.parse.urlsplit(url) if isinstance(url, str) else None
+        port = parts.port if parts else None
+    except ValueError:
+        return False
+    name = host(url)
+    return bool(parts and parts.scheme == 'https' and port is None and not parts.username and not parts.password
+                and not non_public(url) and any(name == h or name.endswith('.' + h) for h in LINK_HOSTS[source_id]))
+
+
 def source(value):
-    """The source in the app's vocabulary, rebuilt from the allowed fields; ValueError otherwise."""
+    """A source the service composes, rebuilt from the allowed fields; ValueError otherwise."""
     if not isinstance(value, dict):
         raise ValueError('each source is an object with a source_id')
     source_id = value.get('source_id')
@@ -60,18 +75,10 @@ def source(value):
         return {'source_id': 'library', 'reference': value['reference']}
     if source_id not in LINK_HOSTS:
         raise ValueError('source_id is library, youtube-video or twitch-channel')
-    url = value.get('url')
-    try:
-        parts = urllib.parse.urlsplit(url) if isinstance(url, str) else None
-        port = parts.port if parts else None
-    except ValueError:
-        parts = port = None
-    name = host(url)
-    if (not parts or parts.scheme not in ('http', 'https') or port is not None or parts.username or parts.password
-            or non_public(url) or not any(name == h or name.endswith('.' + h) for h in LINK_HOSTS[source_id])):
-        raise ValueError('a %s source needs a public %s link' % (source_id, LINK_HOSTS[source_id][0]))
+    if not _link(source_id, value.get('url')):
+        raise ValueError('a %s source needs an https %s link' % (source_id, LINK_HOSTS[source_id][0]))
     label = value.get('name') if isinstance(value.get('name'), str) and value.get('name').strip() else NAMES[source_id]
-    return {'source_id': source_id, 'id': source_id, 'url': url, 'kind': 'radio', 'resolver': True, 'name': label}
+    return {'source_id': source_id, 'id': source_id, 'url': value['url'], 'name': label}
 
 
 def station(identity, name, sources):
@@ -81,8 +88,55 @@ def station(identity, name, sources):
     return station_engine.normalize({'id': identity, 'name': name, 'sources': [source(s) for s in sources]})
 
 
+# ------------------------------------------------------------------------------------------------ the desktop side
+
+STATION_KEYS = {'id', 'name', 'sources', 'fallbacks', 'preferences', 'end_policy', 'arc', 'generation', 'presenter',
+                'speech'}
+SOURCE_KEYS = {'source_id', 'id', 'name', 'reference', 'url', 'kind'}
+
+
+def catalogue_ids():
+    path = os.environ.get('LISTENING_HUB_CATALOG') or str(Path(__file__).with_name('catalogue.json'))
+    try:
+        values = json.loads(Path(path).read_text()).get('sources', [])
+    except (OSError, ValueError, AttributeError):
+        return set()
+    return {value['id'] for value in values if isinstance(value, dict) and isinstance(value.get('id'), str)}
+
+
+def _accepted(value, catalogue):
+    """One source of a received station, checked as it came: anything outside the vocabulary refuses it."""
+    if not isinstance(value, dict) or set(value) - SOURCE_KEYS:
+        raise ValueError('a station source carries fields this desktop does not accept')
+    source_id = value.get('source_id') or value.get('id')
+    if source_id == 'library' or ('reference' in value and value.get('source_id') in (None, 'library')):
+        if not isinstance(value.get('reference'), dict) or 'url' in value:
+            raise ValueError('a library source has a Jellyfin reference and no url')
+        return
+    if 'reference' in value:
+        raise ValueError('only a library source has a reference')
+    if source_id in LINK_HOSTS:
+        if not _link(source_id, value.get('url')):
+            raise ValueError('a %s source must be an https link on its own host' % source_id)
+        return
+    if source_id in catalogue and 'url' not in value and value.get('id', source_id) == source_id:
+        return
+    raise ValueError('a station source must be from the library, the built-in catalogue, YouTube or Twitch')
+
+
 def received(definition):
-    """A station definition from the service (link or Play here), re-checked on this machine."""
-    if not isinstance(definition, dict):
-        raise ValueError('a station is an object')
-    return station(definition.get('id'), definition.get('name'), definition.get('sources'))
+    """A station definition from the service (link or Play here), checked whole on this machine before anything
+    happens: library sources, built-in catalogue ids or https YouTube/Twitch links, in sources and fallbacks, and no
+    presenter clips. Anything else refuses the whole definition (ValueError)."""
+    if not isinstance(definition, dict) or set(definition) - STATION_KEYS:
+        raise ValueError('a station carries fields this desktop does not accept')
+    preferences = definition.get('preferences') or {}
+    if not isinstance(preferences, dict) or 'presenter_clips' in preferences:
+        raise ValueError('a station from the service carries no presenter clips')
+    sources, fallbacks = definition.get('sources'), definition.get('fallbacks') or []
+    if not isinstance(sources, list) or not sources or not isinstance(fallbacks, list):
+        raise ValueError('a station needs sources')
+    catalogue = catalogue_ids()
+    for value in sources + fallbacks:
+        _accepted(value, catalogue)
+    return station_engine.normalize(definition)

@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import tempfile
 import threading
 import time
@@ -47,9 +48,20 @@ class Store:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with contextlib.suppress(PermissionError):   # a mounted volume's root may belong to root (fsGroup)
-            os.chmod(self.directory, 0o700)
+        self._tighten()
         self._lock = threading.Lock()
+
+    def _tighten(self):
+        """The directory 0700 and its files 0600, also when they existed with wider modes; refuse what cannot be
+        tightened (in the cluster, point --state at a directory of the volume, not at a root-owned mount point)."""
+        for path, mode in [(self.directory, 0o700)] + [(f, 0o600) for f in self.directory.iterdir() if f.is_file()]:
+            current = stat.S_IMODE(path.stat().st_mode)
+            if current & ~mode:
+                try:
+                    os.chmod(path, current & mode)
+                except OSError:
+                    raise StoreError('%s has mode %04o and cannot be tightened to %04o; fix it or use another '
+                                     'state directory' % (path, current, mode)) from None
 
     # ------------------------------------------------------------------------------------------- files
 

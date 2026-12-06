@@ -202,7 +202,7 @@ on a server (`nix build .#listening-mcp`, or the OCI image
 `nix build .#listening-mcp-image`) and is reachable only from your LAN and VPN:
 
 ```sh
-listening-mcp serve --listen 0.0.0.0:8080 --state /var/lib/listening-mcp \
+listening-mcp serve --listen 0.0.0.0:8080 --state /var/lib/listening-mcp/state \
   --allow 192.168.1.0/24 --allow 10.8.0.0/24 --trusted-proxy 10.0.0.0/8
 # Jellyfin: JELLYFIN_URL, JELLYFIN_TOKEN (an API key) and JELLYFIN_USER_ID in the environment
 ```

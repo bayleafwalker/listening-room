@@ -46,7 +46,8 @@ DRAIN_LIMIT = 256 * 1024      # after a refusal, at most this much of an unread 
 LINGER_SECONDS = 2
 REQUEST_TIMEOUT = 30          # socket timeout before a link upgrade
 BODY_SECONDS = 10             # a whole request body must arrive within this
-MAX_CONNECTIONS = 64          # concurrent connections, desktop links included; more are closed at once
+HEAD_BODY_SECONDS = 30        # a request's head and body must both arrive within this of its start
+MAX_CONNECTIONS = 1024        # concurrent connections, desktop links included; more are closed at once
 DESKTOP_TIMEOUT = 8           # a connected desktop that does not answer is unavailable after this (plan: 10 s)
 HELLO_TIMEOUT = 10
 STATUS_KEYS = ('available', 'room', 'room_id', 'playing', 'music', 'atmosphere', 'title', 'station')
@@ -459,6 +460,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def handle_one_request(self):
+        # A request has HEAD_BODY_SECONDS overall to arrive, whatever the pace of its bytes (a per-read timeout alone
+        # lets a client drip one byte at a time); the server's reaper closes the connection when it runs out.
+        self.server.watch(self.connection, HEAD_BODY_SECONDS)
+        try:
+            super().handle_one_request()
+        finally:
+            self.server.unwatch(self.connection)
+
+    def arrived(self):
+        """The whole request is in: the head-and-body deadline no longer applies."""
+        self.server.unwatch(self.connection)
+
     def refuse(self, status, text, headers=(), body=None):
         """A refusal before the body is read: answer and close. The unread body is never parsed; it is discarded
         for at most LINGER_SECONDS after the answer is sent (a lingering close), so the client's TCP stack does not
@@ -578,6 +592,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if raw is None:
             self.close_connection = True
             return
+        self.arrived()
         status, answer = handle_rpc(raw, Context(self.server.store, self.server.links, entry))
         self.reply(status, answer)
 
@@ -585,6 +600,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path, _, query = self.path.partition('?')
         if not self.framed():
             return
+        self.arrived()
         if path == '/desktop/link':
             entry = self.gate('desktop')
             if entry is not None:
@@ -702,7 +718,31 @@ class Server(http.server.ThreadingHTTPServer):
         self.store, self.allow, self.trusted, self.origins = store, allow, trusted, set(origins)
         self.links = Links(store)
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.deadlines, self.deadlines_lock = {}, threading.Lock()
         super().__init__((host, port), Handler)
+        threading.Thread(target=self.reap, name='deadlines', daemon=True).start()
+
+    def watch(self, connection, seconds):
+        with self.deadlines_lock:
+            self.deadlines[connection] = time.monotonic() + seconds
+
+    def unwatch(self, connection):
+        with self.deadlines_lock:
+            self.deadlines.pop(connection, None)
+
+    def reap(self):
+        while True:
+            time.sleep(.5)
+            now = time.monotonic()
+            with self.deadlines_lock:
+                late = [c for c, deadline in self.deadlines.items() if deadline <= now]
+                for connection in late:
+                    del self.deadlines[connection]
+            for connection in late:
+                try:
+                    connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
 
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):

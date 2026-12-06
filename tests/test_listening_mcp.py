@@ -174,15 +174,16 @@ class RemoteVocabulary(unittest.TestCase):
             with self.assertRaises(ValueError, msg=definition):
                 desktop_link.enter_args({'room': {'room_id': 'night-drive', 'station': definition}})
 
-    def test_only_the_vocabulary_survives(self):
-        station = remote_sources.received({
-            'id': 'svc-station-1', 'name': 'S', 'sources': [dict(YOUTUBE, resolver=False, extra='x'), LIBRARY],
-            'preferences': {'presenter_clips': [{'source': 's', 'audio': '/etc/passwd', 'allowed_placement': 'between_tracks'}]},
-            'presenter': {'enabled': True}})
-        self.assertNotIn('presenter_clips', station['preferences'])
-        self.assertNotIn('/etc/passwd', json.dumps(station))
-        self.assertIs(station['sources'][0]['resolver'], True)
-        self.assertNotIn('extra', station['sources'][0])
+    def test_extra_fields_refuse_the_whole_definition(self):
+        good = {'id': 'svc-station-1', 'name': 'S', 'sources': [dict(YOUTUBE), LIBRARY]}
+        self.assertEqual(len(remote_sources.received(good)['sources']), 2)
+        for bad in (dict(good, sources=[dict(YOUTUBE, resolver=True)]),
+                    dict(good, preferences={'presenter_clips': [{'audio': '/etc/passwd'}]}),
+                    dict(good, fallbacks=[{'source_id': 'custom-stream', 'url': 'https://radio.example/x'}]),
+                    dict(good, extra=1), dict(good, sources=[{'source_id': 'somafm-drone-zone', 'url': 'https://x.test'}])):
+            with self.assertRaises(ValueError, msg=bad):
+                remote_sources.received(bad)
+        self.assertTrue(remote_sources.received(dict(good, sources=[{'source_id': 'somafm-drone-zone'}])))
 
 
 class Framing(unittest.TestCase):

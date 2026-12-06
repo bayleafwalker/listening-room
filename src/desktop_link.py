@@ -167,6 +167,8 @@ def enter_args(args):
         return {'music': _station_music(args['station'])}
     room = args.get('room')
     if isinstance(room, dict) and 'station' not in args:
+        if set(room) - {'id', 'name', 'room_id', 'station'}:
+            raise ValueError('a room carries fields this desktop does not accept')
         if room.get('room_id') not in ROOMS:
             raise ValueError('play a built-in room')
         result = {'room_id': room['room_id']}

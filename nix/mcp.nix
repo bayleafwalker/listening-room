@@ -49,8 +49,9 @@ let
       license = lib.licenses.gpl3Plus;
     };
   };
-  # The cluster image: the service alone, as nobody, with the state directory at /var/lib/listening-mcp
-  # (a volume). Jellyfin comes from JELLYFIN_URL, JELLYFIN_TOKEN and JELLYFIN_USER_ID.
+  # The cluster image: the service alone, as nobody. Mount the volume at /var/lib/listening-mcp; the service
+  # keeps its state in /var/lib/listening-mcp/state, which it creates 0700 (a mount point may belong to root).
+  # Jellyfin comes from JELLYFIN_URL, JELLYFIN_TOKEN and JELLYFIN_USER_ID.
   image = dockerTools.buildLayeredImage {
     name = "listening-mcp";
     tag = version;
@@ -74,7 +75,7 @@ let
         "--listen"
         "0.0.0.0:8080"
         "--state"
-        "/var/lib/listening-mcp"
+        "/var/lib/listening-mcp/state"
       ];
       User = "65534:65534";
       WorkingDir = "/tmp";
