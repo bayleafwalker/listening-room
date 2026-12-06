@@ -248,9 +248,12 @@ the server only as a SHA-256 hash. `token revoke NAME` takes effect on the next
 request, and adding a name again replaces its token.
 
 - A *client token*, one per client, carries grants: `read` (list stations and
-  rooms, search the library, session status), `compose` (create stations and
-  rooms; plays nothing), `perform` (play and transport, only on the targets the
-  token names) and `configure` (rename or delete stations).
+  rooms, search the library, session status, and a granted desktop's play
+  history and inferred preferences), `compose` (create stations and rooms;
+  plays nothing), `perform` (play and transport, only on the targets the token
+  names) and `configure` (rename or delete stations; correct a preference or a
+  play on a granted desktop). What a client plays is marked in the desktop's
+  history as chosen by someone else, under the token's name.
 - A *desktop token* names one desktop session and only opens its desktop link.
 
 ```sh
@@ -283,9 +286,10 @@ relays each JSON-RPC line to the service with the token:
 
 **The desktop link** lets `play` and `transport` reach your session. It is an
 outbound WebSocket from your desktop to the service, so nothing new listens on
-your machine; it answers only play, transport and status, and sends a short
-status (room and layer states), never a YouTube or Twitch locator, a setting or
-a credential. Put the desktop token in a 0600 file and the service in
+your machine; it answers only play, transport, status and correct (one
+correction to the play history), and sends a short status (room and layer
+states) and the play history with who started each play, never a YouTube or
+Twitch locator or title, a setting or a credential. Put the desktop token in a 0600 file and the service in
 `~/.config/listening-room/desktop-link.json`:
 
 ```json

@@ -7,9 +7,12 @@ It is a client on both sides. It opens one outbound WebSocket to BASE_URL/deskto
 Authorization header, and it talks to the session through the session's own socket (session_client), whose
 peer-credential check is unchanged. It owns no listening socket.
 
-* The vocabulary is closed: it answers only `play`, `transport` (pause, resume, next, stop) and `status`. Any other
-  op gets ok:false and nothing reaches the session, so a compromised service cannot change settings or credentials,
-  open links or delete anything.
+* The vocabulary is closed: it answers only `play`, `transport` (pause, resume, next, stop), `status` and `correct`
+  (one correction to the play history or to a preference inferred from it). Any other op gets ok:false and nothing
+  reaches the session, so a compromised service cannot change settings or credentials, open links or delete anything.
+* Whatever the service starts is marked in the play history as started by someone else, whatever the service says.
+* It sends the play history and the inferred preferences (a `history` message, after the hello and on change), each
+  play with its mark; a play from a local-only source leaves without its title.
 * What it sends is a short summary (room, layer states, a library title), never a snapshot: no URL or id of a
   local-only source (YouTube, Twitch; Decision 4), no setting, no credential and no session error text.
 * It keeps retrying with jittered backoff (first retry within 2 s, doubling to 60 s, never more than once a second),
@@ -37,6 +40,7 @@ import urllib.parse
 import urllib.request
 
 import link_protocol as protocol
+import play_history
 import remote_sources
 import room_catalogue
 import session_client
@@ -47,6 +51,7 @@ WRITE_SECONDS = 10       # a write to the service that takes longer drops the li
 TICK_SECONDS = .2       # how soon a queued frame (a response, a status) goes out
 MAX_REQUESTS = 4         # requests answered at once; more are refused as busy
 SESSION_TIMEOUT = 5
+HISTORY_PLAYS = 200      # the newest plays the service sees
 ROOMS = {recipe['id'] for recipe in room_catalogue.RECIPES}
 # transport action -> (session action, arguments). Pause and resume are the room's own Play/Pause (as MPRIS uses).
 TRANSPORT = {'pause': ('transport', {'action': 'pause'}), 'resume': ('transport', {'action': 'play'}),
@@ -113,6 +118,32 @@ def _scrub(text):
 UNAVAILABLE = {'available': False}
 
 
+def shared_history(plays, preferences):
+    """The `history` message: plays as they may leave (play_history.outward) and the preferences without evidence."""
+    rows = []
+    for row in preferences.get('preferences') or []:
+        name = _name(row.get('name'))
+        if name:
+            rows.append({'key': row.get('key'), 'kind': row.get('kind'), 'name': name, 'plays': row.get('plays'),
+                         'verdict': row.get('verdict'), 'inferred': bool(row.get('inferred')),
+                         'active': bool(row.get('active')), 'basis': 'chosen'})
+    return {'plays': [play_history.outward(play) for play in plays.get('plays') or []],
+            'counts': plays.get('counts') or {}, 'preferences': rows}
+
+
+def correction(args):
+    """The session action for a `correct` request: {"preference": key, "verdict": "keep"|"remove"|"clear"},
+    {"play": id, "mark": mark} or {"play": id, "forget": true}. Nothing else is accepted."""
+    if set(args) == {'preference', 'verdict'} and isinstance(args['preference'], str) \
+            and args['verdict'] in play_history.VERDICTS + ('clear',):
+        return 'preferences.correct', {'key': args['preference'], 'verdict': args['verdict']}
+    if set(args) == {'play', 'mark'} and isinstance(args['play'], str) and args['mark'] in play_history.MARKS:
+        return 'history.mark', {'id': args['play'], 'mark': args['mark']}
+    if set(args) == {'play', 'forget'} and isinstance(args['play'], str) and args['forget'] is True:
+        return 'history.forget', {'id': args['play']}
+    raise ValueError('correct takes a preference and a verdict, or a play and a mark')
+
+
 # ---------------------------------------------------------------------------------------------- the session side
 
 class Desktop:
@@ -123,7 +154,10 @@ class Desktop:
         self.status = dict(UNAVAILABLE)
         self.first = threading.Event()
         self.changed = None        # set by the link: called with the new summary
-        self.subscription = session_client.Subscription(fields=['active', 'layers'], path=socket_path)
+        self.history = None        # the latest `history` message body, once the session answered
+        self.history_revision = None
+        self.history_changed = None   # set by the link: called with the new body
+        self.subscription = session_client.Subscription(fields=['active', 'layers', 'history_revision'], path=socket_path)
         threading.Thread(target=self._follow, name='session-follow', daemon=True).start()
 
     def _follow(self):
@@ -133,7 +167,24 @@ class Desktop:
                 self.status = status
                 if self.changed:
                     self.changed(status)
+            revision = (update.snapshot or {}).get('history_revision') if update.connected else None
+            if update.connected and (revision != self.history_revision or self.history is None):
+                self.refresh_history(revision)
             self.first.set()
+
+    def refresh_history(self, revision=None):
+        try:    # a read: `inspect` is the only session action the link sends unasked
+            answer = self._session('inspect', {'history': HISTORY_PLAYS}).get('history')
+        except (ValueError, TypeError, OSError, AttributeError):
+            answer = None
+        if not isinstance(answer, dict):
+            return        # an older session, or one that just went away: the next update tries again
+        body = shared_history(answer, answer)
+        self.history_revision = revision
+        if body != self.history:
+            self.history = body
+            if self.history_changed:
+                self.history_changed(body)
 
     def _session(self, action, args):
         return session_client.request(action, args, timeout=SESSION_TIMEOUT, start=False, path=self.path)
@@ -142,7 +193,7 @@ class Desktop:
         """(ok, result or error text) for one request from the service."""
         args = args if isinstance(args, dict) else {}
         if op not in protocol.LINK_OPS:
-            return False, 'this desktop answers only play, transport and status'
+            return False, 'this desktop answers only play, transport, status and correct'
         try:
             if op == 'status':
                 return True, self.fresh()
@@ -150,9 +201,14 @@ class Desktop:
                 if args.get('action') not in TRANSPORT:
                     return False, 'transport action is pause, resume, next or stop'
                 action, session_args = TRANSPORT[args['action']]
+                if args['action'] == 'next':
+                    session_args = dict(session_args, started_by=starter(args))
                 self._session(action, session_args)
+            elif op == 'correct':
+                self._session(*correction(args))
+                self.refresh_history()
             else:
-                self._session('enter', enter_args(args))
+                self._session('enter', dict(enter_args(args), started_by=starter(args)))
         except (ValueError, TypeError, OSError) as error:   # SessionUnavailable is a ValueError
             return False, _scrub(error) or 'the session refused'
         return True, self.fresh()
@@ -162,6 +218,12 @@ class Desktop:
             return summary(self._session('inspect', {'fields': ['active', 'layers']}))
         except (ValueError, OSError):
             return dict(UNAVAILABLE)
+
+
+def starter(args):
+    """The name the play history shows for a start that came over the link: the MCP client's, as the service gives
+    it. It is never empty, so the session always marks such a play as started by someone else."""
+    return _name(args.get('by')) or 'An MCP client'
 
 
 def enter_args(args):
@@ -209,6 +271,7 @@ class Link:
         self.outbox = None
         self.slots = threading.BoundedSemaphore(MAX_REQUESTS)
         desktop.changed = self.status_changed
+        desktop.history_changed = self.history_changed
 
     def run(self):
         delay = FIRST_RETRY
@@ -271,6 +334,8 @@ class Link:
         assembler = protocol.Assembler()
         try:
             self.send({'type': 'hello', 'protocol': protocol.PROTOCOL, 'status': self.desktop.status})
+            if self.desktop.history is not None:
+                self.history_changed(self.desktop.history)
             log.info('linked to %s', self.parts.hostname)
             heard = pinged = time.monotonic()
             while True:
@@ -347,6 +412,9 @@ class Link:
 
     def status_changed(self, status):
         self.send({'type': 'status', 'status': status})
+
+    def history_changed(self, body):
+        self.send(dict(body, type='history'))
 
 
 # ---------------------------------------------------------------------------------------------- Play here

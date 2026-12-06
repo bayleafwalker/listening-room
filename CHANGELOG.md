@@ -5,6 +5,26 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Play history with a mark for who started each play (O19H): **chosen** (you started it on this desktop),
+  **played by a station** (a running station or the presenter picked it) or **chosen by someone else** (an MCP
+  client, shown by name, or another person). A track that simply follows in an album keeps the mark of the play
+  before it. The history is kept in `play-history.json` in the session's state directory; the station history that
+  earlier versions kept is carried over once, every track marked as played by a station, and the old list stays
+  as it was.
+- **What you played** in Preferences > Recordings lists the plays and the preferences taken from them. Preferences
+  are inferred from chosen plays only (an artist or genre you chose at least twice), so a station never teaches the
+  app its own picks back and somebody else's choices never become yours. Each one can be kept, removed or returned
+  to what the history says; a play's mark can be corrected and a play can be forgotten. Stations set to Familiar
+  lean towards the artists listed there.
+- MCP: `play_history` and `list_preferences` (read grant) and `correct_preference` and `correct_play` (configure
+  grant) for a granted desktop session. The desktop sends its history over the desktop link; a play from a
+  local-only source (YouTube, Twitch, a radio stream) leaves with its mark and time but without its title. Whatever
+  an MCP client starts is marked as chosen by someone else on the desktop, whatever the service says. The link
+  answers one more op, `correct`, which accepts one correction and nothing else.
+- `listening-roomctl inspect` reports `history_revision`; the session answers `history.list`, `history.mark`,
+  `history.forget`, `preferences.list` and `preferences.correct`.
+
 ## [2.11.0] - 2026-12-06
 
 ### Added

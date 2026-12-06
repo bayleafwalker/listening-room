@@ -148,6 +148,7 @@ class Program:
         self.played = []
         self.consumed = set()
         self.liked_artists = set()
+        self.chosen_artists = set()   # casefolded; from the listener's own chosen plays (play_history)
         self.disliked = set()
         self.hold = False
         self.replay = None
@@ -197,6 +198,7 @@ class Program:
             genres = labels(item)
             current_genres = labels(self.recent[-1]) if self.recent else set()
             played_before = bool(item.get('favorite') is True or (isinstance(item.get('play_count'), int) and item['play_count'] > 0)
+                                 or (artist and artist in self.chosen_artists)
                                  or (artist and any(str(x.get('artist') or '').casefold() == artist for x in self.played)))
             value = 0
             if artist and artist in self.liked_artists:

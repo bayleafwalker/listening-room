@@ -38,6 +38,7 @@ import urllib.request
 
 import link_protocol as protocol
 import mcp_store
+import play_history
 from mcp_store import GRANTS, StoreError
 
 VERSION = '2.11.0'
@@ -81,6 +82,7 @@ class Link:
             self.writer = connection.dup()
             self.writer.settimeout(DESKTOP_TIMEOUT)
         self.status = {'available': False}
+        self.history = None                   # the desktop's latest `history` message, checked (_history)
         self.pending = {}
         self.lock = threading.Lock()          # pending and counter
         self.write_lock = threading.Lock()    # one frame at a time on the wire
@@ -221,6 +223,66 @@ def _scalar(value):
     return value is None or isinstance(value, (str, bool, int, float))
 
 
+def _history(context, arguments):
+    """(target, link, history) of a connected desktop that has sent its play history."""
+    target = _target(context, arguments)
+    if target.startswith('station:'):
+        raise ToolError('%s keeps no play history: station streams are not provided yet (O18S)' % target)
+    link = context.links.get(target.split(':', 1)[1])
+    if not link or link.history is None:
+        raise ToolError('%s is unavailable: the desktop is off, its link is not connected or its session has not '
+                        'sent its play history' % target)
+    return target, link, link.history
+
+
+def play_history_tool(context, arguments):
+    target, link, history = _history(context, arguments)
+    mark = arguments.get('mark')
+    if mark is not None and mark not in play_history.MARKS:
+        raise ToolError('mark is one of ' + ', '.join(play_history.MARKS))
+    limit = arguments.get('limit', 50)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+        raise ToolError('limit is a whole number from 1 to 200')
+    plays = [play for play in history['plays'] if mark is None or play['mark'] == mark]
+    return {'target': target, 'plays': plays[:limit], 'counts': history['counts'],
+            'marks': {'chosen': 'the desktop listener started it', 'station': 'a station or the presenter started it',
+                      'other': 'someone else started it: an MCP client or another person'}}
+
+
+def list_preferences(context, arguments):
+    target, link, history = _history(context, arguments)
+    return {'target': target, 'basis': 'chosen plays only', 'preferences': history['preferences']}
+
+
+def _correct(context, arguments, args):
+    target = _target(context, arguments)
+    link = _desktop(context, target)
+    answer = link.request('correct', args)
+    if not answer.get('ok'):
+        raise ToolError('desktop:%s did not take the correction: %s'
+                        % (link.session, str(answer.get('error') or 'refused')[:300]))
+    return target
+
+
+def correct_preference(context, arguments):
+    _target(context, arguments)
+    key, verdict = _text(arguments, 'key', limit=170), arguments.get('verdict')
+    if verdict not in play_history.VERDICTS + ('clear',):
+        raise ToolError('verdict is keep, remove or clear')
+    return {'target': _correct(context, arguments, {'preference': key, 'verdict': verdict}),
+            'corrected': key, 'verdict': verdict}
+
+
+def correct_play(context, arguments):
+    _target(context, arguments)
+    identity, mark = _text(arguments, 'id', limit=100), arguments.get('mark')
+    if arguments.get('forget') is True and mark is None:
+        return {'target': _correct(context, arguments, {'play': identity, 'forget': True}), 'forgotten': identity}
+    if mark not in play_history.MARKS or 'forget' in arguments:
+        raise ToolError('give mark (one of %s) or forget: true' % ', '.join(play_history.MARKS))
+    return {'target': _correct(context, arguments, {'play': identity, 'mark': mark}), 'corrected': identity, 'mark': mark}
+
+
 def list_stations(context, arguments):
     return {'stations': [context.store.describe_station(s) for s in context.store.stations()]}
 
@@ -302,7 +364,8 @@ def play(context, arguments):
     if (station_id is None) == (room_id is None):
         raise ToolError('give station_id or room_id')
     definition = context.store.play_definition(station_id, room_id)
-    return _perform(context, _desktop(context, target), 'play', definition)
+    # The desktop marks this play as started by someone else, and shows this client's name beside it.
+    return _perform(context, _desktop(context, target), 'play', dict(definition, by=context.entry.get('name')))
 
 
 def transport(context, arguments):
@@ -310,7 +373,7 @@ def transport(context, arguments):
     action = arguments.get('action')
     if action not in protocol.TRANSPORT_ACTIONS:
         raise ToolError('action is one of ' + ', '.join(protocol.TRANSPORT_ACTIONS))
-    return _perform(context, _desktop(context, target), 'transport', {'action': action})
+    return _perform(context, _desktop(context, target), 'transport', {'action': action, 'by': context.entry.get('name')})
 
 
 TARGET_PROPERTY = {'type': 'string', 'description': 'desktop:<session> (or station:<id>, unavailable until station '
@@ -343,6 +406,23 @@ TOOLS = {tool.name: tool for tool in (
          {'id': {'type': 'string'}, 'name': {'type': 'string'}, 'sources': {'type': 'array', 'items': {'type': 'object'}}},
          ('id',), update_station),
     Tool('delete_station', 'configure', 'Remove a saved station.', {'id': {'type': 'string'}}, ('id',), delete_station),
+    Tool('play_history', 'read', 'What a granted desktop session played, newest first. Each play is marked by who '
+         'started it: chosen (the desktop listener), station (a station or the presenter) or other (someone else: an '
+         'MCP client or another person). Starts nothing.',
+         {'target': TARGET_PROPERTY, 'mark': {'type': 'string', 'enum': list(play_history.MARKS)},
+          'limit': {'type': 'integer', 'minimum': 1, 'maximum': 200}}, ('target',), play_history_tool),
+    Tool('list_preferences', 'read', 'The preferences the app inferred for a granted desktop session, from the plays '
+         'its listener chose (never from what a station or someone else played), with the listener\'s corrections.',
+         {'target': TARGET_PROPERTY}, ('target',), list_preferences),
+    Tool('correct_preference', 'configure', 'Correct an inferred preference on a granted desktop session: keep pins '
+         'it, remove switches it off, clear returns it to what the history says. key is artist:<name> or genre:<name>.',
+         {'target': TARGET_PROPERTY, 'key': {'type': 'string'},
+          'verdict': {'type': 'string', 'enum': list(play_history.VERDICTS) + ['clear']}},
+         ('target', 'key', 'verdict'), correct_preference),
+    Tool('correct_play', 'configure', 'Correct one play in a granted desktop session\'s history: set who started it '
+         '(mark), or forget it.',
+         {'target': TARGET_PROPERTY, 'id': {'type': 'string'}, 'mark': {'type': 'string', 'enum': list(play_history.MARKS)},
+          'forget': {'type': 'boolean'}}, ('target', 'id'), correct_play),
 )}
 assert all(tool.grant in GRANTS for tool in TOOLS.values())
 
@@ -681,6 +761,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     log.info('desktop:%s linked from %s', link.session, self.address_string())
                 elif kind == 'status':
                     link.status = _status(message.get('status'))
+                elif kind == 'history':
+                    link.history = _checked_history(message)
                 elif kind == 'response':
                     link.answered(message)
         except (EOFError, OSError, ValueError):
@@ -705,6 +787,39 @@ def _status(value):
     status = {k: v for k, v in value.items() if k in STATUS_KEYS and _scalar(v)}
     status['available'] = value.get('available') is True
     return status
+
+
+HISTORY_TEXT = ('title', 'artist', 'album', 'station', 'room', 'by', 'kind')
+
+
+def _checked_history(message):
+    """A desktop's `history` message, reduced to the fields and types the tools answer with."""
+    def text(value, limit=200):
+        return value[:limit] if isinstance(value, str) else None
+    plays = []
+    for play in (message.get('plays') if isinstance(message.get('plays'), list) else [])[:200]:
+        if not (isinstance(play, dict) and isinstance(play.get('id'), str) and play.get('mark') in play_history.MARKS
+                and isinstance(play.get('at'), (int, float)) and not isinstance(play.get('at'), bool)):
+            continue
+        row = {'id': play['id'][:100], 'at': play['at'], 'mark': play['mark']}
+        row.update({key: text(play.get(key)) for key in HISTORY_TEXT})
+        row.update({key: play.get(key) is True for key in ('continued', 'corrected', 'local_only')})
+        row['genres'] = [text(x, 60) for x in (play.get('genres') if isinstance(play.get('genres'), list) else [])[:8]
+                         if isinstance(x, str)]
+        plays.append(row)
+    preferences = []
+    for row in (message.get('preferences') if isinstance(message.get('preferences'), list) else [])[:500]:
+        if isinstance(row, dict) and isinstance(row.get('key'), str) and isinstance(row.get('name'), str):
+            count = row.get('plays')
+            preferences.append({'key': row['key'][:170], 'kind': text(row.get('kind'), 20), 'name': row['name'][:160],
+                                'plays': count if isinstance(count, int) and not isinstance(count, bool) else 0,
+                                'verdict': row.get('verdict') if row.get('verdict') in play_history.VERDICTS else None,
+                                'inferred': row.get('inferred') is True, 'active': row.get('active') is True,
+                                'basis': 'chosen'})
+    counts = message.get('counts') if isinstance(message.get('counts'), dict) else {}
+    return {'plays': plays, 'preferences': preferences,
+            'counts': {mark: counts.get(mark) if isinstance(counts.get(mark), int) and not isinstance(counts.get(mark), bool)
+                       else 0 for mark in play_history.MARKS}}
 
 
 def _address(text):

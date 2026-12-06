@@ -17,7 +17,7 @@ import urllib.parse
 PROTOCOL = 1
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 MAX_FRAME = 1024 * 1024
-LINK_OPS = ('play', 'transport', 'status')
+LINK_OPS = ('play', 'transport', 'status', 'correct')
 TRANSPORT_ACTIONS = ('pause', 'resume', 'next', 'stop')
 PING_SECONDS = 20       # each side pings at least every 25 s
 SILENCE_SECONDS = 60    # no frame (a pong included) for this long: the link is gone
