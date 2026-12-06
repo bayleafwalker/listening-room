@@ -22,6 +22,7 @@ import traceback
 import listening_hub as hub
 import ambience
 import audio_layers
+import accessibility
 import living_light
 import mpv_ipc
 import room_catalogue
@@ -580,7 +581,8 @@ class Controller:
         # The scene opens where you are ("here"). Workspace 9 stays only when it was chosen explicitly:
         # older state stored the default without the placement_chosen mark, so that default is moved.
         self.settings = dict(placement='here', still=False, reduced_motion=False, living_light=True,
-                             pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True)
+                             pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True,
+                             captions=None)   # captions: True, False, or None to follow the system's screen reader
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
         # Placement bookkeeping lives beside the settings, not in them (the snapshot shows settings).
         marks = stored.get('placement') if isinstance(stored, dict) and isinstance(stored.get('placement'), dict) else {}
@@ -636,6 +638,9 @@ class Controller:
         self.presenter_slot_pending = False
         self.presenter_ends = 0  # verified track ends since the station was tuned; skips never count
         self.presenter_unit = None
+        self.presenter_caption = None   # {'text', 'room_id'} of the segment audible now; set and cleared with presenter_unit
+        self._scenes = (0., None)       # (when, the described rooms), see _scenes_now
+        self._screen_reader = None      # the last system screen reader state seen by poll_policy
         self.presenter_pause = threading.Condition()
         self.presenter_paused = False
         self.presenter_remaining = 0.
@@ -1024,6 +1029,34 @@ class Controller:
         status = 'Stopped' if not self.presenter_unit else 'Paused' if self.presenter_paused else 'Playing'
         return {'status': status, 'volume': self.presenter.level, 'muted': self.presenter.muted}
 
+    def _scenes_now(self):
+        """The described rooms (accessibility.describe), looked up at most every few seconds and again after a room change."""
+        when, found = self._scenes
+        if found is None or time.monotonic() - when > 5:
+            try:
+                found = [accessibility.describe(room) for room in room_catalogue.rooms()]
+            except Exception:
+                found = found or []
+            self._scenes = (time.monotonic(), found)
+        return found
+
+    def _accessibility(self):
+        """inspect's `accessibility`: the scene on Now, every room's description, the captions (the caption text only
+        while the setting allows it)."""
+        active = self.active
+        scene = None
+        if active:
+            scenes = self._scenes_now()
+            scene = next((s for s in scenes if s['room_id'] and s['room_id'] == active.get('room_id')), None)
+            if scene is None:
+                scene = {'room_id': active.get('room_id'), 'name': active.get('name'),
+                         'description': accessibility.fallback(active.get('name')), 'source': 'fallback'}
+        caption = self.presenter_caption
+        return {'scene': dict(scene) if scene else None, 'scenes': [dict(s) for s in self._scenes_now()],
+                'captions': accessibility.captions_state(self.settings.get('captions'),
+                                                         caption['text'] if caption else None,
+                                                         caption['room_id'] if caption else None)}
+
     def snapshot(self):
         with self.lock:
             active_station = (self.program.station if self.program else ((self.active or {}).get('music', {}).get('station') or {}))
@@ -1042,6 +1075,7 @@ class Controller:
                                               for key, value in self.station_memory.items() if isinstance(value, dict)},
                           'presenter': self.presenter.snapshot(active_station, ready=bool(self.presenter_slot and self.presenter_slot['state'] == 'ready')),
                           'config_generation': _config_generation(),
+                          'accessibility': self._accessibility(),
                           'station': ({'definition': self.program.station, 'upcoming': ([self.program.override] if self.program.override else []) + self.program.queue,
                                        'recent': self.program.recent,
                                        'current': (self.active or {}).get('music', {}).get('reference'),
@@ -1263,6 +1297,8 @@ class Controller:
             self.cancel.set()
             old_unit = self.presenter_unit
             self.presenter_unit = None
+            self.presenter_caption = None
+            self._scenes = (0., None)
             with self.presenter_pause:
                 self.presenter_paused = False
                 self.presenter_remaining = 0.
@@ -2461,7 +2497,10 @@ class Controller:
                         self.presenter.record_played(segment)
                         with self.presenter_pause:
                             self.presenter_unit = unit
+                            self.presenter_caption = {'text': segment.get('text'),
+                                                      'room_id': (self.active or {}).get('room_id')}
                             self.presenter_pause.notify_all()
+                        self._changed()     # the caption shows
                 # Muting does not alter the programme clock. Room Pause does: its
                 # own clock stops until Play, while invalidation ends the slot.
                 remaining = duration
@@ -2489,6 +2528,7 @@ class Controller:
                 with self.lock:
                     if self.presenter_unit == unit:
                         self.presenter_unit = None
+                        self.presenter_caption = None
                         with self.presenter_pause:
                             self.presenter_paused = False
                             self.presenter_remaining = 0.
@@ -2554,9 +2594,11 @@ class Controller:
             restore = values.pop('undo') is True
         allowed = {'placement', 'still', 'reduced_motion', 'living_light', 'preferred_output',
                    'pause_on_disconnect', 'duck_on_call', 'preferred_display', 'display',
-                   'lighting_sequence', 'keep_controls', 'follow_hours'}
+                   'lighting_sequence', 'keep_controls', 'follow_hours', 'captions'}
         if not isinstance(values, dict) or set(values) - allowed:
             raise SessionError('Unknown room setting')
+        if 'captions' in values and values['captions'] is not None and not isinstance(values['captions'], bool):
+            raise SessionError('Captions are on, off, or follow the system')
         if values.get('placement', self.settings['placement']) not in ('9', 'here', 'pin', 'pip'):
             raise SessionError('Choose a supported picture location')
         routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call') if key in values}
@@ -2611,6 +2653,11 @@ class Controller:
             self._set_policy_status({'error': str(error)})
             return
         self._set_policy_status(state)
+        reader = accessibility.screen_reader_enabled()
+        if reader != self._screen_reader:
+            changed, self._screen_reader = self._screen_reader is not None, reader
+            if changed:
+                self._changed()     # captions follow the screen reader until the listener chooses
         if state.get('disconnect') and (self.transition or any(
                 self.live.get(name, {}).get('status') == 'Playing' for name in ('music', 'atmosphere'))):
             self.quiet()

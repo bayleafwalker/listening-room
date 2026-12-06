@@ -5,6 +5,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Accessibility: every built-in room has a written scene description, exposed on Now as the scene's accessible
+  description for screen readers such as Orca. An imported WorldWindow scene uses the release's optional
+  `description` (cleaned of control characters and cut at 600 characters after a whole word); without one, or with a
+  blank or non-text one, a room gets short fallback text naming it. `listening-roomctl inspect` reports it all under
+  `accessibility`.
+- Captions: the presenter's words show on Now while it speaks, above the controls, on a dark backing that keeps
+  4.5:1 contrast over every room. Preferences, Scene and motion, has a Captions switch: until you choose, captions
+  follow the system's screen reader (read live); your own choice on or off wins and is kept (`captions` room setting).
+
 ## [2.9.2] - 2026-12-05
 
 ### Fixed

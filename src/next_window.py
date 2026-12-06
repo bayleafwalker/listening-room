@@ -16,7 +16,7 @@ from pathlib import Path
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 import listening_hub as hub
 import living_light
@@ -369,7 +369,7 @@ class NextWindow(Adw.ApplicationWindow):
 
     def build_now(self):
         overlay = Gtk.Overlay()
-        self.scene = Scene()
+        self.scene = Scene(accessible_role=Gtk.AccessibleRole.IMG)
         self.scene.status_owner = True      # Now's scene is the one inspect hears from
         overlay.set_child(self.scene)
         self.hours = HoursLayer(self.scene)     # the hour and season, over the scene and under the controls
@@ -415,6 +415,14 @@ class NextWindow(Adw.ApplicationWindow):
             text.append(widget)
         self.title_dissolve = TitleDissolve(text)
         self.scene.dissolve_listener = self.title_dissolve
+        # The presenter's words while it speaks (a screen reader's own users and anyone with sound off read them).
+        # It sits in the column above the title and the controls, so it can never cover them, and the controls' fade leaves it alone.
+        self.caption = label('', ['caption-text'], wrap=True)
+        self.caption.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.caption.set_max_width_chars(80)
+        self.caption.set_halign(Gtk.Align.START)
+        self.caption.set_visible(False)
+        column.append(self.caption)         # first: the room's title and the controls keep their place (and their scrim)
         column.append(self.title_dissolve.overlay)
         self.now_overlay, self.now_column, self.now_text = overlay, column, text
         self.controls = Gtk.CenterBox()
@@ -795,6 +803,29 @@ class NextWindow(Adw.ApplicationWindow):
         self.mix.update(snapshot)
         self.toast_key = None           # the Mix's rows may have changed: place toasts again
         self.render_timers(info['timers'])
+
+    def render_access(self, snapshot):
+        """Scene description for a screen reader, and the presenter's caption (accessibility in the snapshot)."""
+        access = snapshot.get('accessibility') if isinstance(snapshot.get('accessibility'), dict) else {}
+        scene = access.get('scene') if snapshot.get('active') else None
+        scene = scene if isinstance(scene, dict) else {}
+        shown = (scene.get('name') or '', scene.get('description') or '')
+        if shown != getattr(self, 'scene_described', None):
+            self.scene_described = shown
+            self.scene.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                                       [shown[0], shown[1]])
+        captions = access.get('captions') if isinstance(access.get('captions'), dict) else {}
+        text = captions.get('text') if captions.get('enabled') and isinstance(captions.get('text'), str) else ''
+        if text != self.caption.get_text():
+            self.caption.set_text(text)
+            self.caption.set_visible(bool(text))
+            if text and hasattr(self.caption, 'announce'):
+                # Braille and speech users are told a new caption (GTK 4.14+); it is polite, never interrupting.
+                self.caption.announce(text, Gtk.AccessibleAnnouncementPriority.LOW)
+            if len(text) > 600:
+                self.caption.add_css_class('caption-long')
+            else:
+                self.caption.remove_css_class('caption-long')
 
     def update_living_light(self):
         """Tell Now's scene where it is and whether the music may drive its lights."""
@@ -1639,6 +1670,7 @@ class NextWindow(Adw.ApplicationWindow):
             self.show_rooms()          # with a video playing and no room, Now shows Watching (next_watching)
         if not active and not self.pending:
             self.listen_first = False
+        self.guard('access', self.render_access, snapshot)
         self.update_living_light()
         return False
 

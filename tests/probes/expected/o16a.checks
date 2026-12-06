@@ -1,0 +1,32 @@
+# O16A acceptance (tests/probes/listening-o16a-acceptance.py), written by the independent acceptance author.
+# This is the TARGET: every check passes on the finished outcome. P0-P2 are the probe's own premises (the private GSettings
+# keyfile, Midnight library on Now, the idle fade having run). Against main af185b9 (no accessibility feature): 2 pass (P0, P1),
+# 14 fail (D1-D4, K0-K3b), and the scenarios from K4 on stop at their first `captions` room setting ("Unknown room setting"), so
+# their checks are absent there; the run reports them missing. Authoring check against the stand-in of the oracle suite only for
+# the in-process mechanics; the GUI checks beyond K3b were never seen passing. Author-set limits: 3 s for the screen reader to be
+# noticed, 1 s for a caption to appear or go, 5.5 s idle wait.
+P0 the system screen-reader key is writable through a private GSettings keyfile (probe premise)
+P1 Midnight library is on Now at 1200x800 (probe premise)
+D1 Now: the scene exposes the room's inspect description as its accessible label or description (all nine rooms)
+D2 the widget carrying the description has a role other than presentation (all nine rooms)
+D3 entering another room replaces the description at once: the previous room's text is nowhere on Now
+D4 with no room on Now no scene description is exposed (accessibility.scene is null, no widget carries one)
+K0 Preferences, Scene and motion, has a switch named Captions
+K1 with the system screen reader off and no choice made, the switch is off and Now shows no caption while the presenter speaks
+K2 the screen reader starting while the window is open turns captions on within 3 s (the words show, the switch follows)
+K3a the caption is a label showing exactly the spoken text, with a role other than presentation, inside the window
+K3b flipping the Captions switch off hides the caption at once, and on shows the words still being spoken
+K4 the listener's own choice (off) holds against the screen reader, and the switch shows it when Preferences is reopened
+P2 the controls and header faded out when idle (probe premise for K5)
+K5 the caption stays on screen while the controls and header fade out when idle
+K6 the caption appears with the speech and is gone within 1 s of the end of the segment
+K7 reduced motion does not hide the caption
+K8a entering another room removes the previous room's caption at once
+K8b presenter text that starts after the room changed (a late arrival) is never shown
+K8c a segment spoken in the new room shows its own words
+K9a a 300-character caption is fully visible on Now at 1200x800: inside the window, not truncated, off the controls
+K9b a 300-character caption is fully visible on Now at 800x600: inside the window, not truncated, off the controls
+K9c a 1600-character caption stays inside the window and off the controls, and its full text stays available to a screen reader
+C1 the caption text measures 4.5:1 or more against the scene behind it in each of the nine rooms (1200x800)
+C2 the other text on Now keeps 4.5:1 with a caption showing (nine rooms)
+C3 the caption text measures 4.5:1 or more in each of the nine rooms with reduced motion on (the still picture)
