@@ -214,7 +214,7 @@ def child_first(env, check, info, step, args):
                         any(w in t.lower() for w in ('night', 'morning', 'afternoon', 'evening', 'dawn', 'dusk', 'summer', 'winter', 'spring', 'autumn'))
                         for t in texts), (room, texts[:20]))
     check('A1c no room is entered and no music starts until the listener acts',
-          not any(c[0] in ('enter', 'music') for c in env.commands()) and not env.controller.active,
+          bool(shown) and not any(c[0] in ('enter', 'music') for c in env.commands()) and not env.controller.active,
           [c[0] for c in env.commands()][:10])
     check('A15a inspect reports the doorway as shown with the proposal on screen',
           doc.get('state') == 'shown' and room in ROOM_NAMES, doc)

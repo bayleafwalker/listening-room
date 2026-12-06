@@ -113,7 +113,38 @@ presenter's existing connection settings (`presenter_llm`, `presenter_voice`) an
   while staying audible.
 - The first-run state cannot be told from an upgrade without asking the listener.
 - A named surface cannot be provided (say what could replace it).
+- The doorway would show in every existing probe's fresh window. The implementer keeps those probes passing
+  (for example by letting the shared fixture `tests/probes/o6_env.py` start from a launched state) and gives this
+  outcome's probe a way to start from a state that has never launched; record the choice below as a revision.
 
 ## Acceptance revisions
 
-(none yet)
+### 2026-12-06, acceptance author: no criterion changed; how the open measurements are read
+
+No criterion is revised. Where the plan says "about" or leaves a measurement open, the oracles
+(`tests/test_listening_o16r_oracles.py`, `tests/probes/listening-o16r-acceptance.py`) read it as follows:
+
+- Loudness (9): the peak over all samples; "loudest 400 ms RMS" is the maximum of 400 ms windows (hop 100 ms) of the
+  channels' mean power. -20 dBFS is 3 dB above a room score's -23 dBFS average; -40 dBFS is the audibility floor. A start
+  "rises from silence" when the first millisecond is at most a quarter of the peak; an end "has faded" when the last
+  20 ms are at most 0.002. The bell's "steady fade" allows 0.5 dB of rise from one second to the next over its last 4 s,
+  and its fade from the loudest window to 30 dB below takes at least 4 s.
+- Timing (7, 8, 12): "the crossover" is the span during which two or more music players are audible (above 5 % of full) at
+  once, ended when the count next drops below two; no overlap (a cut, or no music) means no crossover. "The music reaches
+  silence" is the first reading with no player audible after the wind-down began. A reading holds until the next one.
+- "Sound available" and "muted" (11): the room volume (0-100) at 0, or the music layer muted. The probe drives the room
+  volume (the session's `room_volume`); a chime's `level` is the effective level 0 to 1 it was started at.
+- A room change that cancels a running wind-down (12): read from inspect's `timers` after the change; if `wind_down` is
+  gone, no bell may ring then or later; if it survived, the bell follows the crossover.
+- Process cross-check (15): a played entry must have exactly one new non-music player process (the probe's fake
+  systemd-run log, units not named `listening-hub-radio*`) within 1.5 s of its `started`; a skipped one none.
+- Hour words in the presenter request (13): per phase, any of night; dawn, sunrise, first light; morning, golden;
+  day, afternoon, midday, noon; evening, golden, sunset; dusk, twilight, evening (the lists are in the oracle module). A night
+  request must not say afternoon, midday or noon and a day request must not say night; the other three seasons' names
+  must not appear. "No coordinates": no `lat`/`lon` text in the request.
+- Checks that hold trivially while nothing rings or nothing is shown (a skipped log, no doorway) count only once the
+  feature has been seen (a chime played in the run, inspect reporting the doorway), so they fail on a build without it.
+
+Not exercised by the probe: Escape on the doorway (Xvfb has no window manager; the Skip button is tested), a real sound
+card (the players run with `--ao=null`), a window closed while the doorway is open, "no network" for the chime beyond the
+netguard that covers the oracle suite's child processes.
