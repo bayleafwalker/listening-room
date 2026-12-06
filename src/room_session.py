@@ -517,7 +517,8 @@ class Backend:
         return result
 
     def set_vista_placement(self, where):
-        """The vista follows the same placement as Watch: one showing in the window moves."""
+        """The vista follows the same placement as Watch: the next opens there, one showing in the window moves."""
+        self._video_placement = where
         return ambience.place_video(where, 'ambience')
 
     def picture_state(self):
@@ -2012,19 +2013,16 @@ class Controller:
 
     def _move_vista(self, target):
         """The room's vista follows ``video_placement`` too: one showing in the window moves, the next opens there."""
-        if isinstance(self.backend, Backend):
-            self.backend._video_placement = target
         reader, mover = getattr(self.backend, 'picture_state', None), getattr(self.backend, 'set_vista_placement', None)
-        try:
-            shown = reader() if reader is not None else None
-        except (OSError, ValueError, hub.HubError):
-            shown = None
-        if mover is None or not isinstance(shown, dict) or not shown.get('embedded'):
+        if mover is None:
             return
         try:
-            mover(target)
+            mover(target)       # remembered for the next vista; one showing in the window moves
+            shown = reader() if reader is not None else None
         except (OSError, ValueError, hub.HubError) as error:
             raise SessionError(str(error)) from None
+        if not isinstance(shown, dict) or not shown.get('embedded'):
+            return
         picture = (self.live or {}).get('picture')
         if isinstance(picture, dict) and picture.get('embedded'):
             picture['view'] = target
