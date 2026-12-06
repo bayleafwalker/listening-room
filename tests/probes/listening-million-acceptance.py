@@ -141,16 +141,22 @@ def run(env):
     # The screenshot starts at the window's surface; widgets start after its frame (get_surface_transform).
     sx, sy = window.get_surface_transform()
     ox, oy = ox + bounds.get_x() + sx, oy + bounds.get_y() + sy
-    for x0, y0, x1, y1 in layer.regions:
-        # R1: the window frame offset is added above (R0 omitted it and failed by the frame's width). 1-2 px for antialiasing.
-        allowed[max(0, int(oy + y0 * dh) - 1):int(oy + y1 * dh) + 2, max(0, int(ox + x0 * dw) - 1):int(ox + x1 * dw) + 2] = True
+    # O20W revision of H4c: the allowed area is the hand-drawn reference open-air mask of the painting
+    # (tests/test_listening_o20w_oracles.py REFERENCE), not the layer's own rectangles; the margin is the oracle's
+    # antialiasing plus drawing tolerance. Before O20W: the layer's rectangles with a 1-2 px margin.
+    import test_listening_o20w_oracles as o20w
+    left, top_edge, draw_w, draw_h = int(round(ox)), int(round(oy)), int(round(dw)), int(round(dh))
+    air = o20w.dilate(o20w.reference_mask('room-after-hours', 'air', draw_w, draw_h), o20w.tolerance_px(draw_w))
+    x0, y0 = max(0, left), max(0, top_edge)
+    x1, y1 = min(width, left + draw_w), min(height, top_edge + draw_h)
+    allowed[y0:y1, x0:x1] = air[y0 - top_edge:y1 - top_edge, x0 - left:x1 - left]
     # Controls fade and the spinner/time labels may change; judge only the scene above the text column.
     top = int(height * .5)
     stray = changed[:top] & ~allowed[:top]
     ys, xs = stray.nonzero()
     check('H4c snow changes pixels only inside the painting\'s sky', changed[:top].any() and not stray.any(),
           (int(changed[:top].sum()), int(stray.sum()), list(zip(xs[:8].tolist(), ys[:8].tolist())),
-           [tuple(round(v, 3) for v in r) for r in layer.regions], (ox, oy, dw, dh)))
+           (ox, oy, dw, dh)))
     for season, phase in (('autumn', 'day'), ('spring', 'golden-morning'), ('summer', 'night')):
         hour['value'] = fixed(phase, season)
         layer.refresh()
