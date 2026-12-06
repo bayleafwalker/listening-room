@@ -302,3 +302,48 @@ smaller unauthenticated body must still get 401.
   `test_transfer_encoding_and_duplicate_content_length_refused` (chunked is refused; `Transfer-Encoding: identity`
   is served), `test_window_confirms_and_cancel_is_the_default` (the default is Play) and
   `test_modes_fresh_and_preexisting` (a pre-existing directory stays 0755).
+
+### 2026-12-06, acceptance author: the link over TLS (source: deployed run 2026-12-06)
+
+- **Original failure.** In 2.10.0, deployed at the LAN name, the real `listening-desktop-link` crashed on its first
+  connection to the TLS endpoint and exited:
+  - the crash is in `desktop_link.py` `Link.session`, where `writer = connection.dup()` raises
+    `NotImplementedError("Can't dup() SSLSocket instances")`;
+  - `Link.run` catches only `OSError`, `EOFError`, `ValueError` and `ssl.SSLError`, so the exception ended the process.
+- **Gap.** The suite ran the link only against a plain-HTTP fake service. Criteria 5 (`wss://` is required off
+  loopback) and 12 (keep retrying, never exit) were never exercised on the transport that is actually deployed. No
+  criterion is weakened. Criteria 10 and 12 are extended to TLS, and criterion 12 now reads "any failure in a
+  session, expected or not, ends in a retry".
+- **New checks.** The `LinkTls` class in `tests/test_listening_o18m_oracles.py` runs the real `src/desktop_link.py`
+  against the fake service over TLS. The fake uses a private CA and a server certificate for `localhost` and
+  127.0.0.1, both made with the `openssl` CLI.
+  - `test_connects_and_answers_over_tls`: the link connects, answers status, transport and play, acts on the
+    session, and owns no listener.
+  - `test_idle_tls_link_keeps_pinging`: an idle link is held for 32 s. It sends at least one ping (the plan says at
+    least every 25 s), answers the service's ping, is not dropped and reopened, and still answers afterwards.
+  - `test_untrusted_certificate_is_refused_and_retried`: without the CA, the link does not connect. It keeps
+    retrying, and it stays alive.
+  - `test_any_failure_in_a_session_keeps_retrying`: these handshakes are broken: a garbage status line, a wrong
+    accept key, and a close right after 101. These frames are hostile: deeply nested JSON, invalid UTF-8, a reserved
+    opcode, a masked frame from the service, a 2^62 length, a request with odd types, a 500 kB id, `null`, a close
+    with a bad payload, and a reset connection. After each one, the link must still be alive and must answer
+    status again, on the same connection or after reconnecting, within 15 s.
+  - `TlsOracle` (self-test) checks that the material verifies with Python's default client context with the CA,
+    and fails without it.
+- **How the link is told to trust a private CA.** The link builds `ssl.create_default_context()`, which honours
+  OpenSSL's `SSL_CERT_FILE` (and Nix's `NIX_SSL_CERT_FILE`). The oracles pass the CA that way, and this is now the
+  stated requirement: the link trusts the system store, plus whatever `SSL_CERT_FILE` names. The deployed service
+  needs neither, because its certificate is the Gateway's publicly trusted wildcard. A dedicated `--ca-file` flag
+  is not required.
+- **Results on main (`3e17cfa`).**
+  - `TlsOracle` and `test_untrusted_certificate_is_refused_and_retried` pass.
+  - `test_connects_and_answers_over_tls`, `test_idle_tls_link_keeps_pinging` and
+    `test_any_failure_in_a_session_keeps_retrying` fail, all three with the deployed traceback (`Can't dup()
+    SSLSocket instances`) in the link's output.
+- **Control.** A scratch copy of main with two changes, neither committed, passes all four `LinkTls` checks: the
+  writer is the connection itself instead of `dup()`, and `Link.run` retries on any `Exception`. With only the `dup()`
+  change, `test_any_failure_in_a_session_keeps_retrying` still fails: the deeply nested JSON raises `RecursionError`
+  and the link exits. So the repair needs both.
+- **Environment.** These checks need `openssl` on `PATH`. Without it, they fail with a message that says so. The
+  package's `checkPhase` runs every suite, so the integration owner adds `pkgs.openssl` to `nativeCheckInputs` in
+  `nix/package.nix` and to the dev shell. Today the dev shell finds the host's openssl.
