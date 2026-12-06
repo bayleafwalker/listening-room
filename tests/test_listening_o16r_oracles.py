@@ -821,9 +821,16 @@ class Documentation(unittest.TestCase):
 
     def test_changelog(self):
         text = (ROOT / 'CHANGELOG.md').read_text()
-        sections = [m.group(1) for m in [re.search(r'## \[Unreleased\][^\n]*(.*?)(?=\n## \[|\Z)', text, re.S)] if m]
-        self.assertTrue(any(re.search(r'(?i)doorway', s) and re.search(r'(?i)closing bell', s) and re.search(r'(?i)presenter', s) for s in sections),
-                        'CHANGELOG [Unreleased] describes the doorway, the closing bell and the hour-aware presenter')
+        # Revision at release (2026-12-06): one section counts, [Unreleased] or the first release after 2.10.0 (the heading
+        # directly above [2.10.0]); no other section.
+        parts = re.split(r'(?m)^## \[([^\]]+)\][^\n]*\n', text)
+        sections = dict(zip(parts[1::2], parts[2::2]))
+        order = parts[1::2]
+        counted = [sections['Unreleased']] if 'Unreleased' in sections else []
+        if '2.10.0' in order and order.index('2.10.0') > 0 and order[order.index('2.10.0') - 1] != 'Unreleased':
+            counted.append(sections[order[order.index('2.10.0') - 1]])
+        self.assertTrue(any(re.search(r'(?i)doorway', s) and re.search(r'(?i)closing bell', s) and re.search(r'(?i)presenter', s) for s in counted),
+                        'CHANGELOG [Unreleased] or the first release after 2.10.0 describes the doorway, the closing bell and the hour-aware presenter')
 
     def test_programme_plan_note(self):
         text = (ROOT / 'docs/plans/listening-room-programme.md').read_text()

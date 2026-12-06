@@ -178,3 +178,13 @@ No criterion changed.
   starts is the escalation section's allowed route; never-launched is chosen by `LISTENING_PROBE_LAUNCHED=0` or a probe file
   name containing `o16r` (every o16r child re-executes this file, so it applies). Residual coupling noted: the record's file name
   and shape are the implementer's, so the probe's `upgrade` and state-carrying children rely only on the state folder, not on it.
+
+### 2026-12-06 (release), acceptance author: the changelog check accepts the release that shipped it
+
+- Original check: `Documentation.test_changelog` (`tests/test_listening_o16r_oracles.py`) read only `## [Unreleased]` for the
+  doorway, the closing bell and the presenter.
+- Original failure: the 2.11.0 release build (2026-12-06). The release moves the entries under `## [2.11.0] - 2026-12-06` and
+  leaves `[Unreleased]` empty, so the test failed on the release edit, not on the product.
+- New check (as O14L's and O16A's): one section counts, `[Unreleased]` or the first release after 2.10.0 (the heading directly
+  above `[2.10.0]`); it must carry all three words as before. No other section counts. No other O16R test reads the CHANGELOG
+  by section.
