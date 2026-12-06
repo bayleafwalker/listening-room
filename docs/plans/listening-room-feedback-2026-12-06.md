@@ -132,6 +132,14 @@ probe defect; each new method was run against a deliberately broken variant of 6
 10. Window renders (follow-up to 3): a render can come back all black, without even the window's own controls, when
    the window has no render node between frames (seen 3 times in 5 runs: V1c, T2k). That is no reading, so the render
    is retried after a frame for at most 1 s; a window that stays all black is judged as it is.
+11. X window titles (first run on ce5fb87: VS2b/VS7 reported the application's own "Vista · Cyan vista" toplevel as a
+   foreign player window). GTK writes WM_NAME in Latin-1 when it can, and the probe decoded it as UTF-8 ("Vista �
+   ..."), so it never matched the Gtk title. Titles are decoded as UTF-8, else Latin-1. A real player window (main's
+   and 645bda2's mpv "Vista · ..." window) has no Gtk toplevel of that title and is still reported.
+12. Vista fixtures (first run on ce5fb87: VL0 premise failed, "Picture unavailable"). The session resolves a link twice
+   (`open_link`, then `start_picture`, which requires a URL), so the patched `preview_link` answers the link with a
+   canonical link and that with the local green file. The cyan preset gains a grey still, as the catalogue's local
+   vistas have one, so "gone from the main window" while popped is judged against what Now shows in its place.
 
 
 ## O20W: weather in situ

@@ -264,6 +264,14 @@ class XWindows:
         self.lib.XFree.argtypes = [ctypes.c_void_p]
         self.display = self.lib.XOpenDisplay(os.environ['DISPLAY'].encode())
 
+    @staticmethod
+    def text(value):
+        """WM_NAME as text: GTK writes it as Latin-1 when it can (so 'Video \xb7 ...'), else UTF-8 (revision 11)."""
+        try:
+            return value.decode()
+        except UnicodeDecodeError:
+            return value.decode('latin-1')
+
     def titles(self):
         """Titles of viewable top-level windows (None when libX11 could not be read: unmeasured)."""
         if not self.display:
@@ -280,7 +288,7 @@ class XWindows:
             name = ctypes.c_char_p()
             self.lib.XFetchName(self.display, window, ctypes.byref(name))
             if attributes.map_state == 2 and name.value:        # IsViewable
-                found.append(name.value.decode(errors='replace'))
+                found.append(self.text(name.value))
         if kids:
             self.lib.XFree(kids)
         return found
@@ -300,7 +308,7 @@ class XWindows:
             name = ctypes.c_char_p()
             self.lib.XFetchName(self.display, kids[index], ctypes.byref(name))
             if attributes.map_state == 2:
-                found.append(((name.value or b'').decode(errors='replace'), attributes.x, attributes.y, attributes.width, attributes.height))
+                found.append((self.text(name.value or b''), attributes.x, attributes.y, attributes.width, attributes.height))
         if kids:
             self.lib.XFree(kids)
         return found
@@ -1027,7 +1035,8 @@ def vista(rig, check, info, step):
     rig.wait_for(lambda: bool(linked()), 15.)
     window.show_now()
     rig.pump(1.5)
-    check('VL0 the link vista plays: a process holds its file (probe premise)', bool(linked()), (started, linked()))
+    check('VL0 the link vista plays: a process holds its file (probe premise)', bool(linked()),
+          (started, linked(), env.controller.snapshot().get('errors')))
     foreign, layer = rig.foreign_windows(), rig.picture_layer()
     check('VL1 a link vista opens no window and is reported embedded in the window',
           foreign in ([], None) and pops() == [] and layer.get('view') == 'window' and layer.get('embedded') is True,
@@ -1088,12 +1097,14 @@ def run_child(mode, args):
     def info(text):
         print('INFO ' + text, flush=True)
 
-    small, hd, vista_file = work / 'small.mp4', work / 'hd.mp4', work / 'vista.mp4'
+    small, hd, vista_file, vista_still = work / 'small.mp4', work / 'hd.mp4', work / 'vista.mp4', work / 'vista-still.png'
     make_video(small, (640, 360), 120)
     if mode == 'embed':
         make_video(hd, (1920, 1080), 40)
         make_video(vista_file, (640, 360), 60, colour='0x00ffff')
         make_video(work / 'link-vista.mp4', (640, 360), 60, colour='0x00ff00')
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x404040:s=640x360', '-frames:v', '1',
+                        str(work / 'vista-still.png')], check=True)   # a grey still, as catalogue vistas have one
     import o6_env
     env = o6_env.Env(__doc__, '/tmp/listening-o20v-acceptance', extra_args={
         '--child': {'default': ''}, '--only': {'default': ''}, '--repo': {'default': ''}})
@@ -1120,8 +1131,11 @@ def run_child(mode, args):
             env.backend.__class__ = Hybrid
             holder = {}
             patch = mock.patch.object(online_services, 'preview_link', side_effect=lambda value: {
-                'kind': 'youtube', 'name': 'Green link vista', 'url': str(holder['rig'].link_vista), 'original': value,
-                'actions': ['original', 'picture']} if VISTA_LINK in str(value) else {
+                'kind': 'youtube', 'name': 'Green link vista', 'original': value, 'actions': ['original', 'picture'],
+                # the session resolves a link twice (open_link, then start_picture, which wants a URL): the first answer
+                # is the canonical link, the second the player's source (the local green file)
+                'url': str(holder['rig'].link_vista) if str(value).endswith('&o20v=resolved') else VISTA_LINK + '&o20v=resolved',
+                } if VISTA_LINK in str(value) else {
                 'kind': 'youtube', 'name': 'Magenta test', 'url': str(holder['rig'].fixture), 'original': value, 'actions': ['original']})
             patch.start()
             shim = SystemdShim()                 # no user systemd under Xvfb: units become plain detached processes
@@ -1129,7 +1143,8 @@ def run_child(mode, args):
             shim_patch.start()
             real_presets = ambience.presets
             vista_patch = mock.patch.object(ambience, 'presets', side_effect=lambda *a, **k: real_presets(*a, **k) + [
-                {'id': VISTA_ID, 'name': 'Cyan vista', 'url': str(vista_file), 'kind': 'local', 'description': 'probe vista'}])
+                {'id': VISTA_ID, 'name': 'Cyan vista', 'url': str(vista_file), 'kind': 'local', 'description': 'probe vista',
+                 'still_url': str(vista_still)}])
             vista_patch.start()
             window = env.launch(page='rooms')
             rig = Rig(env, work, small, hd)
