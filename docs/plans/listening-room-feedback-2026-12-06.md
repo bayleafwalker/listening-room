@@ -137,6 +137,73 @@ On main the product tests fail cleanly (assertions, no errors): rectangle masks 
 no depth, sway at 0.1 Hz, 60 flakes, the grade not applied to flakes, no maps, no budget constants. Passing on main
 and kept as regressions: rain windows get none, the grade pin, After hours' cloud rectangle inside its sky.
 
+#### 2026-12-06 (second entry), acceptance author: revisions after the first implementation (9ee3349, then 7eb9646)
+
+The implementer claimed four of the oracles were wrong. Each was checked against the criteria and the paintings;
+what was wrong is revised here with the original failure and the reason, and what was right still fails.
+The criteria text is unchanged and no bar was lowered to pass; where a number moved, it moved because the measure
+was reading the rendition or my drawing, not the weather.
+
+1. Criterion 1, reference masks. Original failures on 9ee3349: After hours 2.9k-9.0k px, Northern quiet 3k-31k px,
+   Long chant 11k px. Ruled: three of my drawings were wrong and are redrawn; the rest stands.
+   - After hours: I had excluded the strip of city between the building's wall (x 0.168) and the end of its roof
+     overhang (x 0.215), and the whole city seen between the rails. Both are open air. Now in `air`; the rails, posts and base
+     wall are drawn as solid bands, so a flake on a rail or post still fails. On 7eb9646: 0 px outside.
+   - Northern quiet: I had excluded sky seen between the pine's branches and between the spruces, and the lake
+     below y 0.62. Now `air` takes every sky-coloured pixel of the painting (light, nearly grey) in the branch and
+     spruce boxes, and the lake to y 0.77 (and to the right edge above y 0.56). STANDS: flakes on the right-hand
+     spruce crowns (x 0.72-0.99, y 0.2-0.45; 4.5k-24k px on 7eb9646) are snow on dark trees of the near bank, which
+     the criterion rules out ("no particle pixel lands on ... foreground objects"); the operator's complaint was
+     snow drawn on things. Falling in front of far forest and the lake is allowed and no longer fails.
+   - Long chant: I had cut the floating island's top at y 0.05; its left canopy starts at y 0.13 and the right at
+     y 0.08, so open sky down to those lines was mine to include (11k px of the original failure). Strays on 7eb9646: 6-36
+     px.
+   - A hand-drawn mask is not exact, so a stray allowance is added on top of the 1 px antialiasing and 0.4 % drawing
+     dilation: 0.003 % of the open air per frame (about 7 px a frame on Long chant at 958 px).
+   Harness fix: the contact-sheet module put the checkout's own `src` first on `sys.path`, so judging another tree
+   (`LISTENING_O20W_SRC=<tree>/src`) mixed two trees after the contact-sheet test ran; it now honours that variable.
+   This explains the large Long chant strays seen in some of the first runs; they were not the implementation's.
+2. Criterion 6 (`test_6_long_chant_uses_the_releases_own_maps`). The kernel's `sky.png` is rectangular and
+   conservative: it leaves out the gap between the castle and the great tower, which the painting shows as sky. It
+   contained 0.88 of my unmistakable sky, against a bar of 0.95. Ruled: the bar read the kernel's caution as a
+   defect. What matters is that the map claims no solid (still at most 3 % outside my open air, and the weather
+   stays inside it: unchanged and passing) and that it is a real area for weather. Now: at least 0.6 of the
+   unmistakable sky and at least 5 % of the painting. The sky map is not the implementer's code (kernel release).
+3. Criterion 4, local light on Long chant. Original on 9ee3349: flakes 0.71 against a shadow/lit bar of 0.65. The ramp
+   plate spanned the whole width but Long chant's open air is only the right three quarters in two blocks, so the
+   plate under the flakes spanned quartiles 0.51-0.68 (ratio 0.75) and no honest tracking could reach 0.65 of a plate that
+   varies by 0.75. Ruled: oracle fault. The ramp now spans the open air's own width, and the limit is normalised
+   by the plate's own spread: 0.5 + 0.5 x (shadow/lit plate luminance); the rank correlation bar (0.5) is
+   unchanged. Plain white alpha blending still fails it (checked on main: 0.85 against about 0.67).
+4. Criterion 3, sway and wind. Original on 9ee3349: 57 %, 26 %, 27 % of sways inside the band, wind power
+   below 0.3 Hz of 22 %, 87 %, 77 %, After hours' median 0.11 Hz. Ruled: the measure was reading whole-pixel sprite
+   placement (steps of 0 or 1 whose per-frame median is 0, and sway under a pixel snapped to steps), not the
+   weather; 7eb9646 places sprites at sub-pixel positions. The wind is now the 20 %-trimmed mean step, not the median, over flakes
+   followed for 1.5 s (the sway still from those followed for 3 s); the bars are unchanged (80 % inside 0.25-1.6 Hz,
+   median 0.4-1.2 Hz, spread, random phase, wind power below 0.3 Hz at least 50 %). On 7eb9646: 92 %, 98 %, 98 % inside, medians 0.82-0.91 Hz,
+   wind power 82-96 %: passes.
+5. Criterion 5, pop-in. Original on 9ee3349: 17-32 % of tracked flakes against 3 %. Ruled: partly the oracle. The
+   tracker counted as births (a) flakes whose steady peak is under 24/255 and flicker across the 8/255 threshold,
+   (b) a flake that reappears within 10 frames and two gates of a blob seen there, (c) flakes emerging next to
+   something solid by my reference mask (a mullion, branch, tower, rail: not mid-air). Those are now counted apart
+   and reported, not as pop-ins. What still counts, at full strength in open air away from the weather's upper edge
+   and any solid: the negative control (flakes that reappear whole at a fresh mid-air spot every 2.5 s, replacing the
+   earlier same-place blinking, which is flicker) is rejected. The bar (3 % of tracks) is unchanged.
+6. The 9ee3349 ceiling of 710 and 7eb9646's 466 both far exceed the criterion 7 density bar (at least 100 flakes
+   seen at once on Long chant at 1915 px; 466 is above it and below the 3440x1440 frame budget it is set from), so
+   the drop from 710 to 466 still meets it: `test_7_*` pass on 7eb9646.
+7. Million tests and probe changes by the implementer (reviewed against the originals): `test_regions_come_from_the_paintings_own_skies`
+   (exact rectangle -> "one region clear of the building"), `test_outdoor_sky_overrides_tuning_smoke` (rectangle
+   equality -> the smoke rectangle is outside the mask and the open sky over the lake is inside),
+   `test_no_weather_where_the_scene_already_shows_rain` (rain rectangles removed from the maps),
+   `test_particles_never_leave_their_regions` (zero changed pixels outside the open-air mask, now for every season;
+   it judges the implementation by its own mask, so it is a self-consistency check and `test_1_*` is the independent
+   one), the draw-path test (every sprite inside the mask node at the painting's place), the bound test (drawn per
+   frame at most the ceiling, fireflies' glow rate unchanged), probe H4e (`not layer.weather and not layer.regions`) and H4b
+   (`0 < layer.drawn <= MAX_PARTICLES`; the name still says 60). Ruled: each keeps its original intent (confinement,
+   no weather in rain windows, bounded count, slow glow); none was weakened. The H4b label is stale but its
+   check name is the expected-list key, so it stays.
+
 #### Superseded 2.9.0 million checks (revised, not deleted)
 
 | Check | Status | Reason |

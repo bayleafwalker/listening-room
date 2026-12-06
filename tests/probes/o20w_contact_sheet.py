@@ -7,11 +7,12 @@ apart, winter night) per room that has weather. Nothing here judges; the realism
     PYTHONPATH=src python3 tests/probes/o20w_contact_sheet.py OUTDIR [--width 560] [--t 14.5]
 """
 import argparse
+import os
 from pathlib import Path
 import sys
 
 HERE = Path(__file__).resolve()
-sys.path.insert(0, str(HERE.parents[2] / 'src'))
+sys.path.insert(0, os.environ.get('LISTENING_O20W_SRC') or str(HERE.parents[2] / 'src'))
 sys.path.insert(0, str(HERE.parents[1]))
 
 from PIL import Image, ImageDraw  # noqa: E402
