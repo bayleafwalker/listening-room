@@ -35,11 +35,14 @@ import urllib.parse
 import urllib.request
 
 import link_protocol as protocol
+import remote_sources
 import room_catalogue
 import session_client
 import station_engine
 
 FIRST_RETRY, LONGEST_RETRY = 1., 60.
+WRITE_SECONDS = 10       # a write to the service that takes longer drops the link
+MAX_REQUESTS = 4         # requests answered at once; more are refused as busy
 SESSION_TIMEOUT = 5
 ROOMS = {recipe['id'] for recipe in room_catalogue.RECIPES}
 # transport action -> (session action, arguments). Pause and resume are the room's own Play/Pause (as MPRIS uses).
@@ -174,8 +177,10 @@ def enter_args(args):
 
 
 def _station_music(definition):
-    """The first source of a station, as the session's own station start builds it."""
-    station = station_engine.normalize(definition)
+    """The first source of a station, as the session's own station start builds it. The definition is re-checked
+    here against the shared vocabulary (remote_sources): library, or a public YouTube or Twitch link, and nothing
+    else of the sender's (no other URL, resolver flag, presenter clip or setting)."""
+    station = remote_sources.received(definition)
     source = dict(station['sources'][0], station=station, station_source_index=0)
     source['source_id'] = source.get('source_id') or source.get('id') or 'library'
     return source
@@ -191,8 +196,9 @@ class Link:
     def __init__(self, service, token, desktop):
         self.parts = protocol.service_url(service)
         self.token, self.desktop = token, desktop
-        self.lock = threading.Lock()
-        self.connection = None
+        self.lock = threading.Lock()          # guards writer; held for at most WRITE_SECONDS
+        self.writer = None
+        self.slots = threading.BoundedSemaphore(MAX_REQUESTS)
         desktop.changed = self.status_changed
 
     def run(self):
@@ -242,62 +248,71 @@ class Link:
         connection, stream = self.connect()
         self.linked = True
         closed = threading.Event()
+        writer = connection.dup()           # writes time out after WRITE_SECONDS; reads wait for SILENCE_SECONDS
+        writer.settimeout(WRITE_SECONDS)
         try:
             with self.lock:
-                self.connection = connection
-                self.send({'type': 'hello', 'protocol': protocol.PROTOCOL, 'status': self.desktop.status})
+                self.writer = writer
+            self.send({'type': 'hello', 'protocol': protocol.PROTOCOL, 'status': self.desktop.status})
             log.info('linked to %s', self.parts.hostname)
-            threading.Thread(target=self.pinger, args=(connection, closed), daemon=True).start()
+            threading.Thread(target=self.pinger, args=(closed,), daemon=True).start()
             connection.settimeout(protocol.SILENCE_SECONDS)
             while True:
-                opcode, payload = protocol.read_frame(stream, expect_masked=False)
+                opcode, payload = protocol.read_message(
+                    stream, False, lambda data: self.write(protocol.frame(protocol.PONG, data, mask=True)))
                 if opcode == protocol.CLOSE:
                     return
-                if opcode == protocol.PING:
-                    with self.lock:
-                        connection.sendall(protocol.frame(protocol.PONG, payload, mask=True))
-                    continue
                 if opcode != protocol.TEXT:
                     continue
                 message = json.loads(payload)
-                if isinstance(message, dict) and message.get('type') == 'request':
+                if not (isinstance(message, dict) and message.get('type') == 'request'):
+                    continue
+                if self.slots.acquire(blocking=False):
                     threading.Thread(target=self.answer, args=(message,), daemon=True).start()
+                else:
+                    self.respond(message, False, 'the desktop is busy; try again')
         finally:
             closed.set()
             with self.lock:
-                self.connection = None
-            try:
-                connection.close()
-            except OSError:
-                pass
+                self.writer = None
+            for end in (writer, connection):
+                try:
+                    end.close()
+                except OSError:
+                    pass
 
     def answer(self, message):
-        ok, value = self.desktop.handle(message.get('op'), message.get('args'))
+        try:
+            self.respond(message, *self.desktop.handle(message.get('op'), message.get('args')))
+        finally:
+            self.slots.release()
+
+    def respond(self, message, ok, value):
         reply = {'type': 'response', 'id': str(message.get('id'))[:100], 'ok': ok}
         reply['result' if ok else 'error'] = value
+        self.send(reply)
+
+    def write(self, data):
         with self.lock:
-            if self.connection:
-                self.send(reply)
+            if self.writer is None:
+                return
+            try:
+                self.writer.sendall(data)
+            except OSError:
+                try:
+                    self.writer.shutdown(socket.SHUT_RDWR)   # the reader sees it and reconnects
+                except OSError:
+                    pass
 
     def send(self, message):
-        """Send one message; the caller holds self.lock."""
-        try:
-            self.connection.sendall(protocol.text(message, mask=True))
-        except OSError:
-            pass
+        self.write(protocol.text(message, mask=True))
 
     def status_changed(self, status):
-        with self.lock:
-            if self.connection:
-                self.send({'type': 'status', 'status': status})
+        self.send({'type': 'status', 'status': status})
 
-    def pinger(self, connection, closed):
+    def pinger(self, closed):
         while not closed.wait(protocol.PING_SECONDS):
-            try:
-                with self.lock:
-                    connection.sendall(protocol.frame(protocol.PING, b'', mask=True))
-            except OSError:
-                return
+            self.write(protocol.frame(protocol.PING, b'', mask=True))
 
 
 # ---------------------------------------------------------------------------------------------- Play here

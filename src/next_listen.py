@@ -2329,7 +2329,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
             dialog.add_response('cancel', 'Not now')
             dialog.add_response('play', 'Play')
             dialog.set_response_appearance('play', Adw.ResponseAppearance.SUGGESTED)
-            dialog.set_default_response('play')
+            dialog.set_default_response('cancel')
             dialog.set_close_response('cancel')
             dialog.connect('response', lambda _dialog, response: response == 'play'
                            and self.window.start('enter', resolved['enter'], name))

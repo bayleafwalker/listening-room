@@ -73,9 +73,11 @@ def _exact(stream, count):
     return data
 
 
-def read_frame(stream, expect_masked):
-    """(opcode, payload) of the next message or control frame; continuation fragments are joined.
-    `expect_masked` is True on the server (clients must mask) and False on the client."""
+def read_message(stream, expect_masked, on_ping):
+    """(opcode, payload) of the next text or binary message, or (CLOSE, payload). Continuation fragments are joined;
+    a ping between them (RFC 6455 section 5.4 allows control frames there) is answered with `on_ping(payload)` and a
+    pong is skipped, without losing the fragments read so far. `expect_masked` is True on the server (clients must
+    mask) and False on the client."""
     payload, first = b'', None
     while True:
         b0, b1 = _exact(stream, 2)
@@ -86,14 +88,20 @@ def read_frame(stream, expect_masked):
             length = int.from_bytes(_exact(stream, 2), 'big')
         elif length == 127:
             length = int.from_bytes(_exact(stream, 8), 'big')
-        if length + len(payload) > MAX_FRAME or (opcode >= 8 and (length > 125 or not final)):
+        control = opcode >= 8
+        if (control and (length > 125 or not final)) or (not control and length + len(payload) > MAX_FRAME):
             raise ProtocolError('a frame that is too large')
         key = _exact(stream, 4) if masked else None
         data = _exact(stream, length)
         if key:
             data = bytes(b ^ key[i % 4] for i, b in enumerate(data))
-        if opcode >= 8:
-            return opcode, data
+        if opcode == CLOSE:
+            return CLOSE, data
+        if opcode == PING:
+            on_ping(data)
+            continue
+        if control:
+            continue                      # a pong, or a reserved control opcode: nothing to do
         if (first is None) == (opcode == 0):
             raise ProtocolError('a continuation frame out of order')
         first = opcode if first is None else first

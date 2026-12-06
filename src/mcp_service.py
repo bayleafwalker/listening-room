@@ -42,7 +42,11 @@ from mcp_store import GRANTS, StoreError
 VERSION = '2.9.2'
 PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26')
 MAX_BODY = 64 * 1024
-DRAIN_LIMIT = 256 * 1024      # an unauthenticated body is read (not parsed) up to this size so the 401 arrives
+DRAIN_LIMIT = 256 * 1024      # after a refusal, at most this much of an unread body is discarded (never parsed)
+LINGER_SECONDS = 2
+REQUEST_TIMEOUT = 30          # socket timeout before a link upgrade
+BODY_SECONDS = 10             # a whole request body must arrive within this
+MAX_CONNECTIONS = 64          # concurrent connections, desktop links included; more are closed at once
 DESKTOP_TIMEOUT = 8           # a connected desktop that does not answer is unavailable after this (plan: 10 s)
 HELLO_TIMEOUT = 10
 STATUS_KEYS = ('available', 'room', 'room_id', 'playing', 'music', 'atmosphere', 'title', 'station')
@@ -65,15 +69,24 @@ class Link:
 
     def __init__(self, session, sha256, connection):
         self.session, self.sha256, self.connection = session, sha256, connection
+        # Writes go through a duplicate with a short timeout, so a desktop that stops reading holds a writer (and
+        # the lock) for at most DESKTOP_TIMEOUT; reads keep the long silence timeout on the original.
+        self.writer = connection.dup()
+        self.writer.settimeout(DESKTOP_TIMEOUT)
         self.status = {'available': False}
         self.pending = {}
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()          # pending and counter
+        self.write_lock = threading.Lock()    # one frame at a time on the wire
         self.closed = threading.Event()
         self.counter = 0
 
     def send(self, opcode, payload):
-        with self.lock:
-            self.connection.sendall(protocol.frame(opcode, payload, mask=False))
+        if not self.write_lock.acquire(timeout=DESKTOP_TIMEOUT):
+            raise TimeoutError('the desktop link is not taking writes')
+        try:
+            self.writer.sendall(protocol.frame(opcode, payload, mask=False))
+        finally:
+            self.write_lock.release()
 
     def request(self, op, args):
         with self.lock:
@@ -111,7 +124,10 @@ class Link:
             self.connection.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
-        for waiter in list(self.pending.values()):
+        self.writer.close()
+        with self.lock:
+            waiters = list(self.pending.values())
+        for waiter in waiters:
             waiter[0].set()
 
 
@@ -134,7 +150,11 @@ class Links:
         """The live link of `session`, or None. A link whose desktop token was revoked is closed here."""
         with self.lock:
             link = self.by_session.get(session)
-        if link and (link.closed.is_set() or not self.store.live(link.sha256)):
+        try:
+            live = link is not None and self.store.live(link.sha256)
+        except StoreError:
+            live = False
+        if link and (link.closed.is_set() or not live):
             link.close()
             self.remove(link)
             return None
@@ -413,6 +433,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     server_version = 'listening-mcp'
     sys_version = ''
+    timeout = REQUEST_TIMEOUT       # every read and write before the link upgrade
 
     def log_message(self, form, *args):
         log.info('%s %s', self.address_string(), form % args)
@@ -438,23 +459,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def refuse(self, status, text, headers=()):
-        """A refusal before the body is read: drain a small body unread so the client sees the answer, then close."""
+    def refuse(self, status, text, headers=(), body=None):
+        """A refusal before the body is read: answer and close. The unread body is never parsed; it is discarded
+        for at most LINGER_SECONDS after the answer is sent (a lingering close), so the client's TCP stack does not
+        reset the connection before the client reads the answer."""
+        self.reply(status, body if body is not None else {'error': text}, headers, close=True)
         try:
-            length = int(self.headers.get('Content-Length') or 0)
-        except ValueError:
-            length = DRAIN_LIMIT + 1
-        if 0 < length <= DRAIN_LIMIT:
-            self.connection.settimeout(5)
-            try:
-                while length > 0:
-                    chunk = self.rfile.read(min(65536, length))
-                    if not chunk:
-                        break
-                    length -= len(chunk)
-            except OSError:
-                pass
-        self.reply(status, {'error': text}, headers, close=True)
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            deadline, discarded = time.monotonic() + LINGER_SECONDS, 0
+            while discarded < DRAIN_LIMIT and (left := deadline - time.monotonic()) > 0:
+                self.connection.settimeout(left)
+                chunk = self.connection.recv(65536)
+                if not chunk:
+                    break
+                discarded += len(chunk)
+        except OSError:
+            pass
+
+    def body(self, length):
+        """Exactly `length` bytes within BODY_SECONDS overall, or None."""
+        deadline, chunks, left = time.monotonic() + BODY_SECONDS, [], length
+        try:
+            while left > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                self.connection.settimeout(remaining)
+                chunk = self.rfile.read1(min(left, 65536))
+                if not chunk:
+                    return None
+                chunks.append(chunk)
+                left -= len(chunk)
+        except OSError:
+            return None
+        finally:
+            self.connection.settimeout(self.timeout)
+        return b''.join(chunks)
 
     # ------------------------------------------------------------------------------------- reach and authentication
 
@@ -493,7 +534,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """The live token record of `kind`, or None after answering 401."""
         value = self.headers.get('Authorization') or ''
         scheme, _, token = value.partition(' ')
-        entry = self.server.store.token(token, kind) if scheme == 'Bearer' and token and ' ' not in token else None
+        try:
+            entry = self.server.store.token(token, kind) if scheme.lower() == 'bearer' and token and ' ' not in token else None
+        except StoreError:
+            log.error('the token store is unreadable')
+            self.refuse(500, 'the service cannot read its token store')
+            return None
         if entry is None:
             self.refuse(401, 'a valid %s token is required' % kind, [('WWW-Authenticate', 'Bearer realm="listening-room"')])
         return entry
@@ -503,8 +549,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------------------------------- routes
 
+    def framed(self):
+        """Refuse a body whose length a proxy and this server could read differently (request smuggling)."""
+        if self.headers.get('Transfer-Encoding') is not None or len(self.headers.get_all('Content-Length') or []) > 1:
+            self.refuse(400, 'send one Content-Length and no Transfer-Encoding')
+            return False
+        return True
+
     def do_POST(self):
         path = self.path.split('?', 1)[0]
+        if not self.framed():
+            return
         if path != '/mcp':
             return self.refuse(404, 'not found')
         entry = self.gate('client')
@@ -518,12 +573,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             return self.refuse(411, 'Content-Length is required')
         if length > MAX_BODY or length < 0:
-            return self.reply(413, _error(None, -32600, 'Invalid Request: the body is over 64 KiB'), close=True)
-        status, answer = handle_rpc(self.rfile.read(length), Context(self.server.store, self.server.links, entry))
+            return self.refuse(413, '', body=_error(None, -32600, 'Invalid Request: the body is over 64 KiB'))
+        raw = self.body(length)
+        if raw is None:
+            self.close_connection = True
+            return
+        status, answer = handle_rpc(raw, Context(self.server.store, self.server.links, entry))
         self.reply(status, answer)
 
     def do_GET(self):
         path, _, query = self.path.partition('?')
+        if not self.framed():
+            return
         if path == '/desktop/link':
             entry = self.gate('desktop')
             if entry is not None:
@@ -541,7 +602,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.refuse(404, 'not found')
 
     def do_DELETE(self):
-        if self.gate('client') is not None:
+        if self.framed() and self.gate('client') is not None:
             self.refuse(405, 'this service keeps no MCP sessions', [('Allow', 'POST')])
 
     do_PUT = do_PATCH = do_DELETE
@@ -577,12 +638,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             connection.settimeout(HELLO_TIMEOUT)
             while True:
-                opcode, payload = protocol.read_frame(self.rfile, expect_masked=True)
+                opcode, payload = protocol.read_message(self.rfile, True, lambda data: link.send(protocol.PONG, data))
                 if opcode == protocol.CLOSE:
                     break
-                if opcode == protocol.PING:
-                    link.send(protocol.PONG, payload)
-                    continue
                 if opcode != protocol.TEXT:
                     continue
                 message = json.loads(payload)
@@ -643,7 +701,24 @@ class Server(http.server.ThreadingHTTPServer):
         self.address_family = socket.AF_INET6 if ':' in host else socket.AF_INET
         self.store, self.allow, self.trusted, self.origins = store, allow, trusted, set(origins)
         self.links = Links(store)
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__((host, port), Handler)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)          # full: close at once rather than start another thread
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
     def handle_error(self, request, client_address):
         log.warning('a request from %s failed: %s', client_address[0], sys.exc_info()[1].__class__.__name__)
@@ -661,7 +736,6 @@ def bridge(service, token_file):
     token = protocol.read_token(token_file)
     path = parts.path.rstrip('/') + '/mcp'
     context = ssl.create_default_context() if parts.scheme == 'https' else None
-    session = None
     for line in sys.stdin.buffer:
         line = line.strip()
         if not line:
@@ -672,8 +746,6 @@ def bridge(service, token_file):
             identity = None
         headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream',
                    'Authorization': 'Bearer ' + token}
-        if session:
-            headers['Mcp-Session-Id'] = session
         try:
             if context:
                 connection = http.client.HTTPSConnection(parts.hostname, parts.port or 443, context=context, timeout=30)
@@ -683,8 +755,6 @@ def bridge(service, token_file):
                 connection.request('POST', path, line, headers)
                 response = connection.getresponse()
                 status, body = response.status, response.read()
-                session = response.getheader('Mcp-Session-Id') or session
-                content_type = response.getheader('Content-Type') or ''
             finally:
                 connection.close()
         except (OSError, http.client.HTTPException) as error:
@@ -695,24 +765,16 @@ def bridge(service, token_file):
             print('listening-mcp bridge: the service refused the token (HTTP 401)', file=sys.stderr)
             _answer(identity, -32001, 'the service refused the token (HTTP 401)')
             continue
-        message = _body(body, content_type)
+        try:
+            message = json.loads(body) if body.strip() else None
+        except ValueError:
+            message = None
         if isinstance(message, dict) and ('result' in message or 'error' in message):
             sys.stdout.write(json.dumps(message, ensure_ascii=False) + '\n')
             sys.stdout.flush()
         elif status >= 300:
             _answer(identity, -32000, 'the service answered HTTP %d' % status)
     return 0
-
-
-def _body(raw, content_type):
-    text = raw.decode('utf-8', 'replace')
-    if 'text/event-stream' in content_type:
-        lines = [line[5:].strip() for line in text.splitlines() if line.startswith('data:')]
-        text = lines[-1] if lines else ''
-    try:
-        return json.loads(text) if text.strip() else None
-    except ValueError:
-        return None
 
 
 def _answer(identity, code, text):

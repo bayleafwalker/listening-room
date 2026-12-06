@@ -7,6 +7,8 @@ supports. Previewing is local and starts nothing.
 import os
 import urllib.parse
 
+from remote_sources import host, non_public  # noqa: F401  (GTK-free, shared with the desktop link)
+
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
@@ -105,38 +107,6 @@ def sheet_destinations(preview):
         return offered
     keys = set(dict(offered)) | {'video'}
     return [(key, text) for key, text in YOUTUBE_ORDER if key in keys]
-
-
-def non_public(value):
-    """True when the link's host is this machine or a private network: localhost, loopback,
-    private, link-local, unspecified or `.local` names, including odd numeric spellings."""
-    import ipaddress
-    import socket
-    name = host(value).strip('[]').rstrip('.')
-    if not name:
-        return True
-    if name == 'localhost' or name.endswith(('.localhost', '.local', '.internal', '.lan', '.home.arpa')):
-        return True
-    if '.' not in name and ':' not in name and not name.isdigit() and not name.startswith('0x'):
-        return True   # a bare machine name such as `intranet`
-    address = None
-    try:
-        address = ipaddress.ip_address(name.split('%', 1)[0])
-    except ValueError:
-        try:
-            address = ipaddress.ip_address(socket.inet_aton(name))
-        except (OSError, ValueError):
-            return False
-    if getattr(address, 'ipv4_mapped', None):
-        address = address.ipv4_mapped
-    return not address.is_global
-
-
-def host(value):
-    try:
-        return (urllib.parse.urlsplit(str(value)).hostname or '').lower()
-    except ValueError:
-        return ''
 
 
 def detail(preview):

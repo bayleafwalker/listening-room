@@ -17,9 +17,12 @@ from source_tree import use_source   # noqa: E402
 use_source(Path(__file__).resolve().parents[1] / 'src/listening_hub.py')
 
 import desktop_link   # noqa: E402
+import io   # noqa: E402
+import http.client   # noqa: E402
 import link_protocol   # noqa: E402
 import mcp_service   # noqa: E402
 import mcp_store   # noqa: E402
+import remote_sources   # noqa: E402
 import station_engine   # noqa: E402
 
 LIBRARY = {'source_id': 'library', 'reference': {'provider': 'jellyfin', 'id': 'abc123', 'type': 'MusicAlbum',
@@ -155,6 +158,42 @@ class LinkSummary(unittest.TestCase):
         self.assertFalse(desktop.handle('transport', {'action': 'delete'})[0])
 
 
+class RemoteVocabulary(unittest.TestCase):
+    def test_the_desktop_refuses_what_the_service_could_not_compose(self):
+        hostile = [
+            {'name': 'x', 'sources': [{'source_id': 'radio', 'url': 'http://127.0.0.1:631/admin', 'resolver': True}]},
+            {'name': 'x', 'sources': [{'source_id': 'youtube-video', 'url': 'http://127.0.0.1/watch'}]},
+            {'name': 'x', 'sources': [{'source_id': 'youtube-video', 'url': 'https://youtube.com.evil.test/x'}]},
+            {'name': 'x', 'sources': [{'source_id': 'youtube-video', 'url': 'https://www.youtube.com:631/x'}]},
+            {'name': 'x', 'sources': [{'source_id': 'twitch-channel', 'url': 'https://user:pw@twitch.tv/x'}]},
+            {'name': 'x', 'sources': [dict(LIBRARY, url='http://192.168.1.2/')]},
+            {'name': 'x', 'sources': []}]
+        for definition in hostile:
+            with self.assertRaises(ValueError, msg=definition):
+                desktop_link.enter_args({'station': definition})
+            with self.assertRaises(ValueError, msg=definition):
+                desktop_link.enter_args({'room': {'room_id': 'night-drive', 'station': definition}})
+
+    def test_only_the_vocabulary_survives(self):
+        station = remote_sources.received({
+            'id': 'svc-station-1', 'name': 'S', 'sources': [dict(YOUTUBE, resolver=False, extra='x'), LIBRARY],
+            'preferences': {'presenter_clips': [{'source': 's', 'audio': '/etc/passwd', 'allowed_placement': 'between_tracks'}]},
+            'presenter': {'enabled': True}})
+        self.assertNotIn('presenter_clips', station['preferences'])
+        self.assertNotIn('/etc/passwd', json.dumps(station))
+        self.assertIs(station['sources'][0]['resolver'], True)
+        self.assertNotIn('extra', station['sources'][0])
+
+
+class Framing(unittest.TestCase):
+    def test_a_ping_between_fragments_keeps_the_message(self):
+        pings = []
+        data = (bytes([0x01, 3]) + b'abc' + link_protocol.frame(link_protocol.PING, b'hi', mask=False)
+                + bytes([0x80, 3]) + b'def')
+        self.assertEqual(link_protocol.read_message(io.BytesIO(data), False, pings.append), (1, b'abcdef'))
+        self.assertEqual(pings, [b'hi'])
+
+
 class PlayHere(TempStore):
     def test_resolve_with_the_desktop_token_only(self):
         server = mcp_service.Server(('127.0.0.1', 0), self.store, [], [], [])
@@ -178,6 +217,21 @@ class PlayHere(TempStore):
             desktop_link.resolve(uri, service, files['client'])
         with self.assertRaises(ValueError):
             desktop_link.resolve('listening-room://open?url=x', service, files['desk'])
+        for headers in ({'Transfer-Encoding': 'chunked'}, {'Content-Length': '2'}):
+            connection = http.client.HTTPConnection('127.0.0.1', server.server_address[1], timeout=10)
+            connection.putrequest('POST', '/mcp')
+            connection.putheader('Authorization', 'Bearer ' + client)
+            connection.putheader('Content-Length', '2')
+            for name, value in headers.items():
+                connection.putheader(name, value)
+            connection.endheaders(b'{}')
+            self.assertEqual(connection.getresponse().status, 400, headers)
+            connection.close()
+        (self.store.directory / 'tokens.json').write_text('{broken')
+        connection = http.client.HTTPConnection('127.0.0.1', server.server_address[1], timeout=10)
+        connection.request('POST', '/mcp', b'{}', {'Authorization': 'bearer ' + client})
+        self.assertEqual(connection.getresponse().status, 500, 'an unreadable token store is an answer, not a drop')
+        connection.close()
         os.chmod(files['desk'], 0o640)
         with self.assertRaises(link_protocol.ConfigError):
             desktop_link.resolve(uri, service, files['desk'])

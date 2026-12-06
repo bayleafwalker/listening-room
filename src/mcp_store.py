@@ -19,8 +19,8 @@ import secrets
 import tempfile
 import threading
 import time
-import urllib.parse
 
+import remote_sources
 import room_catalogue
 import station_engine
 
@@ -29,8 +29,6 @@ NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
 TARGET = re.compile(r'(desktop:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|station:[A-Za-z0-9][A-Za-z0-9._-]{0,99})')
 ITEM_ID = re.compile(r'svc-(station|room)-[0-9a-f]{16}')
 ROOM_TEMPLATES = {recipe['id']: recipe for recipe in room_catalogue.RECIPES}
-# The source ids a station composed on the service may use, and the hosts their links must name.
-LINK_HOSTS = {'youtube-video': ('youtube.com', 'youtu.be'), 'twitch-channel': ('twitch.tv',)}
 
 
 class StoreError(ValueError):
@@ -49,6 +47,8 @@ class Store:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with contextlib.suppress(PermissionError):   # a mounted volume's root may belong to root (fsGroup)
+            os.chmod(self.directory, 0o700)
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------------------------------- files
@@ -139,37 +139,12 @@ class Store:
     # ------------------------------------------------------------------------------------------- stations and rooms
 
     @staticmethod
-    def _source(value):
-        """A source in the app's own vocabulary: library with a Jellyfin reference, or a YouTube or Twitch link."""
-        if not isinstance(value, dict):
-            raise StoreError('each source is an object with a source_id')
-        source_id = value.get('source_id')
-        if source_id == 'library':
-            if not isinstance(value.get('reference'), dict):
-                raise StoreError('a library source needs a Jellyfin reference (from search_library)')
-            source = {'source_id': 'library', 'reference': value.get('reference')}
-        elif source_id in LINK_HOSTS:
-            url = value.get('url')
-            host = (urllib.parse.urlsplit(url).hostname or '') if isinstance(url, str) else ''
-            if not any(host == name or host.endswith('.' + name) for name in LINK_HOSTS[source_id]):
-                raise StoreError('a %s source needs a %s link' % (source_id, LINK_HOSTS[source_id][0]))
-            source = {'source_id': source_id, 'id': source_id, 'url': url, 'kind': 'radio', 'resolver': True,
-                      'name': value.get('name') or ('YouTube audio' if source_id == 'youtube-video' else 'Twitch channel')}
-        else:
-            raise StoreError('source_id is library, youtube-video or twitch-channel')
-        return source
-
-    def _station(self, identity, name, sources):
-        """A normalized station from sources in the app's vocabulary (see _source)."""
+    def _station(identity, name, sources):
+        """A normalized station in the shared vocabulary (remote_sources): what the desktop will accept."""
         try:
-            return station_engine.normalize({'id': identity, 'name': name, 'sources': sources})
+            return remote_sources.station(identity, name, sources)
         except (ValueError, TypeError) as error:
             raise StoreError(str(error)) from None
-
-    def _sources(self, values):
-        if not isinstance(values, list) or not values:
-            raise StoreError('choose one or more sources')
-        return [self._source(value) for value in values]
 
     @staticmethod
     def describe_station(station):
@@ -190,7 +165,7 @@ class Store:
         return next((s for s in self.stations() if s['id'] == identity), None)
 
     def create_station(self, name, sources):
-        station = self._station('svc-station-' + secrets.token_hex(8), name, self._sources(sources))
+        station = self._station('svc-station-' + secrets.token_hex(8), name, sources)
         with self._write('stations.json', []) as stations:
             stations.append(station)
         return station
@@ -202,7 +177,7 @@ class Store:
                 raise StoreError('no station %r' % identity)
             old = stations[index]
             station = self._station(identity, old.get('name') if name is None else name,
-                                    old.get('sources') if sources is None else self._sources(sources))
+                                    old.get('sources') if sources is None else sources)
             stations[index] = station
         return station
 
@@ -214,7 +189,7 @@ class Store:
             stations[:] = kept
         with self._write('rooms.json', []) as rooms:
             for room in rooms:
-                if room.get('station_id') == identity:
+                if isinstance(room, dict) and room.get('station_id') == identity:
                     room['station_id'] = None
 
     def rooms(self):
