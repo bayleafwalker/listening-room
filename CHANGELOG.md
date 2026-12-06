@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-06
+
 ### Added
 - Arrival and ritual (O16R). The first launch shows a **doorway**: a room chosen for the hour and the season
   (the same moment gives the same room), with one button to enter it and one to skip. Nothing plays until you
