@@ -5,6 +5,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Spatial soundscapes: the six sound beds and the room scores are stereo. A new **Headphones** switch
+  (Preferences > Sound and output, off by default) selects the spatial presentation: events placed left and
+  right with a level and an interaural time cue, a slow orbit of whole turns per loop, wider scores. Off keeps
+  a conservative, near-mono image for speakers. Both are mono compatible: the fold-down loses no level or
+  events and has no comb filter. The beds ship in both presentations; each room score is made and cached once
+  per presentation (a score cached by 2.9 remains the speaker score). Turning the switch moves a running bed or
+  score to the other presentation within seconds, without stopping it or changing anything else.
+
 ## [2.9.2] - 2026-12-05
 
 ### Fixed

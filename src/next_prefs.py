@@ -787,6 +787,12 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.output_row.set_subtitle('Loading outputs…')
         self.output_row.connect('notify::selected', self.output_chosen)
         group.add(self.output_row)
+        self.headphones_switch = Adw.SwitchRow(title='Headphones', subtitle=(
+            'Sound beds and room scores get width: events placed left and right, a slow drift, and a mono-safe mix. '
+            'Off keeps a near-mono image for speakers.'))
+        self.headphones_switch.connect('notify::active', lambda *_: self.switch_changed(
+            'headphones', self.headphones_switch.get_active(), 'Headphones'))
+        group.add(self.headphones_switch)
         group.add(button_row('Test sound', 'Play test', self.test_sound,
                              subtitle='One quiet second on the chosen output, only when you ask.'))
         page.add(group)
@@ -940,6 +946,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.hours_switch.set_active(settings.get('follow_hours', True) is not False)
             self.pause_switch.set_active(bool(settings.get('pause_on_disconnect')))
             self.duck_switch.set_active(bool(settings.get('duck_on_call')))
+            self.headphones_switch.set_active(bool(settings.get('headphones')))
             self.others_switch.set_active(bool(hub.state().get('pause_others_on_radio_start', False)))
         finally:
             self.updating = False

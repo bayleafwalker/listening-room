@@ -8,11 +8,18 @@ Nothing is sampled or recorded and nothing is fetched; output is CC0-1.0 like th
 Rendering takes a few seconds, so it happens on first use and the result is cached under
 $XDG_CACHE_HOME/listening-hub/scores/. Usage for a one-off render:
 
-    python3 room_score.py ROOM_ID OUTPUT.(ogg|wav) [--seconds N]
+    python3 room_score.py ROOM_ID OUTPUT.(ogg|wav) [--seconds N] [--spatial headphones|speakers]
+
+Two presentations of every score (O16S). 'speakers' is the conservative one and is exactly the score earlier
+versions made, so a score cached by 2.9 is a valid speaker score. 'headphones' places the voices wider (the pad
+across the whole image, the lead voice drifting slowly from side to side as the loop goes round) and makes the
+reverb tail more diffuse. Every placement is a constant-power pan and the reverb is the same decorrelated tail,
+so the (L+R)/sqrt2 fold-down never loses level (a pan law cannot cancel anything), and the loop stays seamless.
 """
 import argparse
 import functools
 import hashlib
+import math
 import os
 import re
 import time
@@ -26,6 +33,11 @@ RATE = 32000
 SECONDS = 150
 TARGET_DBFS = -23.0
 PEAK_CEILING = 10 ** (-3.2 / 20)
+PRESENTATIONS = ('speakers', 'headphones')
+# What the headphone presentation changes: how far the pad voices spread, how far the lead voice's slow
+# orbit and its random placement reach, and the share of the reverb in the mix. 'speakers' is 2.9 unchanged.
+SPATIAL = {'speakers': {'pad': .5, 'orbit': 0., 'scatter': .6, 'wet': .34, 'reach': .6},
+           'headphones': {'pad': .95, 'orbit': .6, 'scatter': .4, 'wet': .44, 'reach': .98}}
 
 MODES = {
     'ionian': (0, 2, 4, 5, 7, 9, 11), 'dorian': (0, 2, 3, 5, 7, 9, 10), 'phrygian': (0, 1, 3, 5, 7, 8, 10),
@@ -207,8 +219,18 @@ def _reverb(dry, seconds, rate, rng, wet=.34):
     return out
 
 
-def render(room_id, seconds=SECONDS, rate=RATE):
-    """The room's score as float32 stereo samples (n, 2), deterministic for room and version."""
+def spatial_profile(spatial):
+    """The presentation asked for: 'speakers' (also what None and an unknown output get) or 'headphones'."""
+    if spatial in (None, 'speakers'):
+        return 'speakers'
+    if spatial == 'headphones':
+        return 'headphones'
+    raise ValueError('Choose headphones or speakers')
+
+
+def render(room_id, seconds=SECONDS, rate=RATE, spatial=None):
+    """The room's score as float32 stereo samples (n, 2), deterministic for room, version and presentation."""
+    place = SPATIAL[spatial_profile(spatial)]
     value = profile(room_id)
     rng = np.random.default_rng(_seed(value['room_id']))
     n = int(seconds * rate)
@@ -234,7 +256,7 @@ def render(room_id, seconds=SECONDS, rate=RATE):
         fade = np.sin(np.pi * np.arange(length) / length) ** 2
         for voice, tone in enumerate(tones):
             signal = _pad_voice(value['pad'], _hz(tone), length, rate, rng) * fade
-            _place(pad, start, signal, _pan(-.5 + voice / max(1, len(tones) - 1)))
+            _place(pad, start, signal, _pan(place['pad'] * (-1 + 2 * voice / max(1, len(tones) - 1))))
         # The motif belongs to the chord degree, so returning chords return their phrase.
         motif = np.random.default_rng((_seed(value['room_id']) + degree) % 2 ** 63)
         slots = int(chord_len / beat * 2)                             # eighth notes
@@ -252,8 +274,11 @@ def render(room_id, seconds=SECONDS, rate=RATE):
                 note += 12 if note < root + 24 else -12
             length_s = 2.6 if value['lead'] in ('bell', 'vibes') else 2.0
             signal = _note(value['lead'], _hz(note), length_s, rate, rng) * float(rng.uniform(.55, .9))
-            _place(lead, int((index * chord_len + offset + rng.normal(0, .008)) * rate), signal,
-                   _pan(float(rng.uniform(-.6, .6))))
+            at = (index * chord_len + offset + rng.normal(0, .008)) * rate
+            scatter = float(rng.uniform(-1, 1))
+            # a whole number of slow orbits per loop, so the placement meets itself at the wrap
+            orbit = place['orbit'] * math.sin(math.tau * 3 * at / n + value['root'])
+            _place(lead, int(at), signal, _pan(max(-place['reach'], min(place['reach'], orbit + place['scatter'] * scatter))))
     t = np.arange(n) / rate
     drone_level = value.get('drone', .25)
     # Each partial is rounded to a whole number of cycles in the loop, so its phase meets itself at
@@ -263,7 +288,7 @@ def render(room_id, seconds=SECONDS, rate=RATE):
     drone *= drone_level * (0.75 + 0.25 * np.sin(2 * np.pi * t / seconds * 3))   # whole cycles: seamless
     mix = 0.55 * pad / max(1e-9, np.sqrt(np.mean(pad ** 2))) + 0.45 * lead / max(1e-9, np.sqrt(np.mean(lead ** 2)))
     mix += (drone / max(1e-9, np.sqrt(np.mean(drone ** 2))) * .3 * drone_level)[:, None]
-    mix = _reverb(mix, value['reverb'], rate, rng)
+    mix = _reverb(mix, value['reverb'], rate, rng, wet=place['wet'])
     mix -= mix.mean(axis=0)
     return _level(mix).astype(np.float32)
 
@@ -334,16 +359,41 @@ def room_identity(room_id):
     return room_id
 
 
-def path_for(room_id):
-    return cache_directory() / ('%s-v%d.%s' % (room_identity(room_id), VERSION, _extension()))
+def path_for(room_id, spatial=None):
+    """The cached file of a room's score in a presentation. The speaker score keeps the name 2.9 gave its score
+    (<room>-v2.<ext>), so a score cached then is found as it is; the headphone score has its own file beside it."""
+    suffix = '-headphones' if spatial_profile(spatial) == 'headphones' else ''
+    return cache_directory() / ('%s-v%d%s.%s' % (room_identity(room_id), VERSION, suffix, _extension()))
 
 
-def _tidy(room_id, keep):
-    """Remove this room's other score versions, and any render's temporary file left by a crash."""
+def _valid(path):
+    """A cached score is used only when it is a stereo file at the score's rate and about its length."""
+    try:
+        if path.stat().st_size <= 0:
+            return False
+        if path.suffix == '.ogg':
+            import soundfile
+            info = soundfile.info(str(path))
+            channels, rate, frames = info.channels, info.samplerate, info.frames
+        else:
+            import wave
+            with wave.open(str(path)) as source:
+                channels, rate, frames = source.getnchannels(), source.getframerate(), source.getnframes()
+        return channels == 2 and rate == RATE and abs(frames - SECONDS * RATE) <= RATE
+    except (OSError, ImportError, EOFError, RuntimeError, ValueError):
+        return False
+    except Exception:       # noqa: BLE001 - soundfile and wave raise their own errors for damaged files
+        return False
+
+
+def _tidy(room_id, keep, spatial=None):
+    """Remove this room's other score versions in the same presentation (never the other presentation's file), and
+    any render's temporary file left by a crash."""
     directory = cache_directory()
     if not directory.is_dir():
         return
-    mine = re.compile(re.escape(room_id) + r'-v\d+\.(ogg|wav)')
+    suffix = '-headphones' if spatial_profile(spatial) == 'headphones' else ''
+    mine = re.compile(re.escape(room_id) + r'-v\d+' + suffix + r'\.(ogg|wav)')
     orphan = re.compile(r'\.[a-z0-9][a-z0-9-]*-v\d+.*\.(ogg|wav)')
     for path in directory.iterdir():
         try:
@@ -355,21 +405,35 @@ def _tidy(room_id, keep):
             pass
 
 
-def ensure(room_id, cancel_event=None):
-    """The cached score file for a room, rendering it first if needed.
+def _remove_temporaries(path):
+    """The temporary files of a render of this file that was stopped before it could finish."""
+    pattern = re.compile(re.escape('.' + path.stem) + r'[a-z0-9_]{8}' + re.escape(path.suffix))
+    try:
+        for other in path.parent.iterdir():
+            if pattern.fullmatch(other.name):
+                other.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def ensure(room_id, cancel_event=None, spatial=None):
+    """The cached score file for a room in a presentation, rendering it first if needed.
 
     The render runs in a separate process: it briefly needs several hundred MB, which a long-lived
-    session service should not keep. Setting cancel_event stops it within a tenth of a second.
+    session service should not keep. Setting cancel_event stops it within a tenth of a second and leaves no
+    file behind. Each presentation has its own file, so switching back and forth never renders twice.
     No network is involved either way."""
     room_id = room_identity(room_id)
-    path = path_for(room_id)
-    if path.is_file() and path.stat().st_size > 0:
+    spatial = spatial_profile(spatial)
+    path = path_for(room_id, spatial)
+    if path.is_file() and _valid(path):
         return path
-    _tidy(room_id, path)
+    _tidy(room_id, path, spatial)
     import subprocess
     import sys
     try:
-        process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), room_id, str(path)],
+        process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), room_id, str(path),
+                                    '--spatial', spatial],
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as error:
         raise ValueError('The room score could not be made on this computer') from error
@@ -385,6 +449,7 @@ def ensure(room_id, cancel_event=None):
         if process.poll() is None:
             process.kill()
             process.wait()
+            _remove_temporaries(path)
     if process.returncode or not path.is_file():
         raise ValueError('The room score could not be made on this computer')
     return path
@@ -407,8 +472,9 @@ def main(argv=None):
     parser.add_argument('room')
     parser.add_argument('output')
     parser.add_argument('--seconds', type=float, default=SECONDS)
+    parser.add_argument('--spatial', choices=PRESENTATIONS, default='speakers')
     args = parser.parse_args(argv)
-    write(render(args.room, seconds=args.seconds), args.output)
+    write(render(args.room, seconds=args.seconds, spatial=args.spatial), args.output)
 
 
 if __name__ == '__main__':

@@ -18,6 +18,7 @@ overrates deep rumbles), then peaks are softly limited below 0.65 of full scale.
 """
 from array import array
 import argparse
+import functools
 import hashlib
 import json
 import math
@@ -170,6 +171,22 @@ def mix(count, *layers):
     return out
 
 
+def parts(count, wash=(), events=(), drift=(), sources=()):
+    """A bed as its placeable layers (each already weighted). `wash` is the diffuse continuous part, `events` the
+    discrete sounds that are placed in space one by one, `drift` is a continuous sound that has a place (a gust, a
+    roll of thunder) which changes only now and then, and `sources` are talkers that stay where they sit (one signal each). The
+    layers add up to exactly the mono bed."""
+    return {'wash': mix(count, *wash), 'events': mix(count, *events), 'drift': mix(count, *drift),
+            'sources': list(sources)}
+
+
+def flatten(layers):
+    """The mono bed: wash, events and sources added."""
+    count = len(layers['wash'])
+    return mix(count, (1.0, layers['wash']), (1.0, layers['events']), (1.0, layers['drift']),
+               *[(1.0, voice) for voice in layers['sources']])
+
+
 def tscale(seconds):
     return min(1.0, seconds / SECONDS)
 
@@ -197,7 +214,7 @@ def rain_layer(rng, count, rate, seconds, density=1.0, level=1.0, wash_level=.06
         add_bump(runnels, rng.uniform(0, seconds), rng.uniform(.25, .6),
                  rng.uniform(.5, 1.3), rng.uniform(.5, 1.0), tail=0)
     trickle = multiply(biquad(white, 'bp', 4800, 1.6, rate), upsample(runnels, count))
-    return mix(count, (level * wash_level, wash), (level, out), (level * .11, trickle))
+    return parts(count, wash=[(level * wash_level, wash), (level * .11, trickle)], events=[(level, out)])
 
 
 def fire(rng, count, rate, seconds):
@@ -227,7 +244,7 @@ def fire(rng, count, rate, seconds):
             else:
                 ring(events, at, rng.uniform(240, 520), rng.uniform(.01, .02), .75, rate, phase=1.2)
                 burst(events, at, int(.006 * rate), .35, rng)
-    return mix(count, (.24, out), (.04, hiss), (1.0, events))
+    return parts(count, wash=[(.24, out), (.04, hiss)], events=[(1.0, events)])
 
 
 def thunder(rng, count, rate, seconds):
@@ -238,7 +255,6 @@ def thunder(rng, count, rate, seconds):
     rain = rain_layer(rng, count, rate, seconds, density=.15, level=.15, wash_level=0, spread=.3)
     wash = biquad(noise(rng, count), 'bp', 3200, .5, rate)
     swell = scaled(rng, count, seconds * .5, .1, 1.0, power=3.5)
-    rain = mix(count, (1.0, rain), (.05, multiply(wash, swell)))
     white = noise(rng, count)
     sub = mix(count, (1.0, biquad(white, 'lp', 80, .8, rate)), (.8, biquad(white, 'bp', 48, 1.4, rate)))
     body = biquad(white, 'lp', 210, .7, rate)
@@ -256,7 +272,8 @@ def thunder(rng, count, rate, seconds):
     env = array('f', (e + .036 for e in upsample(envelope, count)))
     rumble = multiply(sub, env)
     front = array('f', (b * e * e for b, e in zip(body, env)))
-    return mix(count, (1.0, rain), (2.0, rumble), (.9, front))
+    return parts(count, wash=[(1.0, rain['wash']), (.05, multiply(wash, swell))],
+                 events=[(1.0, rain['events'])], drift=[(2.0, rumble), (.9, front)])
 
 
 def wind(rng, count, rate, seconds):
@@ -285,7 +302,7 @@ def wind(rng, count, rate, seconds):
             burst(ticks, at, int(rng.uniform(.003, .008) * rate), .09 * math.exp(rng.gauss(0, .5)), rng)
         placed += 1
     ticks = biquad(ticks, 'hp', 2200, .7, rate)
-    return mix(count, (1.0, howl), (.4, leaves), (.3, ticks))
+    return parts(count, wash=[(.4, leaves)], events=[(.3, ticks)], drift=[(1.0, howl)])
 
 
 def train(rng, count, rate, seconds):
@@ -309,7 +326,7 @@ def train(rng, count, rate, seconds):
             ring(clacks, at, low * 2.3, .016, .28 * level * weight, rate, phase=1.2)
             ring(clacks, at, 1350, .006, .16 * level * weight, rate, phase=1.2)
             burst(clacks, at, int(.008 * rate), .30 * level * weight, rng)
-    return mix(count, (1.0, rumble), (.07, hiss), (1.0, clacks))
+    return parts(count, wash=[(1.0, rumble), (.07, hiss)], events=[(1.0, clacks)])
 
 
 VOWELS = ((730, 1090), (530, 1840), (270, 2290), (570, 840), (300, 870), (660, 1720), (440, 1020))
@@ -358,10 +375,11 @@ def cafe(rng, count, rate, seconds):
     white = noise(rng, count)
     room = multiply(mix(count, (1.0, biquad(white, 'bp', 650, .35, rate)),
                         (.5, biquad(white, 'lp', 220, .7, rate))), scaled(rng, count, seconds * .4, .8, 1.2))
-    talk = silence(count)
+    talkers = []
     for weight in (1.0, .55, .4, .3):
-        babble_voice(rng, talk, rate, seconds, weight)
-    talk = lowpass(lowpass(talk, 1800, rate), 3500, rate)
+        voice = silence(count)
+        babble_voice(rng, voice, rate, seconds, weight)
+        talkers.append(lowpass(lowpass(voice, 1800, rate), 3500, rate))
     clinks = silence(count)
     for _ in range(max(1, int(seconds / 4))):
         at = rng.randrange(count)
@@ -384,7 +402,8 @@ def cafe(rng, count, rate, seconds):
             scrape = biquad(noise(rng, length), 'bp', rng.uniform(220, 380), 1.2, rate)
             for j in range(length):
                 moves[(at + j) % count] += .35 * scrape[j] * math.sin(math.pi * j / length) ** 2
-    return mix(count, (.15, room), (.7, talk), (.7, clinks), (1.0, moves))
+    return parts(count, wash=[(.15, room)], events=[(.7, clinks), (1.0, moves)],
+                 sources=[mix(count, (.7, voice)) for voice in talkers])
 
 
 VOICES = {'rain-glass': lambda rng, count, rate, seconds: rain_layer(rng, count, rate, seconds),
@@ -436,31 +455,226 @@ def normalise(samples):
     return array('h', (round((x - mean) * 32767) for x in result))
 
 
-def render(identity, rate=RATE, seconds=SECONDS):
+@functools.lru_cache(maxsize=8)
+def layers_of(identity, rate=RATE, seconds=SECONDS):
+    """The bed's placeable layers (see parts()); deterministic for the identity."""
     if identity not in {item['id'] for item in SOUNDS}:
         raise ValueError('Unknown atmosphere')
     if rate < 8000 or seconds < 2:
         raise ValueError('Sound beds need at least two seconds at 8 kHz')
     rng = random.Random(int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8], 'big'))
-    return normalise(VOICES[identity](rng, int(rate * seconds), rate, seconds))
+    return VOICES[identity](rng, int(rate * seconds), rate, seconds)
 
 
-def write_assets(directory, rate=RATE, seconds=SECONDS):
+@functools.lru_cache(maxsize=8)
+def render(identity, rate=RATE, seconds=SECONDS):
+    """The mono bed (what 2.9 shipped), as 16-bit samples."""
+    return normalise(flatten(layers_of(identity, rate, seconds)))
+
+
+# -- spatial presentation ------------------------------------------------------------------------------------
+#
+# Two profiles of the same bed. 'headphones' places the discrete events across the stereo image with a level
+# difference and an interaural delay of up to 0.8 ms, spreads the diffuse part into two decorrelated channels
+# and swings the whole scene slowly (whole orbits per loop). 'speakers' keeps a near-mono image: small level
+# differences, no delay, almost no decorrelation, a barely perceptible swing.
+#
+# Mono compatibility is by construction, not by luck. The diffuse part is mid/side, L = a*m + b*s and
+# R = a*m - b*s, so the (L+R)/sqrt2 fold-down is the mid alone: a decorrelated side channel cannot cancel
+# anything, and it is high-passed so the low rumble stays centred. Events carry a delay and a level difference
+# that agree (a source on the left is both louder and earlier on the left) with a different delay for every
+# event, so their comb notches fall at different frequencies and average out in the fold-down; the
+# frequency range of the delay stays inside what the ear reads as a position. Every filter and shift is
+# circular, so the loop still wraps without a click.
+
+PROFILES = ('speakers', 'headphones')
+# A position is one of nine steps (index -4 left .. 4 right). `ild` is the level difference and `delay_ms` the
+# interaural delay at each distance from the centre. They agree, and they are tied together on purpose: a delayed
+# copy cancels itself in the mono fold-down at the frequencies where the delay is half a period, unless the level
+# difference is large enough (11 dB or more) that the quieter copy cannot take more than 6 dB off the louder one in
+# the (L+R)/sqrt2 fold-down. So a step with a delay of more than a sample carries a big level difference, and the steps near
+# the centre carry a delay too short to cancel anything below 12 kHz.
+SPATIAL = {
+    'headphones': {'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
+                   'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .5, 'forward_db': 3.5, 'air': {'train-carriage': .35, 'forest-wind': .3},
+                   'talkers': ((-4.0, .17), (4.0, .17), (-2.0, .17), (2.0, .17))},
+    'speakers': {'ild': (0, .4, .8, 1.2, 1.6), 'delay_ms': (0, 0, 0, 0, 0), 'weights': (.35, .45, .2, 0, 0),
+                 'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'forward_db': 1.5, 'air': {},
+                 'talkers': ((-1.0, 0), (.8, 0), (-.4, 0), (.4, 0))},
+}
+ORBIT_WHOLE = {'rain-glass': 2, 'fireplace': 4, 'distant-thunder': 1, 'forest-wind': 1,
+               'train-carriage': 3, 'cafe-murmur': 2}      # whole orbits per loop, so the swing is periodic
+STEPS = 9
+DRIFT_HOLD = (3.0, 7.0)  # seconds a drifting sound keeps its place
+HOLD = (.15, .4)        # seconds an event position is held before the next event may sit elsewhere
+
+
+def spatial_profile(spatial):
+    if spatial not in SPATIAL:
+        raise ValueError('Choose headphones or speakers')
+    return SPATIAL[spatial]
+
+
+def circular_filter(np, x, response):
+    return np.fft.irfft(np.fft.rfft(x) * response, len(x))
+
+
+def decorrelator(np, n, rate, rng):
+    """Frequency response of a short random-phase all-pass (about 40 ms, so envelopes survive) times a
+    high-pass crossover: below 150 Hz nothing, above 500 Hz everything."""
+    size = 1024
+    phase = np.exp(1j * rng.uniform(-np.pi, np.pi, size // 2 + 1))
+    phase[0] = phase[-1] = 1
+    h = np.fft.irfft(phase, size)
+    freqs = np.fft.rfftfreq(n, 1 / rate)
+    x = np.clip((freqs - 150) / 350, 0, 1)
+    return np.fft.rfft(h, n) * (x * x * (3 - 2 * x))
+
+
+def a_power_np(np, x, rate):
+    f2 = np.fft.rfftfreq(len(x), 1 / rate) ** 2
+    ra = (12194 ** 2 * f2 ** 2) / ((f2 + 20.6 ** 2) * np.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2)) * (f2 + 12194 ** 2))
+    return float(np.sum(2 * np.abs(np.fft.rfft(x)) ** 2 / len(x) ** 2 * ra ** 2 * 10 ** .4))
+
+
+def event_steps(np, rng, n, rate, spec, orbit, hold=None, fade=.008, bias=None):
+    """Weights (STEPS, n), summing to one at every sample: the step each stretch of events sits at, with soft joins.
+    The side of a stretch follows the slow orbit (`orbit(t)` in -1..1, left positive) with probability, so the image
+    swings over the loop while single events still land on both sides."""
+    weights = np.zeros((STEPS, n))
+    magnitude = np.array(spec['weights']) / sum(spec['weights'])
+    at = 0
+    while at < n:
+        length = max(8, int(rng.uniform(*(hold or HOLD)) * rate))
+        distance = int(rng.choice(len(magnitude), p=magnitude))
+        left = rng.random() < .5 + (spec['bias'] if bias is None else bias) * orbit((at + length / 2) / rate)
+        weights[4 + (distance if left else -distance), at:at + length] = 1.0
+        at += length
+    width = max(3, int(fade * rate))
+    kernel = np.zeros(n)
+    kernel[:width] = np.hanning(width + 2)[1:-1]
+    kernel /= kernel.sum()
+    spectrum = np.fft.rfft(np.roll(kernel, -(width // 2)))
+    return np.fft.irfft(np.fft.rfft(weights, axis=1) * spectrum, n, axis=1)
+
+
+def place_at(np, signal, rate, ild, delay_ms):
+    """The signal with a level difference (dB, left minus right) and an interaural delay (ms), the louder side
+    being the earlier one: (left, right)."""
+    delay = int(round(delay_ms * rate / 1000))
+    delayed = np.roll(signal, delay) if delay else signal
+    return (10 ** (ild / 40) * (signal if ild >= 0 else delayed),
+            10 ** (-ild / 40) * (signal if ild <= 0 else delayed))
+
+
+def place_step(np, signal, spec, rate, step):
+    """The signal at one of the nine steps. Positive steps are on the left."""
+    return place_at(np, signal, rate, math.copysign(spec['ild'][abs(step)], step), spec['delay_ms'][abs(step)])
+
+
+def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
+    """Float stereo (n, 2) for the bed in the profile, before levelling."""
+    import numpy as np
+    spec = spatial_profile(profile)
+    layers = layers_of(identity, rate, seconds)
+    n = len(layers['wash'])
+    # the same random stream serves both profiles: events sit on the same steps, with different distances
+    rng = np.random.default_rng(int.from_bytes(hashlib.sha256(('spatial:' + identity).encode()).digest()[:8], 'big'))
+    whole, start = ORBIT_WHOLE.get(identity, 1), float(rng.uniform(0, math.tau))
+    orbit = lambda t: math.sin(math.tau * whole * t / seconds + start)
+    forward = 10 ** (spec['forward_db'] / 20)       # placed sounds a little ahead of the diffuse part
+    wash = np.asarray(layers['wash'], float)
+    side = circular_filter(np, wash, decorrelator(np, n, rate, rng))
+    a, b = math.sqrt(spec['mid']), math.sqrt(1 - spec['mid'])
+    swing = spec['swing_db'] * np.sin(math.tau * whole * np.arange(n) / n + start)
+    # the scene sways as a whole: the diffuse part and the talkers; placed events keep their steps (a swing on
+    # top of a step would take the level difference below what keeps their delay safe in the fold-down)
+    sway = (10 ** (swing / 40), 10 ** (-swing / 40))
+    left, right = (a * wash + b * side) * sway[0], (a * wash - b * side) * sway[1]
+    placed = forward * np.asarray(layers['events'], float)
+    steps = event_steps(np, rng, n, rate, spec, orbit)
+    for index in range(STEPS):
+        l, r = place_step(np, placed, spec, rate, index - 4)
+        left += steps[index] * l
+        right += steps[index] * r
+    drift = forward * np.asarray(layers['drift'], float)
+    steps = event_steps(np, rng, n, rate, spec, orbit, hold=DRIFT_HOLD, fade=.8, bias=spec['drift_bias'])
+    for index in range(STEPS):
+        l, r = place_step(np, drift, spec, rate, index - 4)
+        left += steps[index] * l
+        right += steps[index] * r
+    air = spec['air'].get(identity, 0)
+    if air:
+        # a little decorrelated air around the placed sounds, in opposite phase on the two sides: the fold-down
+        # never hears it, and a bed that is all events (the train's clacks) is no longer a single point
+        halo = circular_filter(np, placed + drift, decorrelator(np, n, rate, rng)) * math.sqrt(air)
+        left += halo
+        right -= halo
+    # the talkers sit where they are; their voices are below 3 kHz, where the short delays used here cannot
+    # comb the fold-down, so a smaller level difference is enough
+    for source, (ild, delay) in zip(layers['sources'], spec['talkers']):
+        l, r = place_at(np, forward * np.asarray(source, float), rate, ild, delay)
+        left += l * sway[0]
+        right += r * sway[1]
+    return np.stack([left, right], axis=1)
+
+
+def level_stereo(np, stereo, target_power, rate):
+    """Common gain to the mono bed's A-weighted power (mean over the channels), then a soft limiter, repeated."""
+    knee = PEAK_CEILING * .78
+    span = PEAK_CEILING - knee
+    out = stereo - stereo.mean(axis=0)
+    for _ in range(4):
+        power = np.mean([a_power_np(np, out[:, c], rate) for c in range(2)])
+        out = out * math.sqrt(target_power / max(power, 1e-20))
+        over = np.abs(out) > knee
+        out[over] = np.sign(out[over]) * (knee + span * np.tanh((np.abs(out[over]) - knee) / span))
+    return out - out.mean(axis=0)
+
+
+def render_spatial(identity, profile, rate=RATE, seconds=SECONDS):
+    """Interleaved 16-bit stereo samples (array 'h') for the bed in the profile."""
+    import numpy as np
+    spatial_profile(profile)
+    mono = np.asarray(render(identity, rate, seconds), float) / 32768
+    stereo = level_stereo(np, spatialise(identity, profile, rate, seconds), a_power_np(np, mono, rate), rate)
+    pcm = np.round(stereo * 32767).astype('<i2')
+    out = array('h')
+    out.frombytes(pcm.tobytes())
+    return out
+
+
+def write_wav(path, samples, rate, channels):
+    if sys.byteorder != 'little':
+        samples.byteswap()
+    with wave.open(str(path), 'wb') as output:
+        output.setparams((channels, 2, rate, 0, 'NONE', 'not compressed'))
+        output.writeframes(samples.tobytes())
+
+
+def write_assets(directory, rate=RATE, seconds=SECONDS, spatial=None):
+    """Write the beds as stereo 16-bit WAV files. `spatial` is a profile ('headphones' or 'speakers'): its beds go to
+    atmospheres/<id>.wav. Without it both are written: speakers there and headphones in atmospheres/headphones/."""
+    wanted = PROFILES if spatial is None else (spatial,)
+    if spatial is not None:
+        spatial_profile(spatial)
     directory = Path(directory) / 'atmospheres'
     directory.mkdir(parents=True, exist_ok=True)
     manifest = {'license': 'CC0-1.0', 'source': 'render_atmospheres.py',
                 'provenance': 'Original deterministic procedural synthesis; no third-party samples or recorded voices',
-                'sample_rate': rate, 'seconds': seconds, 'sounds': []}
+                'sample_rate': rate, 'seconds': seconds, 'channels': 2, 'profiles': list(wanted), 'sounds': []}
     for item in SOUNDS:
-        path = directory / (item['id'] + '.wav')
-        samples = render(item['id'], rate, seconds)
-        if sys.byteorder != 'little':
-            samples.byteswap()
-        with wave.open(str(path), 'wb') as output:
-            output.setparams((1, 2, rate, 0, 'NONE', 'not compressed'))
-            output.writeframes(samples.tobytes())
-        manifest['sounds'].append(dict(item, file=path.name,
-                                       sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+        for profile in wanted:
+            folder = directory / 'headphones' if spatial is None and profile == 'headphones' else directory
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / (item['id'] + '.wav')
+            write_wav(path, render_spatial(item['id'], profile, rate, seconds), rate, 2)
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if profile == wanted[0]:
+                manifest['sounds'].append(dict(item, file=path.name, sha256=digest, profile=profile))
+            else:
+                manifest['sounds'][-1].setdefault('other_profiles', {})[profile] = {
+                    'file': str(path.relative_to(directory)), 'sha256': digest}
     (directory / 'provenance.json').write_text(json.dumps(manifest, indent=2) + '\n')
     return manifest
 
@@ -468,5 +682,6 @@ def write_assets(directory, rate=RATE, seconds=SECONDS):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory')
+    parser.add_argument('--spatial', choices=PROFILES, help='write only this profile into atmospheres/ (default: both)')
     args = parser.parse_args()
-    write_assets(args.directory)
+    write_assets(args.directory, spatial=args.spatial)
