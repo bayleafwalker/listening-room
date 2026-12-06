@@ -850,6 +850,20 @@ class PreferencesDialog(Adw.PreferencesDialog):
         if key == 'reduced_motion':
             self.sync_motion_rows(value)
 
+    def captions_shown(self):
+        captions = (self.window.snapshot.get('accessibility') or {}).get('captions')
+        return bool(captions.get('enabled')) if isinstance(captions, dict) else False
+
+    def captions_changed(self):
+        # The listener's own choice, on or off, from now on wins over the system (null in the settings follows it again).
+        if self.updating:
+            return
+        value = self.captions_switch.get_active()
+        if value == self.captions_shown():
+            return
+        previous = self.settings().get('captions')
+        self.apply_settings({'captions': value}, 'Captions: ' + ('on' if value else 'off'), {'captions': previous})
+
     def others_changed(self):
         if self.updating:
             return
@@ -906,6 +920,12 @@ class PreferencesDialog(Adw.PreferencesDialog):
         motion.add(self.moving_switch)
         motion.add(self.reduced_switch)
         motion.add(self.living_switch)
+        self.captions_switch = Adw.SwitchRow(
+            title='Captions',
+            subtitle='Show the presenter’s words on Now while it speaks. Until you choose, captions are on while the '
+                     'system’s screen reader is.')
+        self.captions_switch.connect('notify::active', lambda *_: self.captions_changed())
+        motion.add(self.captions_switch)
         page.add(motion)
         controls = Adw.PreferencesGroup(title='Controls', description=(
             'The controls in Now fade after a few seconds without input.'))
@@ -936,6 +956,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.moving_switch.set_active(not settings.get('still', False))
             self.reduced_switch.set_active(bool(settings.get('reduced_motion')))
             self.living_switch.set_active(bool(settings.get('living_light', True)))
+            self.captions_switch.set_active(self.captions_shown())
             self.visible_switch.set_active(bool(settings.get('keep_controls')))
             self.hours_switch.set_active(settings.get('follow_hours', True) is not False)
             self.pause_switch.set_active(bool(settings.get('pause_on_disconnect')))

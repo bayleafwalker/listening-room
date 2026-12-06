@@ -63,6 +63,21 @@ words ("Evening in Helsinki · sunset 15:19 · winter"). Reduced motion keeps
 the light and stills the weather; Preferences → Scene and motion → Follow the
 hour and season turns it off.
 
+**Described for a screen reader.** Each room's scene has a written description of
+what is on screen, which a screen reader such as Orca reads when it reaches the
+scene on Now; entering another room replaces it at once. A scene imported from
+a WorldWindow release uses the release's own text (see below), and a scene
+without one is announced by its room's name, so a screen reader at least says
+which scene it is. `listening-roomctl inspect` shows the same text under
+`accessibility`.
+
+**Captions.** While the presenter speaks, its words show on Now above the
+controls, so they stay when the controls fade. Preferences → Scene and motion →
+Captions is the switch: until you flip it, captions are on while the system's
+screen reader (GNOME's "Screen Reader" setting) is on, off otherwise, and they
+follow it live. Your own choice, on or off, wins from then on. A caption
+belongs to the room it was spoken in and goes with it.
+
 **A score for every room.** Each room has its own original music, composed by
 code from a seed: its key, mode, tempo and instruments (felt piano in the
 Midnight library, temple bells and chant in Long chant, kantele-like plucks at
@@ -120,6 +135,12 @@ listening-roomctl scene-import RELEASE --master MASTER --room midnight-library
 listening-roomctl scene-import RELEASE --master MASTER \
   --new-room "Winter lake" --source somafm-drone-zone
 ```
+
+A release may carry one optional line `description: "What the scene shows"`
+(plain text, kept up to 600 characters). It is the scene's description for a
+screen reader; a release without one, or with a blank or non-text one, imports
+as before and is announced by its room's name. The description never decides
+whether an import is accepted.
 
 Without `--room` or `--new-room` the scene is offered in Views. `scene-list`
 shows imported scenes, their provenance and whether their files still verify;

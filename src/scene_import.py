@@ -586,7 +586,14 @@ def _display_name(scene):
     return (words[:1].upper() + words[1:]) if words else scene
 
 
-def _view(directory, scene, bundled=False):
+def release_description(provenance):
+    """The release's optional `description` as recorded with the scene: text, or None (missing, blank, not text)."""
+    release = provenance.get('release') if isinstance(provenance, dict) else None
+    value = release.get('description') if isinstance(release, dict) else None
+    return value[:20000] if isinstance(value, str) and value.strip() else None
+
+
+def _view(directory, scene, bundled=False, provenance=None):
     return {
         'id': 'scene-' + scene,
         'name': _display_name(scene) + ' · WorldWindow loop',
@@ -603,6 +610,7 @@ def _view(directory, scene, bundled=False):
         'imported': not bundled,
         'bundled': bundled,
         'scene': scene,
+        'release_description': None if bundled else release_description(provenance),
     }
 
 
@@ -670,7 +678,7 @@ def scene_views():
     """View presets for usable scenes from both roots, appended to `ambience.presets()`."""
     result = []
     for directory, provenance, bundled in _verified_scenes():
-        result.append(_view(directory, _scene_name(provenance, directory), bundled=bundled))
+        result.append(_view(directory, _scene_name(provenance, directory), bundled=bundled, provenance=provenance))
     return result
 
 

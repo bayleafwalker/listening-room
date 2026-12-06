@@ -155,6 +155,8 @@ window.next button.mini-return:focus:focus-visible
 .next .now-line { font-size: 18px; color: rgba(255,255,255,.94); }
 .next .now-detail { font-size: 18px; color: rgba(255,255,255,.76); }
 .next .source-chip { background: rgba(255,255,255,.16); color: #ffffff; border-radius: 12px; padding: 2px 10px; font-weight: 600; font-size: 12px; }
+.next .caption-text { background: rgba(8,8,10,.88); color: #ffffff; border-radius: 12px; padding: 10px 16px; font-size: 20px; }
+.next .caption-text.caption-long { font-size: 15px; }
 .next .glass { background: rgba(18,18,22,.62); color: #ffffff; border-radius: 24px; border: 1px solid rgba(255,255,255,.14); }
 .next .glass:hover { background: rgba(48,48,54,.82); }
 .next .mix-button { padding: 0 18px 0 14px; min-height: 48px; }
@@ -1256,8 +1258,9 @@ class Scene(Gtk.Overlay):
     DISSOLVE_FRAME_MS = 16
     LIVING_RETRY_MS = 2000  # a sampler ended while the session says this player plays: look again...
     LIVING_RETRIES = 3      # ...this many times, until a sampler reads a level or the player changes
-    def __init__(self, motion_delay_ms=0):
-        super().__init__()
+    def __init__(self, motion_delay_ms=0, accessible_role=None):
+        # Now's scene is a picture a screen reader can describe; preview scenes stay plain.
+        super().__init__(**({'accessible_role': accessible_role} if accessible_role is not None else {}))
         # A preview waits out the double-click time before it attaches its loop: a second click (enter)
         # or the next card never pays for a pipeline, and skimmed cards never create one.
         self.motion_delay_ms = motion_delay_ms

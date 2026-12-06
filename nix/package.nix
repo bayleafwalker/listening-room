@@ -126,6 +126,7 @@ stdenvNoCC.mkDerivation {
       ../README.md      # the O13W documentation oracle reads it, and the scene runbook
       ../docs/runbooks
       ../docs/plans/listening-room-visuals.md   # the O14L documentation oracle (C11) reads its Living light note
+      ../docs/plans/listening-room-accessibility.md   # the O16A oracles read it (the system's screen reader key)
     ];
   };
   nativeBuildInputs = [
