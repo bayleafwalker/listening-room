@@ -1,0 +1,238 @@
+# O18M: MCP on the LAN
+
+Proposed 2026-12-06 (acceptance author). The first half of P4 in
+[the programme](listening-room-programme.md). Its Decisions 1–5 and the P2 and P4 sections are settled and are not
+reopened here. A service beside the library on appservice lets Claude Code and Claude Desktop read the library,
+compose stations and rooms, and play on the operator's desktop session, with a token per client and grants checked
+on every request. Only the LAN and WireGuard reach it. The public route for claude.ai and ChatGPT is O19O, and
+station streams are O18S. O18M keeps a place in the interface for a station stream target and says it is unavailable
+until O18S fills it.
+
+## Architecture: the choices the programme left open
+
+- **Transport.** MCP Streamable HTTP (protocol 2025-06-18; 2025-03-26 is also accepted) on `POST /mcp`. Each answer
+  is plain `application/json`, with no server-sent events or sessions required. `GET` and `DELETE` on `/mcp` answer
+  405. TLS ends at appservice's internal Gateway (Cilium, wildcard certificate, the `https` listener), so the service
+  speaks plain HTTP inside the cluster. Reason: Claude Code supports HTTP servers with a static header, and the
+  protocol needs no state that a restart would lose.
+- **Claude Desktop through a stdio bridge.** Claude Desktop's own remote connectors connect from Anthropic's cloud,
+  which a LAN-only service cannot be reached from. Its local configuration starts stdio servers, so the package ships
+  `listening-mcp bridge`. The bridge reads JSON-RPC lines on stdin, posts each one to the service with the token, and
+  writes the answers to stdout. Like the desktop link, it opens outbound connections only. `npx mcp-remote` with an
+  `Authorization` header can stand in for it, but then a third-party package handles the token. Check this
+  connector fact again at deployment. Claude Code connects directly over HTTP, or through the same bridge.
+- **Where the code lives.** In this repository, as a separate nix output `packages.<system>.listening-mcp`
+  (`bin/listening-mcp` with the subcommands `serve`, `token` and `bridge`), plus an OCI image output for the
+  cluster. The image has no GTK, GStreamer or models. The entry module is `src/mcp_service.py`, which may import a
+  package next to it. It reuses the app's own station, room and source code instead of copying it. Reason: the
+  station and source rules (Decision 4) must be the same code on both sides. The repository already builds and
+  tests that code.
+- **Tokens.** These are random bearer tokens of at least 128 bits. The service keeps only a SHA-256 of each token,
+  in its state directory (`--state DIR`, a PVC in the cluster), together with the name, grants, targets and
+  revocation. It reads this store on every request, so revoking a token takes effect on the next request without a
+  restart. `listening-mcp token add|revoke|list` manages the store (with `kubectl exec` in the cluster). `add`
+  prints the token once, as JSON. Nothing else prints it or writes it, and the logs never contain it. There are two
+  kinds of token:
+  - A *client token* (one per client: Claude Code, Claude Desktop) carries a set of grants from read, compose,
+    perform and configure, and the perform targets (`desktop:<name>`, `station:<id>`).
+  - A *desktop token* names one desktop session. It can open only the desktop link (and resolve the Play here links
+    that the session opens). It is refused on `/mcp`, and a client token is refused on the link.
+  - On a client, the token sits in a file with mode 0600. The bridge and the link refuse a file that group or
+    others can read.
+- **Tools and grants.** As in vuoro-cloud D-046:
+  - `initialize`, `ping`, `tools/list` and notifications need only a valid token. `tools/call` needs the grant
+    that the tool's table row names, and a tool without a row is denied.
+  - Authentication comes before parsing. A request without a valid token gets HTTP 401 with `WWW-Authenticate:
+    Bearer`, whatever its body.
+  - A grant refusal comes before argument checks and has no effect. It is a JSON-RPC error, or a tool result with
+    `isError`, and its text names the missing grant (for example "no perform grant").
+  - A body is capped at 64 KiB and must be a single JSON-RPC 2.0 object. A batch, a duplicate key or NaN gets
+    -32600, and an unknown method gets -32601.
+  - Each tool declares its grant in `tools/list` as `_meta["listening-room/grant"]`. These tools must exist with
+    these grants:
+
+  | Grant | Tools | Effect |
+  |---|---|---|
+  | read | `list_stations`, `list_rooms`, `search_library`, `session_status` | none; `session_status(target)` answers only for a target the token names |
+  | compose | `create_station`, `create_room` | saves a new station or room on the service and returns `id` and `play_here`; no sound anywhere |
+  | perform | `play`, `transport` | acts on `target` (`desktop:<name>` or `station:<id>`) only when the token names that target |
+  | configure | `update_station`, `delete_station` | changes or removes a saved station |
+
+  The implementer may add tools, and each one declares its grant. Token management is never a tool.
+  Each tool returns its answer as `structuredContent`, with the same JSON as text content.
+- **What the oracles call.** Everything else is the implementer's choice.
+  - Service commands:
+    - `mcp_service.py serve --listen HOST:PORT --state DIR [--allow CIDR]... [--trusted-proxy CIDR]...
+      [--allow-origin ORIGIN]...`, with Jellyfin taken from the environment;
+    - `mcp_service.py token add NAME --state DIR (--grants LIST [--target T]... | --desktop SESSION)`, which prints
+      `{"token": "…", …}` as its last line;
+    - `mcp_service.py token revoke NAME --state DIR`;
+    - `mcp_service.py token list --state DIR`;
+    - `mcp_service.py bridge --service BASE_URL --token-file F`.
+  - Tool arguments:
+    - `create_station {name, sources: [{source_id, …}]}` uses the app's source ids: `library` with a Jellyfin
+      `reference`, `youtube-video` or `twitch-channel` with a `url`. Its result lists `sources`, each with
+      `may_leave`.
+    - `create_room {name, room_id}` takes a built-in room, plus an optional `station_id`.
+    - `update_station {id, name}`, `delete_station {id}`.
+    - `play {target, station_id | room_id}`, `transport {target, action}`, `session_status {target}`.
+    - `search_library {query}`.
+- **Play here.** `play_here` is a `listening-room://play?…` URI that names the service-issued station or room id. The
+  desktop app opens it as it opens `listening-room://open` today. It fetches the definition over its desktop link
+  and plays it only when the listener chooses to. Creating the link starts nothing.
+- **The desktop link.** A separate desktop process, `src/desktop_link.py --service BASE_URL --token-file F [--socket
+  S]`, run as a systemd user unit. It is a client of the existing per-user session socket, whose peer-credential
+  check stays as it is, and it opens one outbound WebSocket (RFC 6455) to `BASE_URL/desktop/link`. The token goes
+  only in the `Authorization: Bearer` header, never in a URL. `wss://` is required, and `ws://` is accepted only
+  for a loopback host. Messages are JSON text frames:
+  - desktop to service: `{"type":"hello","protocol":1,"status":{...}}` first, then `{"type":"status","status":{...}}`
+    on change. `status.available` is false while the session socket cannot be reached.
+  - service to desktop: `{"type":"request","id":"…","op":"play"|"transport"|"status","args":{...}}`. `play` takes
+    `{"station":{definition}}` or `{"room":{definition}}`, and `transport` takes `{"action":"pause"|"resume"|"next"|"stop"}`.
+  - desktop to service: `{"type":"response","id":"…","ok":true,"result":{...}}` or `{"ok":false,"error":"…"}`.
+  - The desktop allows these three ops only. It answers any other op with `ok:false` and sends nothing to the
+    session, so a compromised service cannot change settings or credentials, open links or delete anything.
+  - The session name comes from the desktop token on the service, never from the hello.
+  - A newer link for the same session replaces the older one.
+  - Liveness uses WebSocket pings at least every 25 s. A link with no pong for 60 s counts as gone.
+  - After any failure (refused, dropped or unauthorised) the link reconnects with jittered backoff: the first retry
+    within 2 s, doubling to at most 60 s, and never more than one attempt a second.
+
+## Acceptance
+
+### A. Reach and authentication
+
+1. **One service, LAN and WireGuard only.** `listening-mcp serve` runs on appservice beside Jellyfin (namespace
+   `media`) behind the internal Gateway, at a LAN name such as `listening.${DOMAIN_0}`. Nothing in O18M adds a
+   public route. The public exposure guard still passes with no new allowlist entry, and the cloudflared egress
+   policy and tunnel hostnames do not change.
+2. **Requests through the tunnel are refused.** A request with a Cloudflare header (`Cf-Connecting-Ip`, `Cf-Ray`) is
+   refused with 403, whatever the token. When an allowlist is set (`--allow CIDR`), the service refuses clients
+   outside it. The client is the direct peer, or, behind a `--trusted-proxy CIDR`, the right-most
+   `X-Forwarded-For` entry that is not a trusted proxy. With no allowlist set, only loopback is allowed. A request
+   with an `Origin` header that is not allowed gets 403 (MCP's DNS-rebinding rule).
+3. **A token for each client.** A request without a valid client token is refused with 401 on every method and
+   every tool, including `initialize` and `tools/list`. That covers a missing header, a scheme other than Bearer, an
+   unknown token, a revoked token and a desktop token. The refusal reveals no tool, station or library data.
+4. **Revocation and rotation.** `token revoke NAME` makes the next request with that token get 401, while the service
+   keeps running. Adding the same name again issues a new token, and the old token stops working.
+5. **Tokens stay secret.** No file in the state directory and nothing the service logs contains a token. A token
+   travels only in the `Authorization` header. The bridge and the link refuse a token file that group or others can
+   read, and they refuse a non-TLS URL to a host that is not loopback. Both fail at once with a message that says
+   why.
+
+### B. Grants
+
+6. **Every tool is checked against its grant.** For every tool in `tools/list`, including any the implementer adds:
+   - a token with no grants is denied;
+   - so is a token whose grants all differ from the tool's grant;
+   - the denial names the missing grant and has no effect: no station or room changes, and no desktop receives a
+     request;
+   - the tools in the table above exist with the grants shown.
+7. **Read and compose.** With read, the station and room lists and a library search answer from the service's store
+   and Jellyfin (`JELLYFIN_URL`, `JELLYFIN_TOKEN`, `JELLYFIN_USER_ID`). If Jellyfin cannot be reached, the tool
+   returns an error result and the service keeps serving. No answer contains the Jellyfin token.
+   - With compose, `create_station` and `create_room` save to the state directory and return `id` and a
+     `listening-room://play?…` `play_here` that names the id. The saved items survive a restart.
+   - Compose and read send nothing to any desktop or station stream.
+8. **Configure.** `update_station` and `delete_station` act only with configure.
+9. **Perform on the granted target only.**
+   - With perform, `play` and `transport` act on `target` only when the token names that target.
+   - Another desktop session and its link receive nothing, and neither do other stations or rooms.
+   - A desktop that is off or has not connected reports unavailable at once, through `session_status` and as
+     `play`/`transport` error results.
+   - A connected desktop that does not answer reports unavailable within 10 s.
+   - A `station:` target reports unavailable until O18S provides station streams, and its grant is checked first.
+
+### C. The desktop link
+
+10. **Nothing listens on the workstation.** The link process and its children own no listening TCP or UDP socket and
+    no listening Unix socket. The session's existing socket is the only listener the desktop side has, and its
+    peer-credential check is unchanged.
+11. **Closed vocabulary.** The link answers `play`, `transport` and `status` by acting on the session through its socket.
+    Any other op, such as a raw session action (`settings`, `online`, `link`, `delete`, `metadata.*`), gets `ok:false`
+    and no session action at all. A hello cannot pick another session: the token decides.
+12. **Reconnection.** The link keeps retrying while the service is down, with no exit and no busy loop. It connects
+    within 10 s after the service comes up, and again within 10 s after its connection drops. With its token refused,
+    it retries at most once a second. Without a session socket it stays connected and reports
+    `available: false`.
+13. **No local-only source leaves the machine.** Nothing the link sends (hello, status or responses) contains the URL
+    or id of a source marked local-only (YouTube, Twitch, Decision 4), or a credential or setting from the session.
+    A station composed on the service marks each source `may_leave` (library true, YouTube and Twitch false), so
+    O18S can skip the ones that may not leave.
+
+### D. Nothing else breaks, and documentation
+
+14. **Existing guarantees hold.** Browsing, searching and composing never start playback. The session socket, roomctl,
+    MPRIS and the window behave as before. The full suite and the acceptance probes show no new failures.
+15. **Documented.** The README covers the service, its two token kinds and the client setup (Claude Code over HTTP,
+    Claude Desktop through the bridge). `CHANGELOG [Unreleased]` names the MCP service. The programme's P4 notes
+    that O18M shipped its first half.
+
+## In this repository, and on appservice
+
+- **In this repository** (`tests/test_listening_o18m_oracles.py`, netguard: loopback only). These checks run the real
+  `src/mcp_service.py serve` on 127.0.0.1 against fake Jellyfin, fake desktops that speak the link protocol, and
+  real `token` commands. They also run the real `src/desktop_link.py` against a fake service and the real session
+  socket server (`session_service.Service`), with a fake controller that records every session action. They cover
+  criteria 2–13. Criterion 14 is the integration owner's full suite and probe run.
+  - On main, the oracles' self-tests pass and every product check fails with a message that names the missing file.
+  - Before handing over, the author ran the suite against a throwaway reference stub, which is not committed. The
+    stub passed every product check. Then 27 deliberate violations were introduced one at a time, and each one
+    failed its check. Among them: a grant skipped on one tool, revocation cached, an unchecked perform target, a
+    token stored in plain text, the leftmost `X-Forwarded-For` trusted, the hello choosing the session, compose
+    playing, `may_leave` always true, the Jellyfin key echoed, a link that forwards raw ops, a full snapshot sent
+    in status, a TCP or Unix listener in the link, retries without backoff, the token in the URL, and a link that
+    exits when the service is down.
+- **Deployed on appservice** (`tests/probes/listening-o18m-deployed.py`, run by the integration owner from a LAN host
+  and from a WireGuard peer, with the tokens below). These checks cover criteria 1, 3, 4, 6 and 9 against the real
+  name, and also:
+  - the Gateway carries the WebSocket link for 10 idle minutes with no reconnect;
+  - the service sees the real client address of LAN and WireGuard clients;
+  - the name does not resolve in public DNS;
+  - Play here, opened on the desktop, plays only after the listener chooses it.
+  Manual steps (recorded in the closeout): Claude Code lists and calls tools, and Claude Desktop does the same
+  through the bridge.
+
+## Ownership
+
+- Acceptance author (independent): `tests/test_listening_o18m_oracles.py` and
+  `tests/probes/listening-o18m-deployed.py`. Owns adversarial scenarios (forged headers, tokens on the wrong side,
+  hostile link ops, canaries for local-only sources and credentials, listener inspection) and records every
+  criterion revision below. Never weakens a criterion to make it pass.
+- Implementer: everything under `src/`, `nix/`, README, CHANGELOG, the programme note and implementation tests. Owns
+  the design inside the interface above, the decomposition and repair.
+- Integration owner (the coordinator): merges `test/o18m` together with the implementation (as O13W and O14L did; the
+  suite fails on main until then), runs the full suite and the nix build, and releases. Also owns the separate
+  appservice change in `clusters/main/kubernetes/media/` with:
+  - the HelmRelease, a PVC for the state directory and an HTTPRoute on the internal Gateway's `https` listener;
+  - a sops Secret for `JELLYFIN_TOKEN`;
+  - the network policy: ingress from the Gateway only, egress to Jellyfin only;
+  - where the image comes from (a nix-built image pushed to GHCR is recommended).
+  The integration owner validates that change with `mise run validate` and `flux-schema`, deploys it and runs the
+  deployed probe.
+
+## Escalate when
+
+- The Gateway cannot carry a WebSocket connection, or it cuts an idle link before 10 minutes and its route timeouts
+  cannot fix that. The fallback (HTTP long-poll) is a change of interface.
+- The service cannot see the real client address. Then the allowlist in criterion 2 cannot tell LAN and WireGuard
+  clients from the tunnel's path, and only the Cloudflare-header refusal and the network design would remain.
+- Claude Code or Claude Desktop cannot use a static bearer token at all, even through the bridge.
+- A criterion conflicts with an existing guarantee: the session socket's peer check, preview silence, or Decision 4.
+
+## Operator inputs
+
+- The LAN name (default `listening.${DOMAIN_0}`; check that blocky resolves HTTPRoute names on the LAN and over
+  WireGuard).
+- A WireGuard peer to run the deployed probe from.
+- For the deployed probe, four extra tokens: a client token with all four grants and the targets
+  `desktop:<name>` and `desktop:probe`, a client token with no grants, a client token revoked before the run, and a
+  desktop token for session `probe`. Revoke all four after the run.
+- The client tokens are issued with `kubectl exec` by whoever deploys, and the operator places them in the 0600 token
+  files on the workstation (Claude Code, Claude Desktop's bridge, the desktop link). A Jellyfin API key and user id
+  for the service go in the sops Secret.
+
+## Acceptance revisions
+
+None yet.
