@@ -44,6 +44,39 @@ outcome, never by weakening a criterion.
 Escalate when: no embedding route works on GTK4/Wayland without a second decoder, or the
 placement change cannot avoid restarting the stream.
 
+### O20V acceptance revisions
+
+2026-12-06, acceptance author (`tests/test_listening_o20v_oracles.py`, `tests/probes/listening-o20v-acceptance.py`).
+No criterion is changed. Where a criterion needs a public surface that does not exist yet, the oracles assume only
+this contract (an implementer may add more; these are the lines the oracles read):
+
+- oracle contract: the session command `video` accepts `{'action': 'placement', 'placement': 'window' | 'popped' | 'toggle'}`
+  (answers at once, like stop). It is refused with a session error when no video plays or the value is unknown.
+- oracle contract: the session command `video` accepts `{'action': 'seek', 'position': SECONDS}` (absolute) while a video
+  plays; pause and play stay the room's `transport` actions.
+- oracle contract: the snapshot's `video` object (null when nothing plays) has `placement` (`window` | `popped`) from the
+  moment it appears, `position` (seconds, float), `rendering` (bool: frames are being drawn on a visible surface) and
+  `frames` = `{'shown': N, 'dropped': N}` (cumulative since the video started).
+- oracle contract: after a placement change `video.last_move` is `{'from', 'to', 'audio_gap_ms', 'position_shift_s',
+  'restarted'}` (the product's own measurement of the move; `restarted` is false when the stream was not reopened).
+- oracle contract: the setting `video_placement` (`window` default | `popped`) is in the snapshot's `settings`, accepted by
+  the `settings` command, changed by every placement change, kept between videos and launches, and the placement a new video
+  opens in. Preferences shows it in a row whose title or subtitle contains "Video" and "pop".
+- oracle contract: `listening-roomctl video pop-out` and `listening-roomctl video bring-back` send the placement action;
+  `listening-roomctl inspect` prints the snapshot's `video` (with `placement`).
+- oracle contract: in the window, the video's in-window controls are buttons or scales found in the main window's widget
+  tree by accessible label or tooltip: "Play" or "Pause", a seek scale (a `Gtk.Scale` named or labelled "Seek"), "Volume",
+  "Stop" and "Pop out" (labelled "Bring back" while popped); the keyboard shortcut is whatever row of `next_window.SHORTCUT_PAGES` mentions "Pop out" or "Bring back" (the probe reads its action from there).
+- oracle contract: a popped-out video lives in a toplevel of the application's own process whose title starts with
+  "Video"; closing that toplevel is the listener's close (the session sees `video` `placement` `window`). While embedded
+  there is no such toplevel and no other process opens a mapped X window for the video.
+- oracle contract: "no second decoder" is read as the number of processes holding the video file open (at most one); a
+  popped window or embedded surface may be the application's own process or one player process.
+- oracle contract: the probe's video is a local file served as a Watch URL through a patched `online_services.preview_link`
+  (kind `youtube`, url the file path) and the real `room_session.Backend.start_video`; a different fixture seam is
+  not needed.
+
+
 ## O20W: weather in situ
 
 1. Weather falls only where the painting shows open air: per-room weather masks follow
