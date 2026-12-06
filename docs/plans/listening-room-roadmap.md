@@ -39,6 +39,9 @@ tiers follow agentops routing: fast-build / standard-build / hard-build.
 | O19H | Play history marks (chosen / station / someone else), inspectable and correctable preferences | P4 (last bullet) | standard-build | O18M | wave 2 |
 | O19C | Car and phones: Android/Android Auto and Jolla playback of the P2 stream, offline pre-rendered programme download | P3 | standard-build | O18S | wave 3 (device checks by the operator) |
 | O19O | Public MCP route for claude.ai and ChatGPT: kotona.app name via cloudflared, OAuth 2.1 (Authentik first) | P4 (second half) | hard-build | O18M | wave 3 (protected appservice change: the operator confirms the exposure before it is applied) |
+| O20V | Video plays in the main window, with a Pop out toggle (operator feedback 2026-12-06) | `listening-room-feedback-2026-12-06.md` | hard-build | – | wave 1b |
+| O20W | Weather in situ: masks, depth, wind, local light (operator feedback) | same | hard-build | O20K's maps for Long chant | wave 1b |
+| O20K | Long chant at the painting's resolution, with maps in the release (operator feedback) | same | standard-build (kernel: Claude only) | – | wave 1b |
 
 ## Operations
 
