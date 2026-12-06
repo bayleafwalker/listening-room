@@ -126,4 +126,31 @@ file, logged under Acceptance revisions, never a criterion change.
 
 ## Acceptance revisions
 
-(none yet)
+### 2026-12-06, acceptance author: probe T2 measured the probe's own dialog pump (superseded, same name)
+
+- Original check: `T2 the toggle never silences the bed for more than 1.5 s`; `longest` was the largest interval between
+  polls at which a player was playing, with the clock (`last_up`) started before `set_switch`.
+- Original failure (feat/o16s 59be5bb, reported by the implementer): 2.72 s.
+- Cause (verified by reading the probe): `set_switch` blocks the main thread about 2.4 s pumping the Preferences dialog open and
+  closed, so the first poll after it always read at least that long since `last_up`, whatever the product did. The check measured the
+  probe, not a silence.
+- Fix: a sampler thread polls the players every 0.25 s from before the toggle through its end, independent of the pump; the gap is the
+  longest run of samples with no player playing. Limit (1.5 s) and name unchanged; T1 now also reads the first sample that differs.
+
+### 2026-12-06, acceptance author: O7 oracles rebound to the stereo beds (source binding: criterion 1)
+
+- Original check: `tests/test_listening_o7_oracles.py::beds()` asserted mono 16-bit WAVs from `write_assets(dir)` and every measure ran
+  on that mono signal; criterion 1 (stereo beds) makes the assertion false by design.
+- What it protected: that the shipped beds are the 2.9 beds (content, level, spectrum, events, seams, determinism, manifest).
+- New binding: the beds come from `write_assets(dir, spatial='speakers')` (stereo asserted), the mono signal every O7 measure runs on is
+  the speakers presentation's fold-down (L+R)/2, and a new test, `test_the_speakers_presentation_is_still_the_2_9_bed`, requires that
+  fold-down to correlate at 0.97 or more with the unchanged mono `render_atmospheres.render()` and sit within 1 dB of its A-weighted level.
+  No O7 threshold changed. Determinism and manifest tests are unchanged (the manifest hashes the stereo files it describes).
+
+### 2026-12-06, acceptance author: implementer edits to older suites reviewed
+
+- `test_listening_atmospheres.py`: `(1, 2, 8000, 16000)` to `(2, 2, 8000, 16000)`: only the channel count follows criterion 1; the
+  rate, width and length that test protects are unchanged. Accepted.
+- `test_listening_million.py`: `assert_called_once_with('night-drive', None)` to a check of the name and `spatial='speakers'`. Intent
+  kept (the catalogue asks `ensure` for the room's score), but the second positional (the cancel event, `None`) is no longer asserted.
+  Accepted with that gap noted; the implementer may restore it as `args[1:] in ((), (None,))`.
