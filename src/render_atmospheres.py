@@ -495,13 +495,13 @@ PROFILES = ('speakers', 'headphones')
 # louder one in the (L+R)/sqrt2 fold-down. So the steps with a delay of 0.2 ms or more carry 12 to 13 dB, and the
 # steps near the centre (0 to 3 dB) carry a delay of at most one sample, too short to cancel anything below 12 kHz.
 SPATIAL = {
-    'headphones': {'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
+    'headphones': {'match': True, 'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
                    'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .7, 'forward_db': 0.0, 'lift_db': 3.0, 'talker_db': 3.5, 'drift_db': 0.0, 'drift_beds': {'distant-thunder': -4.5}, 'wash_beds': {},
                    'forward_beds': {'train-carriage': 1.0, 'rain-glass': 2.0}, 'lift_beds': {'train-carriage': 4.0, 'fireplace': 1.5},
                    'mid_beds': {'train-carriage': .5, 'cafe-murmur': .5, 'rain-glass': .55, 'distant-thunder': .9},
-                   'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15)}, 'air': {'train-carriage': .35, 'forest-wind': .3},
+                   'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15), 'distant-thunder': (.6, .3, .1, 0, 0)}, 'air': {'train-carriage': .35, 'forest-wind': .3},
                    'talkers': ((-4.0, .17), (4.0, .17), (-2.0, .17), (2.0, .17))},
-    'speakers': {'ild': (0, .4, .8, 1.2, 1.6), 'delay_ms': (0, 0, 0, 0, 0), 'weights': (.35, .45, .2, 0, 0),
+    'speakers': {'match': False, 'ild': (0, .4, .8, 1.2, 1.6), 'delay_ms': (0, 0, 0, 0, 0), 'weights': (.35, .45, .2, 0, 0),
                  'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'forward_db': 0.0, 'lift_db': 0.0, 'talker_db': 1.5, 'drift_db': 0.0, 'drift_beds': {}, 'wash_beds': {}, 'forward_beds': {}, 'lift_beds': {}, 'mid_beds': {}, 'weights_beds': {}, 'air': {},
                  'talkers': ((-1.0, 0), (.8, 0), (-.4, 0), (.4, 0))},
 }
@@ -575,6 +575,27 @@ def place_step(np, signal, spec, rate, step):
     return place_at(np, signal, rate, math.copysign(spec['ild'][abs(step)], step), spec['delay_ms'][abs(step)])
 
 
+def match_character(np, stereo, reference, rate, limit_db=6.0):
+    """One gentle gain curve on both channels (so placement and decorrelation are untouched) that brings the long-term
+    spectrum of the mono fold-down to the reference bed's, in third-octave bands: a placed bed keeps its character."""
+    n = len(reference)
+    freqs = np.fft.rfftfreq(n, 1 / rate)
+    fold = np.abs(np.fft.rfft(stereo.mean(axis=1))) ** 2
+    want = np.abs(np.fft.rfft(reference)) ** 2
+    edges = 20 * 2 ** (np.arange(0, 40) / 3)
+    edges = edges[edges < rate / 2]
+    centres, gains = [], []
+    for low, high in zip(edges[:-1], edges[1:]):
+        band = (freqs >= low) & (freqs < high)
+        if band.any():
+            centres.append(math.sqrt(low * high))
+            gains.append(10 * math.log10(want[band].sum() / max(fold[band].sum(), 1e-30)))
+    gains = np.array(gains) - np.median(gains)
+    gains = np.clip(gains, -limit_db, limit_db)
+    curve = np.interp(np.log(np.maximum(freqs, 1.0)), np.log(centres), gains)
+    return np.stack([circular_filter(np, stereo[:, k], 10 ** (curve / 20)) for k in (0, 1)], axis=1)
+
+
 def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
     """Float stereo (n, 2) for the bed in the profile, before levelling."""
     import numpy as np
@@ -631,7 +652,11 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
         l, r = place_at(np, 10 ** (spec['talker_db'] / 20) * np.asarray(source, float), rate, ild, delay)
         left += l * sway[0]
         right += r * sway[1]
-    return np.stack([left, right], axis=1)
+    stereo = np.stack([left, right], axis=1)
+    if spec['match']:
+        reference = spatialise(identity, 'speakers', rate, seconds).mean(axis=1)
+        stereo = match_character(np, stereo, reference, rate)
+    return stereo
 
 
 def level_stereo(np, stereo, target_power, rate):
