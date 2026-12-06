@@ -154,3 +154,15 @@ file, logged under Acceptance revisions, never a criterion change.
 - `test_listening_million.py`: `assert_called_once_with('night-drive', None)` to a check of the name and `spatial='speakers'`. Intent
   kept (the catalogue asks `ensure` for the room's score), but the second positional (the cancel event, `None`) is no longer asserted.
   Accepted with that gap noted; the implementer may restore it as `args[1:] in ((), (None,))`.
+
+### 2026-12-06, acceptance author: the O7 character checks also judge the headphones presentation (source: coordinator, after the implementer's numbers)
+
+- Gap: the O7 rebind (above) bound only the speakers presentation. The implementer measured the headphones fireplace's 20 to 250 Hz power
+  fraction at 0.070 (2.9 bed 0.105, O7 floor 0.1) and nothing judged it; listeners on headphones are owed the same bed character.
+- Strengthening (no criterion weakened, nothing removed): `tests/test_listening_o7_oracles.py` now runs every O7 class a second time as
+  `Headphones<Class>`, on the headphones presentation's fold-down, with the same thresholds. Not repeated: the cross-process determinism
+  and manifest/provenance tests and `test_the_speakers_presentation_is_still_the_2_9_bed`, which are about the shipped files or the
+  speakers rebind.
+- One stated headphones-specific step, not a threshold: decorrelated channels fold (L+R)/2 about 3 dB under their own level by
+  construction, which would fail the level-sensitive O7 measures for a reason that is not character. The headphones fold-down is given
+  one gain so its power equals the channels' mean power (shape untouched). The fold-down loss itself stays judged by criterion 5.
