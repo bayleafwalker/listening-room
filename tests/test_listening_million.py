@@ -498,7 +498,8 @@ class ScoreTests(unittest.TestCase):
             self.assertIsNone(atmosphere_catalogue.find('score-../x'))
             with patch.object(room_score, 'ensure', return_value=Path(folder) / 'x.ogg') as ensure:
                 item = atmosphere_catalogue.source('score-night-drive')
-                ensure.assert_called_once_with('night-drive', None)
+                ensure.assert_called_once()     # the presentation follows the Headphones preference (speakers here)
+                self.assertEqual((ensure.call_args.args[0], ensure.call_args.kwargs), ('night-drive', {'spatial': 'speakers'}))
                 self.assertEqual(item['url'], str(Path(folder) / 'x.ogg'))
 
 

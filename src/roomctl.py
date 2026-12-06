@@ -154,7 +154,7 @@ def score_report():
     """Which room scores are made (cached) on this computer; listing never renders one."""
     import room_score
     directory = room_score.cache_directory()
-    made = sorted(path.name for path in directory.glob('*-v%d.*' % room_score.VERSION)) if directory.is_dir() else []
+    made = sorted(path.name for path in directory.glob('*-v%d*.*' % room_score.VERSION)) if directory.is_dir() else []
     return {'version': room_score.VERSION, 'cache': str(directory), 'made': made}
 
 

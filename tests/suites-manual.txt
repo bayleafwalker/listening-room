@@ -4,3 +4,4 @@
 test_listening_o7_oracles.py renders every sound bed and measures it (about 2.5 minutes of CPU); run it when a sound or the bed renderer changes
 test_listening_o8_oracles.py decodes every built room video, so it needs the built assets and ffmpeg
 test_listening_o9_scenes_oracles.py compares the built videos with a pre-O9 baseline build (LISTENING_O9_BASELINE_ASSETS); skips parts without one
+test_listening_o16s_oracles.py renders the six beds in two profiles and four scores in two (a few minutes of CPU) and measures them; run it when a bed, a score or the spatial placement changes

@@ -15,6 +15,18 @@ All notable changes are recorded here. The format follows
   tokens are refused on the LAN listener. Requests are rate-limited (`429` with `Retry-After`), and client secrets
   are read only from the environment. The listener is off unless you start it, and nothing publishes it for you.
 
+## [2.12.0] - 2026-12-06
+
+### Added
+- Spatial soundscapes: the six sound beds and the room scores are stereo. A new **Headphones** switch
+  (Preferences > Sound and output, off by default) selects the spatial presentation: events placed left and
+  right with a level and an interaural time cue, a slow orbit of whole turns per loop, wider scores. Off keeps
+  a conservative, near-mono image for speakers. Both are mono compatible: the fold-down loses no level or
+  events and has no comb filter. The beds ship in both presentations; each room score is made and cached once
+  per presentation. The speaker score is exactly the 2.9 score, so a score cached by 2.9 remains valid; the speaker
+  bed is a new stereo file with small level differences, not 2.9's mono file. Turning the switch moves a running bed or
+  score to the other presentation within seconds, without stopping it or changing anything else.
+
 ## [2.11.0] - 2026-12-06
 
 ### Added

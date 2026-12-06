@@ -42,6 +42,7 @@ let
     ps.pycairo
     ps.pillow
     ps.pyyaml
+    ps.numpy # the spatial presentation of the sound beds (render_atmospheres.py)
   ]);
   python = python3.withPackages (ps: [
     ps.pygobject3
@@ -119,7 +120,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "listening-hub";
-  version = "2.11.0";
+  version = "2.12.0";
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [

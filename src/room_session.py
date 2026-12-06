@@ -591,7 +591,7 @@ class Controller:
         # The scene opens where you are ("here"). Workspace 9 stays only when it was chosen explicitly:
         # older state stored the default without the placement_chosen mark, so that default is moved.
         self.settings = dict(placement='here', still=False, reduced_motion=False, living_light=True,
-                             pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True,
+                             pause_on_disconnect=True, duck_on_call=False, headphones=False, keep_controls=False, follow_hours=True,
                              captions=None)   # captions: True, False, or None to follow the system's screen reader
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
         # Arrival: the doorway's once-only record and the chimes switch live beside the other state, not in the
@@ -2728,7 +2728,7 @@ class Controller:
             values = dict(values)
             restore = values.pop('undo') is True
         allowed = {'placement', 'still', 'reduced_motion', 'living_light', 'preferred_output',
-                   'pause_on_disconnect', 'duck_on_call', 'preferred_display', 'display',
+                   'pause_on_disconnect', 'duck_on_call', 'headphones', 'preferred_display', 'display',
                    'lighting_sequence', 'keep_controls', 'follow_hours', 'captions', 'arrival_chimes'}
         if not isinstance(values, dict) or set(values) - allowed:
             raise SessionError('Unknown room setting')
@@ -2738,7 +2738,7 @@ class Controller:
             raise SessionError('Arrival chimes must be on or off')
         if values.get('placement', self.settings['placement']) not in ('9', 'here', 'pin', 'pip'):
             raise SessionError('Choose a supported picture location')
-        routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call') if key in values}
+        routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call', 'headphones') if key in values}
         adapter, prior_routing = None, None
         try:
             import audio_devices
@@ -2785,8 +2785,42 @@ class Controller:
                 raise
         if 'preferred_output' in values and values['preferred_output']:
             self._route_preferred()
+        if 'headphones' in values and bool(values['headphones']) != bool(previous.get('headphones')):
+            self.worker.submit(self._follow_headphones)
         self._changed()
         return {'message': 'Room preferences saved'}
+
+    def _follow_headphones(self):
+        """The Headphones switch changed while sound plays: move a running bed and a running local score to the
+        other presentation and change nothing else (levels, mute, pause, the picture and the lights stay as they
+        are). The new file is made (or found) first, so the old sound plays on until it is ready; a score being
+        made for the presentation just left is cancelled by the change itself (atmosphere_catalogue.source)."""
+        with self.lock:
+            if self.closed:
+                return
+            generation, cancel = self.generation, self.cancel
+            music = _copy((self.active or {}).get('music') or {})
+            live_music = dict(self.live.get('music') or {})
+        try:
+            audio_layers.follow_presentation(cancel)
+        except (OSError, ValueError, hub.HubError) as error:
+            with self.lock:
+                if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):
+                    self.errors['atmosphere'] = str(error)
+        if music.get('kind') == 'local' and live_music.get('status') in ('Playing', 'Paused'):
+            try:
+                self.backend.start_music(self._source({'music': music}), cancel)
+                if live_music.get('volume') is not None:
+                    self.backend.music_control('volume', live_music['volume'])
+                if live_music.get('muted'):
+                    self.backend.music_control('muted', True)
+                if live_music.get('status') == 'Paused':
+                    self.backend.music_control('pause')
+            except (OSError, ValueError, hub.HubError) as error:
+                with self.lock:
+                    if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):
+                        self.errors['music'] = str(error)
+        self.refresh()
 
     def _set_policy_status(self, state):
         changed = state != self.policy_status
