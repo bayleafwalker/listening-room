@@ -12,21 +12,16 @@ import functools
 import math
 import os
 from pathlib import Path
-import random
+
+import room_weather
 
 PHASES = ('night', 'dawn', 'golden-morning', 'day', 'golden-evening', 'dusk')
 SEASONS = ('winter', 'spring', 'summer', 'autumn')
-MAX_PARTICLES = 60
 MAX_ALPHA = .45
-
-# Rooms whose painting is outdoors: their weather falls in the upper sky, whatever their tuning
-# marks (Finnish discoveries' chimney smoke is not its sky). Elsewhere weather falls only in the
-# tuning's cloud regions. Rain regions never get weather: a window that already shows rain gets
-# no snow, petals or fireflies on top of it. A room with neither gets no weather.
-# Checked by eye against each painting: open sky only, clear of the tree crowns.
-OUTDOOR = {'northern-quiet': ((0.15, 0.0, 0.95, 0.36),), 'finnish-discoveries': ((0.6, 0.0, 1.0, 0.45),),
-           'scene-long-chant-ritual': ((0.0, 0.06, 1.0, 0.30),)}
-SKY_KINDS = ('cloud',)
+# Weather falls in each painting's own open air (room_weather.py); its ceiling comes from a frame budget.
+MAX_PARTICLES = room_weather.MAX_PARTICLES          # the ceiling at 3440x1440, set by FRAME_BUDGET_MS
+FRAME_BUDGET_MS = room_weather.FRAME_BUDGET_MS      # the weather's draw budget per frame at 3440x1440
+FIREFLY_MAX_HZ = room_weather.FIREFLY_MAX_HZ
 
 
 # -- where: the timezone's reference place ------------------------------------------------
@@ -283,79 +278,25 @@ def weather(season, phase):
     return 'fireflies' if phase in ('night', 'dusk', 'golden-evening') else None
 
 
-def sky_regions(room_id, effects=None):
-    """Normalised image rectangles (x0, y0, x1, y1) where weather may fall."""
-    room_id = (room_id or '').removeprefix('room-')
-    if room_id in OUTDOOR:
-        return list(OUTDOOR[room_id])
-    if effects is None:
-        try:
-            import visual_scenes
-            effects = visual_scenes.SCENES.get('room-' + room_id, {}).get('effects') or []
-        except Exception:   # noqa: BLE001 - weather is decoration; never fail a room for it
-            effects = []
-    regions = [tuple(float(v) for v in effect['rect']) for effect in effects
-               if effect.get('kind') in SKY_KINDS and len(effect.get('rect') or ()) == 4]
-    return [r for r in regions if r[2] > r[0] and r[3] > r[1]]
+def sky_regions(room_id):
+    """Bounding boxes (x0, y0, x1, y1, painting units) of the view's open air; [] when it has no weather."""
+    maps = room_weather.maps_for(_view_id(room_id))
+    return maps.regions() if maps is not None else []
 
 
-PARTICLE_STYLE = {
-    # count per unit area of sky (capped), size (fraction of the frame height), colour, speed (sky heights per second)
-    'snow': {'density': 420, 'size': (0.0018, 0.0046), 'colour': (0.96, 0.97, 1.0), 'alpha': (0.55, 0.9), 'speed': (0.035, 0.07)},
-    'leaves': {'density': 140, 'size': (0.004, 0.008), 'colour': (0.86, 0.46, 0.16), 'alpha': (0.6, 0.85), 'speed': (0.05, 0.09)},
-    'petals': {'density': 160, 'size': (0.003, 0.006), 'colour': (1.0, 0.80, 0.86), 'alpha': (0.5, 0.8), 'speed': (0.025, 0.05)},
-    'fireflies': {'density': 120, 'size': (0.0022, 0.004), 'colour': (1.0, 0.92, 0.48), 'alpha': (0.0, 0.95), 'speed': (0.0, 0.0)},
-}
-FIREFLY_MAX_HZ = 0.8
+def _view_id(room_id):
+    room_id = room_id or ''
+    return room_id if room_id.startswith(('room-', 'scene-')) else ('room-' + room_id if room_id else '')
 
 
-def particle_seeds(kind, regions, seed=7):
-    """Stable per-particle parameters; at most MAX_PARTICLES in all."""
-    if kind not in PARTICLE_STYLE or not regions:
-        return []
-    style = PARTICLE_STYLE[kind]
-    rng = random.Random('%s:%d' % (kind, seed))
-    areas = [(r[2] - r[0]) * (r[3] - r[1]) for r in regions]
-    wanted = [max(3, round(style['density'] * a)) for a in areas]
-    total = sum(wanted)
-    if total > MAX_PARTICLES:
-        wanted = [max(1, w * MAX_PARTICLES // total) for w in wanted]
-        while sum(wanted) > MAX_PARTICLES:
-            wanted[wanted.index(max(wanted))] -= 1
-    seeds = []
-    for index, count in enumerate(wanted):
-        for _ in range(count):
-            seeds.append({'region': index, 'x': rng.random(), 'y': rng.random(),
-                          'size': rng.uniform(*style['size']), 'alpha': rng.uniform(*style['alpha']),
-                          'speed': rng.uniform(*style['speed']) if style['speed'][1] else 0.0,
-                          'sway': rng.uniform(0.004, 0.02), 'rate': rng.uniform(0.15, FIREFLY_MAX_HZ),
-                          'phase': rng.random() * math.tau})
-    return seeds
-
-
-def particles(kind, regions, t, seeds=None):
-    """Particle positions at time t (s): (x, y, radius, alpha, region) in normalised image units.
-
-    Every particle stays inside its region; the drawing clips to the region as well."""
-    seeds = particle_seeds(kind, regions) if seeds is None else seeds
-    style = PARTICLE_STYLE.get(kind)
-    out = []
-    for p in seeds:
-        x0, y0, x1, y1 = regions[p['region']]
-        w, h = x1 - x0, y1 - y0
-        if kind == 'fireflies':
-            u = (p['x'] + 0.04 * math.sin(t * 0.21 + p['phase'])) % 1
-            v = (p['y'] + 0.05 * math.sin(t * 0.17 + 2 * p['phase'])) % 1
-            # A slow glow: at most FIREFLY_MAX_HZ, never a flash.
-            alpha = p['alpha'] * (0.5 - 0.5 * math.cos(math.tau * p['rate'] * t + p['phase'])) ** 2
-        else:
-            # Constant speed in absolute units, so small windows and wide skies fall alike.
-            v = (p['y'] + p['speed'] * t / max(h, 0.05)) % 1
-            u = (p['x'] + p['sway'] / max(w, 0.02) * math.sin(t * 0.6 + p['phase'])
-                 + (0.25 * v if kind in ('leaves', 'petals') else 0)) % 1
-            alpha = p['alpha'] * min(1.0, v * 8, (1 - v) * 8)   # fade in at the top, out at the bottom
-        out.append((x0 + u * w, y0 + v * h, p['size'], alpha, p['region']))
-    return out
+@functools.lru_cache(maxsize=8)
+def weather_for(view_id, kind):
+    """The particles of a kind in a view's open air, or None."""
+    maps = room_weather.maps_for(view_id) if kind else None
+    if maps is None:
+        return None
+    weather = room_weather.Weather(maps, kind)
+    return weather if weather.count else None
 
 
 def cover_rect(image_w, image_h, widget_w, widget_h, focal=(.5, .42)):
@@ -365,10 +306,22 @@ def cover_rect(image_w, image_h, widget_w, widget_h, focal=(.5, .42)):
     return -(draw_w - widget_w) * focal[0], -(draw_h - widget_h) * focal[1], draw_w, draw_h
 
 
-def compose(image, phase, season=None, room_id=None, t=0.0, regions=None):
-    """Pillow rendition of what the window draws (tests and evidence). Returns a new RGB image."""
+def compose(image, phase, season=None, room_id=None, t=0.0, particles=None):
+    """Pillow rendition of what the window draws (tests, evidence, the contact sheet). Returns a new RGB image.
+
+    The weather is drawn first and the hour's grade over it, so particles take the grade as the painting does.
+    particles: a room_weather.Weather to draw instead of the room's own season's."""
     from PIL import Image, ImageDraw
-    base = image.convert('RGBA')
+    if particles is None and season:
+        particles = weather_for(_view_id(room_id), weather(season, phase))
+    base = image.convert('RGB')
+    if particles is not None:
+        box = room_weather.painting_box(base.width, base.height, particles.maps.aspect)
+        # The local light comes from the image given, blurred: the painting as it is drawn here.
+        x, y, w, h = box
+        light = room_weather.light_from_image(base.crop((round(x), round(y), round(x + w), round(y + h))))
+        base = room_weather.composite(base, room_weather.render_layer(particles, t, base.size, box, light))
+    base = base.convert('RGBA')
     w, h = base.size
     layer = Image.new('RGBA', base.size, (0, 0, 0, 0))
     look = grade(phase)
@@ -384,30 +337,15 @@ def compose(image, phase, season=None, room_id=None, t=0.0, regions=None):
             draw.line([(0, y), (w, y)], fill=(int(r * 255), int(g * 255), int(b * 255), int(a * 255 * (1 - y / stop))))
         layer = Image.alpha_composite(layer, top)
     if look['vignette']:
-        vignette = Image.new('L', base.size, 0)
-        px = vignette.load()
+        import numpy as np
+        # The 2.9.2 per-pixel formula in float64 with int() truncation, so the grade stays byte-identical.
         cx, cy = w / 2, h / 2
-        for y in range(0, h):
-            for x in range(0, w):
-                d = math.hypot((x - cx) / cx, (y - cy) / cy) / math.sqrt(2)
-                px[x, y] = int(255 * look['vignette'] * max(0.0, (d - 0.45) / 0.55))
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+        d = np.hypot((xx - cx) / cx, (yy - cy) / cy) / math.sqrt(2)
+        alpha = (255 * look['vignette'] * np.maximum(0.0, (d - 0.45) / 0.55)).astype(np.uint8)
+        vignette = Image.fromarray(alpha)
         layer = Image.alpha_composite(layer, Image.merge('RGBA', (vignette.point(lambda _v: 0),) * 3 + (vignette,)))
-    out = Image.alpha_composite(base, layer)
-    kind = weather(season, phase) if season else None
-    regions = sky_regions(room_id) if regions is None else regions
-    if kind and regions:
-        dots = Image.new('RGBA', base.size, (0, 0, 0, 0))
-        draw = ImageDraw.Draw(dots)
-        r, g, b = PARTICLE_STYLE[kind]['colour']
-        for x, y, size, alpha, region in particles(kind, regions, t):
-            x0, y0, x1, y1 = regions[region]
-            radius = size * h
-            cx, cy = x * w, y * h
-            box = [max(cx - radius, x0 * w), max(cy - radius, y0 * h), min(cx + radius, x1 * w - 1), min(cy + radius, y1 * h - 1)]
-            if box[2] > box[0] and box[3] > box[1]:
-                draw.ellipse(box, fill=(int(r * 255), int(g * 255), int(b * 255), int(alpha * 255)))
-        out = Image.alpha_composite(out, dots)
-    return out.convert('RGB')
+    return Image.alpha_composite(base, layer).convert('RGB')
 
 
 def inspect(now=None, zone=None):

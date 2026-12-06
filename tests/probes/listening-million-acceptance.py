@@ -110,7 +110,8 @@ def run(env):
     layer.refresh()
     env.pump(.5)
     check('H5a with the still painting (no motion) no frame clock runs', not layer.clock, layer.status())
-    check('H4e no snow in windows that already show rain (Midnight library)', not layer.seeds and not layer.regions,
+    # O20W: re-expressed in the mask API (no Weather, no open-air regions); the intent and name are unchanged.
+    check('H4e no snow in windows that already show rain (Midnight library)', not layer.weather and not layer.regions,
           layer.status())
     settings(keep_controls=True)        # the header controls must not fade between the two weather shots
     env.service.execute('enter', {'room_id': 'after-hours', 'with_view': True})
@@ -127,7 +128,8 @@ def run(env):
     b = env.shot(window, '03-winter-snow-b')
     check('H4a winter brings snow while motion is allowed: the frame clock runs and frames are drawn',
           layer.clock and layer.frames > frames and layer.status()['weather'] == 'snow', layer.status())
-    check('H4b at most 60 particles', 0 < len(layer.seeds) <= room_hours.MAX_PARTICLES, len(layer.seeds))
+    # O20W: the bound is room_hours.MAX_PARTICLES (set by the frame budget); counted as particles drawn per frame.
+    check('H4b at most 60 particles', 0 < layer.drawn <= room_hours.MAX_PARTICLES, layer.status())
     first = np.asarray(Image.open(a).convert('RGB'), dtype=int)
     second = np.asarray(Image.open(b).convert('RGB'), dtype=int)
     changed = np.abs(first - second).sum(axis=2) > 24

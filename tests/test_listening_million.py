@@ -219,100 +219,124 @@ class GradeTests(unittest.TestCase):
 
 
 class WeatherTests(unittest.TestCase):
-    """4. Weather in the right places."""
+    """4. Weather in the right places.
+
+    R2 (O20W, docs/plans/listening-room-feedback-2026-12-06.md): weather falls in each painting's open-air mask
+    (room_weather.py) instead of rectangles, and its ceiling comes from a frame budget instead of 60. The
+    criteria are unchanged: weather only in the painting's own sky and windows, never where rain already falls,
+    bounded, fireflies glowing slowly."""
+
+    @staticmethod
+    def open_air(view_id, size):
+        import room_weather
+        from PIL import ImageFilter
+        maps = room_weather.maps_for(view_id)
+        mask = Image.fromarray((maps.open > 0).astype(np.uint8) * 255).resize(size, Image.Resampling.BILINEAR)
+        return np.asarray(mask.point(lambda v: 255 if v else 0).filter(ImageFilter.MaxFilter(3))) > 0
 
     def test_regions_come_from_the_paintings_own_skies(self):
         lounge = room_hours.sky_regions('room-after-hours')
-        self.assertEqual(lounge, [(0.23, 0.02, 0.76, 0.34)])              # its tuned cloud sky
+        self.assertEqual(len(lounge), 1)
+        x0, y0, x1, y1 = lounge[0]
+        self.assertTrue(x0 > .16 and y0 == 0 and y1 < .9, lounge)                # clear of the building on the left
         self.assertEqual(room_hours.sky_regions('room-velvet-circuit'), [])   # a windowless lounge
-        self.assertEqual(room_hours.sky_regions('room-northern-quiet'), list(room_hours.OUTDOOR['northern-quiet']))
+        self.assertTrue(room_hours.sky_regions('room-northern-quiet'))
         self.assertTrue(room_hours.sky_regions('scene-long-chant-ritual'))
 
     def test_outdoor_sky_overrides_tuning_smoke(self):
         # Finnish discoveries tunes chimney smoke; its weather belongs in the open sky, not above the chimney.
         import visual_scenes
         effects = visual_scenes.SCENES['room-finnish-discoveries']['effects']
-        self.assertIn('smoke', [effect['kind'] for effect in effects])
-        self.assertEqual(room_hours.sky_regions('room-finnish-discoveries'),
-                         list(room_hours.OUTDOOR['finnish-discoveries']))
+        smoke = next(effect['rect'] for effect in effects if effect['kind'] == 'smoke')
+        mask = self.open_air('room-finnish-discoveries', (1440, 810))
+        x0, y0, x1, y1 = smoke
+        self.assertFalse(mask[int(y0 * 810):int(y1 * 810), int(x0 * 1440):int(x1 * 1440)].any())
+        self.assertTrue(mask[:int(.3 * 810), int(.8 * 1440):].mean() > .8)  # the open sky over the lake
 
     def test_no_weather_where_the_scene_already_shows_rain(self):
+        import room_weather
+        import visual_scenes
         for room in ('room-midnight-library', 'room-night-drive'):
-            import visual_scenes
             self.assertIn('rain', [effect['kind'] for effect in visual_scenes.SCENES[room]['effects']])
             self.assertEqual(room_hours.sky_regions(room), [], room)
-        rainy = [{'kind': 'rain', 'rect': (0.1, 0.1, 0.4, 0.5)}, {'kind': 'cloud', 'rect': (0.5, 0.0, 0.9, 0.3)}]
-        self.assertEqual(room_hours.sky_regions('room-somewhere', rainy), [(0.5, 0.0, 0.9, 0.3)])
+        # Any painting: the tuning's rain rectangles are taken out of its open air.
+        with patch.dict(visual_scenes.SCENES, {'room-somewhere': {'effects': [{'kind': 'rain', 'rect': (0.1, 0.1, 0.4, 0.5)}]}}):
+            cleared = room_weather._without_rain('room-somewhere', np.ones((90, 160), np.float32))
+        self.assertFalse(cleared[int(.1 * 90):int(.5 * 90), int(.1 * 160):int(.4 * 160)].any())
+        self.assertTrue(cleared[:, int(.5 * 160):].all())
         self.assertEqual(room_hours.sky_regions('scene-somebody-elses'), [])
         self.assertEqual(room_hours.sky_regions(None), [])
 
     def test_particles_never_leave_their_regions(self):
-        image = scene()
-        regions = [(0.45, 0.1, 0.7, 0.55), (0.0, 0.0, 0.2, 0.2)]
-        w, h = image.size
-        mask = np.zeros((h, w), bool)
-        for x0, y0, x1, y1 in regions:
-            mask[int(y0 * h):math.ceil(y1 * h), int(x0 * w):math.ceil(x1 * w)] = True
+        import visual_scenes
+        view = 'room-after-hours'
+        image = Image.open(Path(room_hours.__file__).parent / 'artwork' / visual_scenes.SCENES[view]['plate']).convert('RGB')
+        image = image.resize((960, 540))
+        mask = self.open_air(view, image.size)
         for season in ('winter', 'autumn', 'spring', 'summer'):
             phase = 'night' if season == 'summer' else 'day'
             plain = np.asarray(room_hours.compose(image, phase), dtype=int)
             for t in (0.0, 3.7, 41.2):
-                weathered = np.asarray(room_hours.compose(image, phase, season, t=t, regions=regions), dtype=int)
+                weathered = np.asarray(room_hours.compose(image, phase, season, view, t=t), dtype=int)
                 changed = np.abs(weathered - plain).sum(axis=2) > 0
                 self.assertFalse((changed & ~mask).any(), (season, t))
-                if season == 'winter':
-                    self.assertTrue(changed.any())
+                self.assertTrue(changed.any(), (season, t))
 
     def test_the_window_draw_path_never_leaves_its_regions(self):
-        """Zero tolerance on the real HoursLayer._weather: every rectangle it draws lies in its region's
-        place in the widget, for a cropped (cover-fit) painting, every weather kind and many instants."""
+        """The real HoursLayer._weather: every particle is drawn inside a mask node whose mask is its layer's
+        open air, placed exactly where the painting is drawn, for a cropped (cover-fit) painting, every kind."""
         from types import SimpleNamespace
         import next_hours
+        import room_weather
 
         class Recorder:
             def __init__(self):
-                self.rects = []
-            def push_rounded_clip(self, rounded):
-                self.rects.append(('clip', rounded.bounds))
-            def append_color(self, _color, rect):
-                self.rects.append(('fill', rect))
+                self.stack, self.masks, self.sprites, self.frame = [], [], 0, None
+            def push_mask(self, _mode):
+                self.stack.append('mask-source')
+            def append_scaled_texture(self, texture, _filter, rect):
+                self.masks.append((texture, (rect.get_x(), rect.get_y(), rect.get_width(), rect.get_height())))
+            def append_texture(self, _texture, _rect):
+                assert self.stack == ['content'], self.stack
+                self.sprites += 1
             def pop(self):
-                pass
+                if self.stack[-1] == 'mask-source':
+                    self.stack[-1] = 'content'
+                else:
+                    self.stack.pop()
 
-        regions = [(0.45, 0.1, 0.7, 0.55), (0.0, 0.0, 0.2, 0.2), (0.9, 0.85, 1.0, 1.0)]
         paintable = SimpleNamespace(get_intrinsic_aspect_ratio=lambda: 16 / 9)
-        for kind in room_hours.PARTICLE_STYLE:
-            for width, height in ((1200, 800), (700, 900)):
-                ox, oy, dw, dh = room_hours.cover_rect(16 / 9, 1, width, height, (.5, .42))
-                boxes = [(ox + x0 * dw, oy + y0 * dh, ox + x1 * dw, oy + y1 * dh) for x0, y0, x1, y1 in regions]
-                for t in np.linspace(0, 90, 23):
-                    layer = SimpleNamespace(scene=SimpleNamespace(picture=SimpleNamespace(paintable=paintable, focal=(.5, .42))),
-                                            kind=kind, regions=regions, seeds=room_hours.particle_seeds(kind, regions),
-                                            started=time.monotonic() - t, frames=0)
+        for view in ('room-after-hours', 'room-wizard-valley', 'scene-long-chant-ritual'):
+            for kind in room_weather.KINDS:
+                weather = room_hours.weather_for(view, kind)
+                for width, height in ((1200, 800), (700, 900)):
+                    layer = next_hours.HoursLayer.__new__(next_hours.HoursLayer)
+                    namespace = SimpleNamespace(scene=SimpleNamespace(picture=SimpleNamespace(paintable=paintable, focal=(.5, .42))),
+                                                weather=weather, started=time.monotonic() - 17, frames=0, drawn=0)
+                    namespace.painting_box = lambda w, h, ns=namespace: next_hours.HoursLayer.painting_box(ns, w, h)
                     recorder = Recorder()
-                    next_hours.HoursLayer._weather(layer, recorder, width, height)
-                    for _what, rect in recorder.rects:
-                        x0, y0 = rect.get_x(), rect.get_y()
-                        x1, y1 = x0 + rect.get_width(), y0 + rect.get_height()
-                        # 1e-3 px: Graphene stores float32; no pixel can spill.
-                        self.assertTrue(any(a - 1e-3 <= x0 and x1 <= c + 1e-3 and b - 1e-3 <= y0 and y1 <= d + 1e-3
-                                            for a, b, c, d in boxes), (kind, width, t, (x0, y0, x1, y1)))
-                    self.assertEqual(layer.frames, 1)
+                    next_hours.HoursLayer._weather(namespace, recorder, width, height)
+                    ox, oy, dw, dh = room_hours.cover_rect(16 / 9, 1, width, height, (.5, .42))
+                    px, py, pw, ph = room_weather.painting_box(dw, dh, weather.maps.aspect)
+                    for _texture, rect in recorder.masks:
+                        np.testing.assert_allclose(rect, (ox + px, oy + py, pw, ph), atol=1e-3)
+                    self.assertEqual(recorder.stack, [])
+                    self.assertGreater(recorder.sprites, 0, (view, kind))
+                    self.assertEqual(namespace.frames, 1)
 
     def test_particle_counts_are_bounded_and_fireflies_glow_slowly(self):
-        huge = [(0, 0, 1, 1)] * 6
-        for kind in room_hours.PARTICLE_STYLE:
-            seeds = room_hours.particle_seeds(kind, huge)
-            self.assertLessEqual(len(seeds), room_hours.MAX_PARTICLES, kind)
-            for x, y, _size, alpha, region in room_hours.particles(kind, huge, 12.3, seeds):
-                x0, y0, x1, y1 = huge[region]
-                self.assertTrue(x0 <= x <= x1 and y0 <= y <= y1)
-                self.assertTrue(0 <= alpha <= 1)
-        seeds = room_hours.particle_seeds('fireflies', [(0, 0, 1, 1)])
-        self.assertTrue(all(p['rate'] <= 1.0 for p in seeds))
+        import room_weather
+        maps = room_weather.Maps(np.ones((300, 400), np.float32), np.ones((8, 8), np.float32), name='everywhere')
+        for kind in room_weather.KINDS:
+            weather = room_weather.Weather(maps, kind)
+            for t in np.linspace(0, 120, 61):
+                drawn = sum(len(items) for _, items in weather.records(t, (0, 0, 3440, 1440)))
+                self.assertLessEqual(drawn, room_weather.ceiling(kind), (kind, t))
+        weather = room_weather.Weather(maps, 'fireflies')
+        self.assertTrue(all((layer['rate'] <= 1.0).all() for layer in weather.layers))
         # Rises per second of any firefly's glow, sampled at 50 Hz over 20 s: never above 1 (WCAG allows 3).
         times = np.arange(0, 20, .02)
-        traces = np.array([[p[3] for p in room_hours.particles('fireflies', [(0, 0, 1, 1)], t, seeds)] for t in times])
+        traces = np.array([np.concatenate([weather.positions(layer, t)[4] for layer in weather.layers]) for t in times])
         for trace in traces.T:
             rises = np.sum((trace[1:] > trace[:-1]) & (np.diff(np.sign(np.diff(trace)), prepend=0) > 0))
             self.assertLessEqual(rises / 20, 1.0)

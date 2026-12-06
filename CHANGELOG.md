@@ -5,6 +5,21 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Weather in situ: snow, leaves, petals and fireflies fall only where each painting shows open air,
+  following its sky, windows and panes and stopping at frames, mullions, railings, branches, lamps and
+  figures (per-room masks, derived from hand-shaped polygons and the painting itself, in `src/weather/`).
+  They fall in four depth layers (far flakes small, slow, dim and soft; near flakes large, defocused and
+  motion-blurred), hidden behind nearer painted surfaces, drift with one slowly gusting wind and sway at
+  their own pace; leaves and petals tumble. Particles take the painting's local light and the hour's
+  grade, enter past the top of their opening or fade in with a gust, and the fall thins and thickens
+  slowly. WorldWindow scenes use their release's sky, envelope and depth maps; Long chant bundles its
+  release's maps (`src/bundled_scenes/long-chant-ritual/{sky,envelope,depth}.png`), so its weather falls
+  only in its open sky.
+- The weather's particle ceiling is set by a frame budget (4 ms of the window's thread per frame at
+  3440×1440, 20 frames a second) instead of 60. The hour layer's status reports the particles simulated
+  and drawn and where the maps came from.
+
 ## [2.9.2] - 2026-12-05
 
 ### Fixed

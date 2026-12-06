@@ -189,6 +189,8 @@ stdenvNoCC.mkDerivation {
     cp src/*.py src/catalogue.json "$out/share/listening-hub/"
     cp -r assets "$out/share/listening-hub/"
     cp -r src/scene_tuning "$out/share/listening-hub/"
+    # The rooms' weather maps (open air and depth), derived by weather_masks.py from src/weather/rooms.json.
+    cp -r src/weather "$out/share/listening-hub/"
     # Bundled scenes ship with the source tree, not the rendered assets, so changing one
     # never invalidates the expensive room render.
     cp -r src/bundled_scenes "$out/share/listening-hub/"
