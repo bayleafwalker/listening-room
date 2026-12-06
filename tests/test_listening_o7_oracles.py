@@ -28,6 +28,8 @@ import render_atmospheres as render
 R = render.RATE
 IDS = [item['id'] for item in catalogue.SOUNDS]
 _cache = {}
+PROFILE = 'speakers'      # O16S: which presentation's fold-down the measures run on (the Headphones* classes switch it)
+_caches = {}
 
 
 def beds():
@@ -42,13 +44,19 @@ def beds():
     if not _cache:
         tmp = tempfile.TemporaryDirectory()
         _cache['tmp'] = tmp
-        _cache['manifest'] = render.write_assets(tmp.name, spatial='speakers')   # O16S: the conservative presentation
+        _cache['manifest'] = render.write_assets(tmp.name, spatial=PROFILE)   # O16S: the presentation under test
         for identity in IDS:
             with wave.open(str(Path(tmp.name) / 'atmospheres' / (identity + '.wav'))) as w:
                 assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (2, 2, R)    # stereo since O16S
                 pcm = np.frombuffer(w.readframes(w.getnframes()), '<i2').astype(float).reshape(-1, 2) / 32768
                 _cache['stereo-' + identity] = pcm
-                _cache[identity] = pcm.mean(axis=1)    # the mono fold-down: what every measure below was written for
+                fold = pcm.mean(axis=1)    # the mono fold-down: what every measure below was written for
+                if PROFILE == 'headphones':
+                    # Decorrelated channels fold 3 dB under their own level by construction; the level-sensitive
+                    # measures judge the bed's character, so the fold gets the channels' mean power back (one gain,
+                    # no change of shape). Fold-down loss itself is judged by the o16s suite (criterion 5).
+                    fold = fold * np.sqrt(np.mean(pcm ** 2) / np.mean(fold ** 2))
+                _cache[identity] = fold
     return _cache
 
 
@@ -640,6 +648,38 @@ class SeamClippingLoudnessDeterminism(unittest.TestCase):
             x = np.array(render.render(identity, rate=8000, seconds=4), float) / 32768
             self.assertEqual(len(x), 32000)
             self.assertLess(np.abs(x).max(), .75)
+
+
+# O16S revision 2026-12-06 (coordinator, after the implementer's headphones numbers): every character check above
+# runs a second time on the headphones presentation's fold-down, with the same thresholds. Not repeated, being about the
+# shipped files or the speakers rebind only: the cross-process determinism and manifest tests and the "still the 2.9 bed" test.
+_SPEAKERS_ONLY = {'test_output_is_deterministic_across_processes_and_hash_seeds',
+                  'test_catalogue_ids_files_license_and_provenance_are_unchanged',
+                  'test_the_speakers_presentation_is_still_the_2_9_bed'}
+
+
+def _headphones_variant(base):
+    def setUp(self):
+        global _cache, PROFILE
+        PROFILE = 'headphones'
+        _cache = _caches.setdefault('headphones', {})
+
+    def tearDown(self):
+        global _cache, PROFILE
+        PROFILE = 'speakers'
+        _cache = _caches.setdefault('speakers', {})
+    members = {'setUp': setUp, 'tearDown': tearDown, '__doc__': 'The O7 measures on the headphones presentation.'}
+    for name in dir(base):
+        if name.startswith('test') and name in _SPEAKERS_ONLY:
+            members[name] = None
+    return type('Headphones' + base.__name__, (base,), members)
+
+
+_caches['speakers'] = _cache
+for _base in [c for c in list(globals().values()) if isinstance(c, type) and issubclass(c, unittest.TestCase)
+              and c.__module__ == __name__]:
+    globals()['Headphones' + _base.__name__] = _headphones_variant(_base)
+del _base
 
 
 if __name__ == '__main__':
