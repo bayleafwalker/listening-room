@@ -259,11 +259,8 @@ class WeatherTests(unittest.TestCase):
         for room in ('room-midnight-library', 'room-night-drive'):
             self.assertIn('rain', [effect['kind'] for effect in visual_scenes.SCENES[room]['effects']])
             self.assertEqual(room_hours.sky_regions(room), [], room)
-        # Any painting: the tuning's rain rectangles are taken out of its open air.
-        with patch.dict(visual_scenes.SCENES, {'room-somewhere': {'effects': [{'kind': 'rain', 'rect': (0.1, 0.1, 0.4, 0.5)}]}}):
-            cleared = room_weather._without_rain('room-somewhere', np.ones((90, 160), np.float32))
-        self.assertFalse(cleared[int(.1 * 90):int(.5 * 90), int(.1 * 160):int(.4 * 160)].any())
-        self.assertTrue(cleared[:, int(.5 * 160):].all())
+            # Their windows get no authored open air at all.
+            self.assertFalse((room_weather.WEATHER_DIR / (room.removeprefix('room-') + '-open.png')).exists(), room)
         self.assertEqual(room_hours.sky_regions('scene-somebody-elses'), [])
         self.assertEqual(room_hours.sky_regions(None), [])
 

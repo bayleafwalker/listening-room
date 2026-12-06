@@ -4,8 +4,6 @@ The outcome's acceptance oracles are test_listening_o20w_oracles.py; these pin t
 reproducible maps, depth layers, shared wind, sway, tumbling, local light, entries and gusts,
 release maps, and the frame budget.
 """
-import hashlib
-import json
 import math
 from pathlib import Path
 import sys
@@ -32,7 +30,11 @@ def plain_maps(depth=None, light=None, name='plain'):
 
 class MapsTests(unittest.TestCase):
     def test_committed_maps_match_their_derivation(self):
-        import weather_masks
+        import importlib.util
+        path = Path(__file__).resolve().parents[1] / 'scripts' / 'weather-masks.py'
+        spec = importlib.util.spec_from_file_location('weather_masks', path)
+        weather_masks = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(weather_masks)
         self.assertEqual(weather_masks.main(['--check']), 0)
 
     def test_every_room_with_open_air_has_maps_and_the_rest_have_none(self):
@@ -67,41 +69,42 @@ class MapsTests(unittest.TestCase):
         self.assertAlmostEqual(h, 1440 / (1915 / 821))
         self.assertAlmostEqual(y, (810 - h) / 2)
 
-    def test_a_scene_uses_its_release_maps_and_checks_listed_digests(self):
-        size = (240, 100)
+    def test_a_scene_uses_its_release_maps_beside_its_still(self):
         envelope = np.zeros((100, 240), np.uint8)
         envelope[:40] = 255
         sky = np.zeros_like(envelope)
-        sky[:20] = 255
-        depth = np.tile(np.linspace(65535, 0, 100, dtype=np.uint16)[:, None], (1, 240))
+        sky[:60] = 255
+        depth = np.tile(np.linspace(0, 255, 100).astype(np.uint8)[:, None], (1, 240))      # 255 nearest
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root) / 'demo'
-            (directory / 'maps').mkdir(parents=True)
-            Image.fromarray(envelope).save(directory / 'maps' / 'envelope.png')
-            Image.fromarray(sky).save(directory / 'maps' / 'sky.png')
-            Image.fromarray(depth).save(directory / 'maps' / 'depth.png')
+            directory.mkdir()
             Image.new('RGB', (1440, 810), (90, 90, 120)).save(directory / 'still.png')
-            (directory / 'provenance.json').write_text(json.dumps({'scene': 'demo'}))
+            self.assertIsNone(room_weather.scene_maps(directory, 'scene-demo'))       # no maps: no weather
+            Image.fromarray(envelope).save(directory / 'envelope.png')
+            self.assertIsNone(room_weather.scene_maps(directory, 'scene-demo'))       # never the envelope alone
+            Image.fromarray(sky).save(directory / 'sky.png')
+            Image.fromarray(depth).save(directory / 'depth.png')
             maps = room_weather.scene_maps(directory, 'scene-demo')
             self.assertEqual(maps.source, 'release')
-            self.assertEqual((maps.width, maps.height), size)
-            self.assertFalse((maps.open[60:] > 0).any())
-            self.assertGreater(maps.depth[0].mean(), .95)
+            self.assertEqual((maps.width, maps.height), (240, 100))
+            self.assertTrue((maps.open[:35] > .9).all())
+            self.assertFalse((maps.open[45:] > 0).any())                 # sky within the envelope
+            self.assertGreater(maps.depth[0].mean(), .95)                 # 0 near .. 1 far inside
             self.assertLess(maps.depth[-1].mean(), .05)
-            listed = {'maps': {'envelope': {'file': 'maps/envelope.png',
-                                            'sha256': hashlib.sha256(b'something else').hexdigest()}}}
-            (directory / 'provenance.json').write_text(json.dumps(listed))
-            self.assertIsNone(room_weather.scene_maps(directory, 'scene-demo'))
-            digest = hashlib.sha256((directory / 'maps' / 'envelope.png').read_bytes()).hexdigest()
-            listed['maps']['envelope']['sha256'] = digest
-            (directory / 'provenance.json').write_text(json.dumps(listed))
-            self.assertIsNotNone(room_weather.scene_maps(directory, 'scene-demo'))
 
-    def test_long_chant_falls_back_until_its_release_ships_maps(self):
+    def test_large_release_maps_are_worked_at_a_bounded_width(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / 'demo'
+            directory.mkdir()
+            sky = np.zeros((1600, 4000), np.uint8)
+            sky[:800] = 255
+            Image.fromarray(sky).save(directory / 'sky.png')
+            maps = room_weather.scene_maps(directory, 'scene-demo')
+            self.assertEqual((maps.width, maps.height), (room_weather.WORKING_WIDTH, 768))
+
+    def test_long_chant_uses_its_bundled_release_maps(self):
         maps = room_weather.maps_for('scene-long-chant-ritual')
-        directory = Path(room_weather.__file__).parent / 'bundled_scenes' / 'long-chant-ritual'
-        has_maps = any((directory / sub / 'envelope.png').is_file() for sub in ('.', 'maps', 'maps/shared'))
-        self.assertEqual(maps.source, 'release' if has_maps else 'fallback')
+        self.assertEqual(maps.source, 'release')
 
 
 class MotionTests(unittest.TestCase):
@@ -169,31 +172,26 @@ class MotionTests(unittest.TestCase):
             for b in range(a + 1, len(seen)):
                 self.assertLess(np.mean(seen[a] == seen[b]), .05)      # no instant repeats another
 
-    def test_particles_enter_from_above_the_mask_and_gusts_fade_slowly(self):
+    def test_falls_restart_above_the_mask_and_gusts_fade_slowly(self):
         maps = room_weather.maps_for('room-atomic-lounge')
         weather = room_weather.Weather(maps, 'snow')
         step = .05
-        for layer_number, layer in enumerate(weather.layers):
-            box = maps.layer_box(layer['index'])
-            previous = weather.positions(layer, 0.0)
-            part = layer['slice']
-            gusts, entries = weather._gust_fade(0.0)[part], weather._entry_fade(0.0, *weather._state(0.0)[:2])[part]
-            for t in np.arange(step, 60, step):
+        gusts = weather._gust_fade(0.0)
+        previous = {id(layer): weather.positions(layer, 0.0) for layer in weather.layers}
+        for t in np.arange(step, 60, step):
+            for layer in weather.layers:
+                box = maps.layer_box(layer['index'])
                 now = weather.positions(layer, t)
-                wrapped = now[1] < previous[1] - .1
+                before = previous[id(layer)]
+                wrapped = now[1] < before[1] - .1
                 # A fall restarts above the layer's mask, never inside it.
                 self.assertTrue((now[1][wrapped] < box[1]).all(), (layer['index'], t))
-                self.assertTrue((previous[1][wrapped] > box[3]).all(), (layer['index'], t))
-                # Gusts thin and thicken the fall, and a particle coming into view mid-air fades in: neither
-                # raises a visible particle's visibility faster than 0 to 1 in 0.5 s (out of view it is not drawn).
-                shown = (weather._inside(layer_number, now[0], now[1])[0]
-                         & weather._inside(layer_number, previous[0], previous[1])[0])
-                part = layer['slice']
-                gust, entry = weather._gust_fade(t)[part], weather._entry_fade(t, *weather._state(t)[:2])[part]
-                for fade, before in ((gust, gusts), (entry, entries)):
-                    self.assertLessEqual(float(np.max(fade - before, where=shown, initial=0)), step / .5 + 1e-6, t)
-                gusts, entries = gust, entry
-                previous = now
+                self.assertTrue((before[1][wrapped] > box[3]).all(), (layer['index'], t))
+                previous[id(layer)] = now
+            # Gusts thin and thicken the fall: no particle's visibility rises faster than 0 to 1 in 0.5 s.
+            gust = weather._gust_fade(t)
+            self.assertLessEqual(float((gust - gusts).max()), step / .5 + 1e-6, t)
+            gusts = gust
 
 
 class LightTests(unittest.TestCase):

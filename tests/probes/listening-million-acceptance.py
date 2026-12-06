@@ -110,8 +110,8 @@ def run(env):
     layer.refresh()
     env.pump(.5)
     check('H5a with the still painting (no motion) no frame clock runs', not layer.clock, layer.status())
-    # O20W: re-expressed in the mask API (no Weather, no open-air regions); the intent and name are unchanged.
-    check('H4e no snow in windows that already show rain (Midnight library)', not layer.weather and not layer.regions,
+    # O20W: re-expressed in the mask API (no Weather for the view); the intent and name are unchanged.
+    check('H4e no snow in windows that already show rain (Midnight library)', not layer.weather,
           layer.status())
     settings(keep_controls=True)        # the header controls must not fade between the two weather shots
     env.service.execute('enter', {'room_id': 'after-hours', 'with_view': True})

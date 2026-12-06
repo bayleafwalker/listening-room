@@ -1,4 +1,6 @@
-"""Derive the built-in rooms' weather maps (src/weather/*-open.png, *-depth.png) from weather/rooms.json.
+"""Derive the built-in rooms' weather maps (src/weather/*-open.png, *-depth.png) from src/weather/rooms.json.
+
+A development tool, not shipped: run it with ``nix develop -c python3 scripts/weather-masks.py``.
 
 Each room's open air is authored as hand-shaped polygons in painting units (0..1 across and down),
 checked by eye against the painting (``--review DIR`` writes the overlays):
@@ -24,7 +26,7 @@ import sys
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1] / 'src'
 SPEC = HERE / 'weather' / 'rooms.json'
 SUPER = 4
 DEPTH_SCALE = 4

@@ -60,7 +60,8 @@ railings and branches: snow in winter, falling leaves in autumn, petals in
 spring, fireflies on summer nights. It falls in depth (far flakes small and
 slow, near ones large and blurred), drifts with one gusting wind, and takes the
 painting's own light, bright by a lamp and dim in shadow. A WorldWindow scene
-uses its release's own sky, envelope and depth maps; a window that already shows rain gets none. The sun
+uses its release's sky, envelope and depth maps beside its still; without a sky map it
+uses an authored fallback or has no weather. A window that already shows rain gets none. The sun
 is worked out on your computer from the clock and the time zone's reference
 place, so nothing asks where you are or looks anything up; Rooms says it in
 words ("Evening in Helsinki · sunset 15:19 · winter"). Reduced motion keeps

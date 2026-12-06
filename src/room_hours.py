@@ -289,14 +289,22 @@ def _view_id(room_id):
     return room_id if room_id.startswith(('room-', 'scene-')) else ('room-' + room_id if room_id else '')
 
 
-@functools.lru_cache(maxsize=8)
+_WEATHER = {}
+
+
 def weather_for(view_id, kind):
-    """The particles of a kind in a view's open air, or None."""
+    """The particles of a kind in a view's open air, or None. Kept per view and kind once its maps exist
+    (a view without maps yet, such as a scene still being imported, is asked again next time)."""
     maps = room_weather.maps_for(view_id) if kind else None
     if maps is None:
         return None
-    weather = room_weather.Weather(maps, kind)
-    return weather if weather.count else None
+    key = (view_id, kind, id(maps))
+    if key not in _WEATHER:
+        if len(_WEATHER) >= 8:
+            _WEATHER.pop(next(iter(_WEATHER)))
+        weather = room_weather.Weather(maps, kind)
+        _WEATHER[key] = weather if weather.count else None
+    return _WEATHER[key]
 
 
 def cover_rect(image_w, image_h, widget_w, widget_h, focal=(.5, .42)):

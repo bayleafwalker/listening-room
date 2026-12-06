@@ -1,5 +1,5 @@
 {
- "_about": "Open air and coarse depth for the built-in paintings, in painting units (0..1 across, 0..1 down). weather_masks.py derives the maps; see its docstring. Rooms not listed have no open air: Velvet circuit is a windowless lounge (its glass doors are frosted), and Midnight library's and Night drive's windows already show rain.",
+ "_about": "Open air and coarse depth for the built-in paintings, in painting units (0..1 across, 0..1 down). scripts/weather-masks.py derives the maps; see its docstring. Rooms not listed have no open air: Velvet circuit is a windowless lounge (its glass doors are frosted), and Midnight library's and Night drive's windows already show rain.",
  "after-hours": {
   "open": [
    [
@@ -58,14 +58,14 @@
     "points": [
      [
       0.16,
-      0.586
+      0.5885
      ],
      [
       0.745,
-      0.586
+      0.5885
      ]
     ],
-    "width": 0.02
+    "width": 0.034
    },
    {
     "points": [
@@ -86,7 +86,7 @@
       0.658
      ]
     ],
-    "width": 0.022
+    "width": 0.036
    },
    {
     "points": [
@@ -105,27 +105,27 @@
     "points": [
      [
       0.16,
-      0.6425
+      0.646
      ],
      [
       0.748,
-      0.6425
+      0.646
      ]
     ],
-    "width": 0.012
+    "width": 0.021
    },
    {
     "points": [
      [
       0.16,
-      0.69
+      0.688
      ],
      [
       0.748,
-      0.69
+      0.688
      ]
     ],
-    "width": 0.014
+    "width": 0.021
    },
    {
     "points": [
@@ -206,93 +206,106 @@
    {
     "points": [
      [
-      0.1895,
+      0.184,
       0.58
      ],
      [
-      0.1895,
+      0.184,
       0.74
      ]
     ],
-    "width": 0.014
+    "width": 0.025
    },
    {
     "points": [
      [
-      0.351,
+      0.35,
       0.58
      ],
      [
-      0.351,
+      0.35,
       0.74
      ]
     ],
-    "width": 0.014
+    "width": 0.025
    },
    {
     "points": [
      [
-      0.513,
+      0.516,
       0.58
      ],
      [
-      0.513,
+      0.516,
       0.74
      ]
     ],
-    "width": 0.015
+    "width": 0.023
    },
    {
     "points": [
      [
-      0.744,
+      0.753,
       0.575
      ],
      [
-      0.744,
+      0.753,
       0.8
      ]
     ],
-    "width": 0.016
+    "width": 0.027
    },
    {
     "points": [
      [
-      0.777,
+      0.7775,
       0.59
      ],
      [
-      0.777,
-      0.8
+      0.7775,
+      0.81
      ]
     ],
-    "width": 0.016
+    "width": 0.026
    },
    {
     "points": [
      [
-      0.8395,
+      0.8375,
       0.61
      ],
      [
-      0.8395,
+      0.8375,
       0.89
      ]
     ],
-    "width": 0.019
+    "width": 0.026
    },
    {
     "points": [
      [
-      0.9355,
+      0.9325,
       0.645
      ],
      [
-      0.9355,
+      0.9325,
       0.96
      ]
     ],
-    "width": 0.024
+    "width": 0.026
+   },
+   {
+    "points": [
+     [
+      0.711,
+      0.58
+     ],
+     [
+      0.711,
+      0.74
+     ]
+    ],
+    "width": 0.023
    }
   ],
   "depth": {

@@ -8,11 +8,10 @@ Every room has maps in its painting's coordinates (0..1 across and down the pain
 * light: the painting blurred, the light a particle takes from where it is.
 
 The built-in rooms' open and depth maps are authored assets (src/weather, derived by
-weather_masks.py from hand-shaped polygons and the painting itself). A WorldWindow scene uses its
-release's own maps from its bundled or imported directory: sky.png (255 open air) is where the weather
-falls, within envelope.png (where anything may move); depth.png orders the planes. The delivery's own
-8-bit copies beside still.png read depth 255 = nearest; the kernel's maps/ layout, 0 = near. Until a
-scene ships them an authored fallback stands in. A scene with neither has no weather.
+scripts/weather-masks.py from hand-shaped polygons and the painting itself). A WorldWindow scene uses
+the release's maps beside its still.png (the bundled layout): sky.png (255 open air) is where the
+weather falls, within envelope.png (where anything may move) when there is one; depth.png (8-bit,
+255 nearest) orders the planes. A scene without sky.png uses its authored fallback, or has no weather.
 
 Particles live in depth layers (far: small, slow, dim, soft; nearest: large, fast, defocused and
 motion-blurred). A layer at depth d is hidden where the painted surface is nearer
@@ -21,7 +20,7 @@ Motion is a closed-form function of time, so any instant can be rendered alone: 
 wind shared by the whole window, per-particle sway at 0.3-1.5 Hz with random phase, tumbling
 leaves and petals, gusts that thin and thicken the fall over seconds. A particle becomes visible
 only by crossing into its mask (falling past the top of a pane, out from behind a mullion) or by a
-gust fading it in over seconds; it never appears in mid-air.
+gust fading it in over seconds.
 
 Both the window (next_hours.py, GSK) and the Pillow renderer (`render`, for tests and the contact
 sheet) draw the same records from `Weather.records`: one sprite per particle, its colour already
@@ -34,7 +33,17 @@ import math
 import os
 from pathlib import Path
 
-import numpy as np
+
+class _LazyNumpy:
+    """numpy, imported at first use: the window imports this module at start for its constants."""
+
+    def __getattr__(self, name):
+        import numpy
+        globals()['np'] = numpy
+        return getattr(numpy, name)
+
+
+np = _LazyNumpy()
 
 HERE = Path(__file__).resolve().parent
 WEATHER_DIR = Path(os.environ.get('LISTENING_WEATHER_MAPS', HERE / 'weather'))
@@ -67,14 +76,10 @@ FIREFLY_MAX_HZ = 0.8
 # A particle that comes into view below the top of the open air (from behind a mullion, a branch, the frame's
 # side) fades in over this long instead of appearing at once (criterion 5), read from ENTRY_SAMPLES points of
 # its path over that time.
-ENTRY_FADE_S = 0.8
 GUST_FADE_S = 1.0          # a particle the gusts bring or take fades in or out over this long
 GUST_WINDOW_S = 2.0        # read back this far (twice the fade, so a fade under way is seen from its start)
 GUST_SAMPLES = 40
 GUST_DEPTH = .25           # the gusts thin the fall to 1 - GUST_DEPTH of its particles at the calmest
-ENTRY_SAMPLES = 32
-MIN_OPENING_RADII = 10     # a layer shows only in openings at least this many of its particle radii deep
-REACH_SLOPE = 3            # px sideways per px down a falling particle may drift (wind and sway), map pixels
 
 # Depth layers, far to near. radius and sway in painting heights, speed in painting heights per
 # second, parallax scales the shared wind, share is the layer's part of the particles. The nearest
@@ -87,7 +92,9 @@ LAYERS = (
 )
 DEPTH_SOFTNESS = .04
 
-# density: particles per unit of painting area (painting height squared) of a layer's extent.
+# density: particles per unit of painting area (painting height squared) of a layer's extent. It sets the
+# count only in small openings: where the open air is large the ceiling (LIMIT_SHARE of the frame budget's)
+# sets it instead, so a large sky has the same number of flakes, spread thinner.
 KINDS = {
     'snow': {'density': 2600, 'size': 1.0, 'speed': 1.0, 'sway': .0035, 'wind': 1.0, 'layers': (0, 1, 2, 3)},
     'leaves': {'density': 420, 'size': 2.6, 'speed': 1.3, 'sway': .022, 'wind': 1.8, 'layers': (1, 2, 3)},
@@ -131,11 +138,19 @@ class Maps:
         self.light = None if light is None else np.clip(np.asarray(light, dtype=np.float32), 0, 1)
         self.source = source
         self.name = name
+        self._cached = {}
 
-    @functools.lru_cache(maxsize=8)
-    def layer_mask(self, index, falling=True):
-        """open x visible(layer depth), its edge pulled 1 px inside the open map and softened (never wider),
-        kept only where a particle falling from the top of the open air can reach (reachable)."""
+    def _memo(self, key, make):
+        # Per instance: a class-wide cache would hold every Maps ever made and evict across rooms.
+        if key not in self._cached:
+            self._cached[key] = make()
+        return self._cached[key]
+
+    def layer_mask(self, index):
+        """open x visible(layer depth), its edge pulled 1 px inside the open map and softened (never wider)."""
+        return self._memo(('mask', index), lambda: self._layer_mask(index))
+
+    def _layer_mask(self, index):
         from PIL import Image, ImageFilter
         depth = Image.fromarray((self.depth * 255).astype(np.uint8)).resize((self.width, self.height), Image.Resampling.BILINEAR)
         depth = np.asarray(depth, dtype=np.float32) / 255.0
@@ -146,16 +161,14 @@ class Maps:
         for dy in range(3):              # 3x3 erosion: one pixel inside every edge
             for dx in range(3):
                 np.minimum(mask, edged[dy:dy + h, dx:dx + w], out=mask)
-        mask = np.asarray(Image.fromarray(mask).filter(ImageFilter.BoxBlur(1)), dtype=np.float32) / 255.0
-        if falling:                      # hovering fireflies are not cut by a slit as falling flakes are
-            mask[~_deep_runs(mask > 0, MIN_OPENING_RADII * LAYERS[index]['radius'] * self.height)] = 0
-        reach = Image.fromarray(reachable(mask > 0).astype(np.uint8) * 255).filter(ImageFilter.BoxBlur(1))
-        return mask * (np.asarray(reach, dtype=np.float32) / 255.0)
+        return np.asarray(Image.fromarray(mask).filter(ImageFilter.BoxBlur(1)), dtype=np.float32) / 255.0
 
-    @functools.lru_cache(maxsize=8)
-    def layer_presence(self, index, block=8, falling=True):
+    def layer_presence(self, index, block=8):
         """A coarse grid (block x block pixels per cell, grown by one cell): could anything of this layer show here?"""
-        mask = self.layer_mask(index, falling) > 0
+        return self._memo(('presence', index, block), lambda: self._layer_presence(index, block))
+
+    def _layer_presence(self, index, block):
+        mask = self.layer_mask(index) > 0
         h, w = mask.shape
         gh, gw = -(-h // block), -(-w // block)
         padded = np.zeros((gh * block, gw * block), bool)
@@ -168,10 +181,12 @@ class Maps:
         grown[:, :-1] |= grown[:, 1:].copy()
         return grown
 
-    @functools.lru_cache(maxsize=8)
-    def layer_box(self, index, falling=True):
+    def layer_box(self, index):
         """The layer's extent (x0, y0, x1, y1) in painting units (0..1), or None when it shows nowhere."""
-        mask = self.layer_mask(index, falling) > 0
+        return self._memo(('box', index), lambda: self._layer_box(index))
+
+    def _layer_box(self, index):
+        mask = self.layer_mask(index) > 0
         rows, cols = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
         if not rows.size:
             return None
@@ -201,48 +216,6 @@ class Maps:
         top = light[y0, x0] * (1 - fx) + light[y0, x0 + 1] * fx
         bottom = light[y0 + 1, x0] * (1 - fx) + light[y0 + 1, x0 + 1] * fx
         return top * (1 - fy) + bottom * fy
-
-
-def _deep_runs(open_air, least):
-    """open_air without its vertical runs shorter than least pixels: a slit of sky shallower than a few
-    particles shows only fragments of them cut at both edges."""
-    h, w = open_air.shape
-    padded = np.zeros((h + 2, w), np.int8)
-    padded[1:-1] = open_air
-    edges = np.diff(padded, axis=0)                     # +1 where a run starts, -1 just past its end
-    keep = np.zeros_like(open_air)
-    for column in np.flatnonzero(open_air.any(axis=0)):
-        starts = np.flatnonzero(edges[:, column] == 1)
-        ends = np.flatnonzero(edges[:, column] == -1)
-        for start, end in zip(starts, ends):
-            if end - start >= least:
-                keep[start:end, column] = True
-    return keep
-
-
-def reachable(open_air, slope=REACH_SLOPE):
-    """Where a particle falling from the top of the open air can be, staying in it: each column's first open
-    run, and anything below an open pixel up to slope pixels to either side of it, row by row. A pocket
-    below a rail, a transom or a branch is not reachable: nothing falls into it from nowhere (criterion 5)."""
-    h, w = open_air.shape
-    first = np.zeros_like(open_air)
-    seen = np.zeros(w, bool)
-    reach = np.zeros_like(open_air)
-    for y in range(h):
-        row = open_air[y]
-        top_run = row & ~seen if y == 0 else row & (first[y - 1] | ~seen)
-        first[y] = top_run
-        seen |= row
-        if y == 0:
-            reach[y] = row
-            continue
-        above = reach[y - 1]
-        grown = above.copy()
-        for k in range(1, slope + 1):
-            grown[k:] |= above[:-k]
-            grown[:-k] |= above[k:]
-        reach[y] = row & (grown | top_run)
-    return reach
 
 
 def light_from_image(image, width=160):
@@ -283,32 +256,12 @@ def _room_still(room):
         return None
 
 
-def _without_rain(view_id, open_map):
-    """A window that already shows rain gets no weather: the tuning's rain rectangles (in the 16:9 room frame)
-    are taken out of the open air, with a margin."""
-    try:
-        import visual_scenes
-        effects = visual_scenes.SCENES.get(view_id, {}).get('effects') or []
-    except Exception:   # noqa: BLE001
-        return open_map
-    h, w = open_map.shape
-    px, py, pw, ph = painting_box(16, 9, w / h)
-    for effect in effects:
-        if effect.get('kind') != 'rain':
-            continue
-        x0, y0, x1, y1 = effect['rect']
-        u0, u1 = ((x0 * 16 - px) / pw - .02) * w, ((x1 * 16 - px) / pw + .02) * w
-        v0, v1 = ((y0 * 9 - py) / ph - .02) * h, ((y1 * 9 - py) / ph + .02) * h
-        open_map[max(0, int(v0)):max(0, math.ceil(v1)), max(0, int(u0)):max(0, math.ceil(u1))] = 0
-    return open_map
-
-
 def _authored(name, painting=None):
     """Authored open and depth maps from src/weather, with light from the painting (a path or image)."""
     open_path, depth_path = WEATHER_DIR / (name + '-open.png'), WEATHER_DIR / (name + '-depth.png')
     if not open_path.is_file():
         return None
-    open_map = _without_rain(name if name.startswith('scene-') else 'room-' + name, _load_gray(open_path))
+    open_map = _load_gray(open_path)
     depth = _load_gray(depth_path) if depth_path.is_file() else np.ones((8, 8), np.float32)
     light = None
     if painting is not None:
@@ -333,28 +286,6 @@ def _scene_dir(scene):
     return None
 
 
-def _scene_map(directory, name):
-    # The delivery's own copy beside still.png, else the release's maps/ as the kernel lays them out.
-    for relative in ('%s.png' % name, 'maps/%s.png' % name, 'maps/shared/%s.png' % name):
-        path = directory / relative
-        if path.is_file():
-            return path
-    return None
-
-
-def _verified(directory, path):
-    """A map the provenance lists with a digest must match it; one it does not list is taken as shipped."""
-    try:
-        listed = json.loads((directory / 'provenance.json').read_text()).get('maps') or {}
-    except (OSError, ValueError, AttributeError):
-        listed = {}
-    relative = path.relative_to(directory).as_posix()
-    for entry in (listed.values() if isinstance(listed, dict) else listed):
-        if isinstance(entry, dict) and entry.get('file') in (relative, path.name) and entry.get('sha256'):
-            return hashlib.sha256(path.read_bytes()).hexdigest() == entry['sha256'].lower()
-    return True
-
-
 def _painting_from_still(directory, aspect):
     from PIL import Image
     try:
@@ -365,71 +296,71 @@ def _painting_from_still(directory, aspect):
         return None
 
 
-def _nearest_bright(directory, path):
-    """Depth conventions: the kernel's maps/ depth is 0 near .. 1 far; the delivery's own 8-bit depth.png
-    beside still.png is 255 nearest. A provenance entry {"depth": {"near": 0 or 1}} overrides either."""
-    try:
-        entry = (json.loads((directory / 'provenance.json').read_text()).get('maps') or {}).get('depth')
-    except (OSError, ValueError, AttributeError):
-        entry = None
-    if isinstance(entry, dict) and entry.get('near') in (0, 1):
-        return entry['near'] == 1
-    return path.parent == directory
+WORKING_WIDTH = 1920       # release maps are resampled to this width: the masks need no more detail
 
 
 def scene_maps(directory, name='', painting=None):
-    """A WorldWindow scene's own maps (the weather falls in sky within envelope; depth orders the planes).
+    """A WorldWindow scene's own maps beside its still.png: the weather falls in the open sky (sky.png),
+    within envelope.png when there is one; depth.png (255 nearest) orders the planes. None without sky.png.
 
     painting: the scene's painting for its light (default: its still.png, cropped to the painting)."""
     directory = Path(directory)
-    paths = {key: _scene_map(directory, key) for key in ('sky', 'envelope', 'depth')}
-    # The weather falls in the open sky (sky 255 = open air), never past the envelope that bounds all motion.
-    region = paths['sky'] or paths['envelope']
-    if region is None or not all(_verified(directory, p) for p in paths.values() if p):
+    sky_path, envelope_path, depth_path = (directory / ('%s.png' % key) for key in ('sky', 'envelope', 'depth'))
+    if not sky_path.is_file():
         return None
     from PIL import Image
-    with Image.open(region) as image:
-        size = image.size
-    open_map = _load_gray(region)
-    if paths['sky'] and paths['envelope']:
-        open_map = np.minimum(open_map, _load_gray(paths['envelope'], size))
-    sky = _load_gray(paths['sky'], size) if paths['sky'] else None
-    if paths['depth']:
-        depth = _load_gray(paths['depth'], (max(1, size[0] // 4), max(1, size[1] // 4)))
-        if _nearest_bright(directory, paths['depth']):
-            depth = 1 - depth
+    with Image.open(sky_path) as image:
+        width, height = image.size
+    aspect = width / height
+    size = (min(WORKING_WIDTH, width), max(1, round(min(WORKING_WIDTH, width) / aspect)))
+    sky = _load_gray(sky_path, size)
+    open_map = np.minimum(sky, _load_gray(envelope_path, size)) if envelope_path.is_file() else sky
+    if depth_path.is_file():
+        depth = 1 - _load_gray(depth_path, (max(1, size[0] // 4), max(1, size[1] // 4)))
     else:
-        # No depth: open sky is far, anything else mid-distance.
-        depth = .55 + .45 * (sky if sky is not None else np.zeros_like(open_map))
+        depth = .55 + .45 * sky            # no depth: open sky is far, anything else mid-distance
     if painting is None:
-        painting = _painting_from_still(directory, size[0] / size[1])
+        painting = _painting_from_still(directory, aspect)
     light = light_from_image(painting) if painting is not None else None
     return Maps(open_map, depth, light, 'release', name)
 
 
-@functools.lru_cache(maxsize=8)
+_MAPS = {}
+
+
 def maps_for(view_id):
-    """The weather maps for a view id ('room-after-hours', 'scene-long-chant-ritual'), or None."""
+    """The weather maps for a view id ('room-after-hours', 'scene-long-chant-ritual'), or None. Found maps
+    are kept; None is not, so a scene imported while the app runs gets its weather."""
     view_id = view_id or ''
+    if view_id not in _MAPS:
+        maps = _find_maps(view_id)
+        if maps is None:
+            return None
+        if len(_MAPS) >= 8:
+            _MAPS.pop(next(iter(_MAPS)))
+        _MAPS[view_id] = maps
+    return _MAPS[view_id]
+
+
+def _find_maps(view_id):
     try:
         if view_id.startswith('scene-'):
-            scene = view_id.removeprefix('scene-')
-            directory = _scene_dir(scene)
-            if directory is not None:
-                maps = scene_maps(directory, view_id)
-                if maps is not None:
-                    return maps
-                painting = None
-                fallback = WEATHER_DIR / (view_id + '-open.png')
-                if fallback.is_file():
-                    from PIL import Image
-                    with Image.open(fallback) as image:
-                        painting = _painting_from_still(directory, image.width / image.height)
-                maps = _authored(view_id, painting)
-                if maps is not None:
-                    maps.source = 'fallback'
+            directory = _scene_dir(view_id.removeprefix('scene-'))
+            if directory is None:
+                return None
+            maps = scene_maps(directory, view_id)
+            if maps is not None:
                 return maps
-            return None
+            fallback = WEATHER_DIR / (view_id + '-open.png')
+            if not fallback.is_file():
+                return None
+            from PIL import Image
+            with Image.open(fallback) as image:
+                painting = _painting_from_still(directory, image.width / image.height)
+            maps = _authored(view_id, painting)
+            if maps is not None:
+                maps.source = 'fallback'
+            return maps
         if view_id.startswith('room-'):
             room = view_id.removeprefix('room-')
             return _authored(room, _room_still(room))
@@ -467,7 +398,7 @@ class Wind:
         return self.base + terms + .010 * self.gust(t)
 
     def travel(self, t):
-        """The integral of speed from 0 to t (gust term integrated without its clamp, which it rarely meets)."""
+        """The integral of speed from 0 to t (the gust's clamp never acts: its terms' amplitudes sum to 1)."""
         terms = sum(-a * p / math.tau * (np.cos(math.tau * t / p + f) - math.cos(f))
                     for (a, p), f in zip(self.TERMS, self.phases))
         gusts = sum(-a * p / math.tau * (np.cos(math.tau * t / p + f) - math.cos(f))
@@ -480,7 +411,6 @@ class Weather:
 
     def __init__(self, maps, kind, seed=7, limit=None):
         self.maps, self.kind = maps, kind
-        self.falling = kind != 'fireflies'          # fireflies hover: a slit of sky still shows them
         self.style = KINDS[kind]
         rng = np.random.default_rng(int(hashlib.sha256(('%s:%s:%d' % (maps.name, kind, seed)).encode()).hexdigest()[:8], 16))
         self.wind = Wind(rng)
@@ -490,7 +420,7 @@ class Weather:
         # its mask leaves open; particles outside the mask cost only arithmetic and are never drawn.
         wanted = []
         for index in self.style['layers']:
-            box = maps.layer_box(index, self.falling)
+            box = maps.layer_box(index)
             if box is None:
                 continue
             layer = LAYERS[index]
@@ -498,7 +428,7 @@ class Weather:
             margin_x = reach / aspect + .01
             span = (box[0] - margin_x, box[1] - reach - .01, box[2] + margin_x, box[3] + reach + .01)
             per_area = self.style['density'] * layer['share']
-            shown = per_area * float(maps.layer_presence(index, falling=self.falling).mean()) * aspect     # where it is drawn at all
+            shown = per_area * float(maps.layer_presence(index).mean()) * aspect     # where it is drawn at all
             wanted.append((index, span, per_area * (span[2] - span[0]) * aspect * (span[3] - span[1]), shown))
         shown = sum(w[3] for w in wanted)
         # A small opening still shows a fall, not a stray flake: at least MIN_SHOWN at once, within the ceiling.
@@ -523,7 +453,7 @@ class Weather:
 
     def _flatten(self):
         """Every layer's particles side by side (layer['slice'] is a layer's share), so a frame is worked out
-        in one pass; and what each layer needs to know where a particle may appear (_prepare)."""
+        in one pass."""
         self._last = None
         if not self.layers:
             self.f = None
@@ -531,7 +461,7 @@ class Weather:
         names = self.PER_PARTICLE + (('rate', 'periods') if self.kind == 'fireflies' else ())
         f = {name: np.concatenate([layer[name] for layer in self.layers]) for name in names}
         start = 0
-        for number, layer in enumerate(self.layers):
+        for layer in self.layers:
             count = len(layer['x0'])
             layer['slice'] = slice(start, start + count)
             start += count
@@ -541,44 +471,7 @@ class Weather:
             f[name] = np.repeat([layer['span'][j] for layer in self.layers], sizes)
         f['blur'] = np.repeat([LAYERS[layer['index']]['blur'] for layer in self.layers], sizes)
         self.f = f
-        prepared = [self._prepare(layer) for layer in self.layers]
-        self._mask, self._top, self._clearance = (np.stack(part) for part in zip(*prepared))
-        self._presence = np.stack([self.maps.layer_presence(layer['index'], falling=self.falling) for layer in self.layers])
-        wind = self.wind.base + sum(a for a, _ in self.wind.TERMS) + .010
-        f['reach'] = ENTRY_FADE_S * (f['speed'] * 1.3 + self.style['wind'] * wind
-                                     + f['sway'] * math.tau * f['frequency'] * 1.3)
-
-    def _prepare(self, layer):
-        """A layer's mask, the top of its open air over each column (the highest open pixel within 3 % of the
-        width either side), and its clearance: how far (painting heights, in 8 px cells) each cell lies from
-        what could hide a particle that then appears mid-air (the rails, mullions and branches below that
-        top, and the painting's sides). A particle farther in than it can travel in ENTRY_FADE_S cannot have
-        just come into view."""
-        mask = self.maps.layer_mask(layer['index'], self.falling) >= .5
-        h, w = mask.shape
-        top = np.where(mask.any(axis=0), np.argmax(mask, axis=0), h).astype(np.float32) / h
-        reach = max(1, int(.03 * w))
-        top = np.lib.stride_tricks.sliding_window_view(np.pad(top, reach, mode='edge'), 2 * reach + 1).min(axis=1)
-        block = 8
-        gh, gw = -(-h // block), -(-w // block)
-        hides = ~mask & (np.arange(h)[:, None] > top[None, :] * h)
-        padded = np.zeros((gh * block, gw * block), bool)
-        padded[:h, :w] = hides
-        covered = padded.reshape(gh, block, gw, block).any(axis=(1, 3))
-        covered[:, 0] = covered[:, -1] = True
-        clearance = np.where(covered, 0, -1)
-        steps = 0
-        while (clearance < 0).any() and steps < 64:
-            steps += 1
-            grown = covered.copy()
-            grown[1:] |= covered[:-1]
-            grown[:-1] |= covered[1:]
-            grown[:, 1:] |= grown[:, :-1].copy()
-            grown[:, :-1] |= grown[:, 1:].copy()
-            clearance[(clearance < 0) & grown] = steps
-            covered = grown
-        clearance[clearance < 0] = steps + 1
-        return mask, top, (clearance - 1).clip(0) * block / h
+        self._presence = np.stack([self.maps.layer_presence(layer['index']) for layer in self.layers])
 
     def _seed(self, index, span, count, rng):
         layer, style = LAYERS[index], self.style
@@ -605,70 +498,24 @@ class Weather:
             seeds['periods'] = rng.uniform(7, 15, (count, 4))
         return seeds
 
-    def _place(self, idx, t, fallen, travel=None):
-        """u, v and sway phase of particles idx at times t (arrays that broadcast), fallen = distance fallen."""
+    def _place(self, t, fallen):
+        """u, v and sway phase of every particle at t, fallen = the distance each has fallen."""
         f = self.f
-        x0, y0 = f['sx0'][idx], f['sy0'][idx]
-        span_y = f['sy1'][idx] - y0
+        x0, y0 = f['sx0'], f['sy0']
+        span_y = f['sy1'] - y0
         cycle = np.floor(fallen / span_y)
-        phase = math.tau * f['frequency'][idx] * t + f['phase'][idx]
+        phase = math.tau * f['frequency'] * t + f['phase']
         v = y0 + (fallen - cycle * span_y)
-        sway = f['sway'][idx]
+        sway = f['sway']
         if self.style.get('sway') and self.kind != 'snow':
             v = v + .25 * sway * np.sin(2 * phase)     # a falling leaf dips at the middle of each swing
         # A new place across at each fall, so nothing repeats; one shared wind moves every layer alike on
         # screen (depth shows in size, fall and sway).
-        across = (f['x0'][idx] + _hash(f['id'][idx], cycle)) % 1
-        span_x = (f['sx1'][idx] - x0) * self.maps.aspect
-        drift = self.style['wind'] * (self.wind.travel(t) if travel is None else travel)
+        across = (f['x0'] + _hash(f['id'], cycle)) % 1
+        span_x = (f['sx1'] - x0) * self.maps.aspect
+        drift = self.style['wind'] * self.wind.travel(t)
         u = x0 + ((across * span_x + drift + sway * np.sin(phase)) % span_x) / self.maps.aspect
         return u, v, phase
-
-    def _inside(self, layer, u, v):
-        """Whether (u, v) shows in the layer's mask (layer: indices into self.layers), and its column, row."""
-        _, h, w = self._mask.shape
-        col = np.clip((u * w).astype(int), 0, w - 1)
-        row = np.clip((v * h).astype(int), 0, h - 1)
-        return (u >= 0) & (u < 1) & (v >= 0) & (v < 1) & self._mask[layer, row, col], col, row
-
-    def _entry_fade(self, t, u, v):
-        """A particle that came into view below the top of the open air within the last ENTRY_FADE_S (from
-        behind a mullion, a branch, the frame's side) fades in from that moment instead of appearing at once.
-        Read from its own path over that last stretch, so it stays a function of t alone."""
-        f = self.f
-        fade = np.ones(len(u))
-        inside, col, row = self._inside(f['layer'], u, v)
-        _, gh, gw = self._clearance.shape
-        cell = self._clearance[f['layer'], np.minimum(row // 8, gh - 1), np.minimum(col // 8, gw - 1)]
-        near = cell <= f['reach']
-        # Out of view where it could come back mid-air: nothing to show yet (also at the mask's soft edge).
-        hidden = np.flatnonzero(near & ~inside)
-        if hidden.size:
-            low = v[hidden] - self._top[f['layer'][hidden], col[hidden]] > .03 + 3 * f['size'][hidden]
-            fade[hidden[low]] = 0.0
-        idx = np.flatnonzero(near & inside)
-        if not idx.size:
-            return fade
-        back = t - ENTRY_FADE_S * np.arange(1, ENTRY_SAMPLES + 1) / ENTRY_SAMPLES       # most recent first
-        column = idx[:, None]
-        fallen = (f['y0'][column] * (f['sy1'][column] - f['sy0'][column])) + f['speed'][column] * back[None, :]
-        pu, pv, _ = self._place(column, back[None, :], fallen, self.wind.travel(back)[None, :])
-        was, _, _ = self._inside(f['layer'][column], pu, pv)
-        out = ~was
-        came = np.flatnonzero(out.any(axis=1))
-        if not came.size:
-            return fade
-        first_in = np.argmax(out[came], axis=1) - 1     # the sample after the latest one out of view (-1: now)
-        at = np.maximum(first_in, 0)
-        now = first_in < 0
-        eu = np.where(now, u[idx[came]], pu[came, at])
-        ev = np.where(now, v[idx[came]], pv[came, at])
-        # It came in between its last sample out of view and the next one: halfway, on average.
-        since = t - .5 * (back[first_in + 1] + np.where(now, t, back[at]))
-        _, ecol, _ = self._inside(f['layer'][idx[came]], eu, ev)
-        midair = ev - self._top[f['layer'][idx[came]], ecol] > .03 + 3 * f['size'][idx[came]]
-        fade[idx[came[midair]]] = np.clip(since[midair] / ENTRY_FADE_S, 0, 1)
-        return fade
 
     def _gust_fade(self, t):
         """The gusts thin and thicken the fall: a particle shows while its rank is under the gust's level, and
@@ -709,8 +556,7 @@ class Weather:
             state = (u, v, zero, zero, visible * glow, zero, np.ones_like(u))
         else:
             fallen = f['y0'] * (f['sy1'] - f['sy0']) + f['speed'] * t
-            u, v, phase = self._place(slice(None), t, fallen)
-            visible = visible * self._entry_fade(t, u, v)
+            u, v, phase = self._place(t, fallen)
             vx = self.style['wind'] * self.wind.speed(t) + f['sway'] * math.tau * f['frequency'] * np.cos(phase)
             angle = f['turn'] + f['spin'] * t
             flip = np.abs(np.cos(math.tau * f['flip'] * t * .5 + f['turn']))
@@ -720,7 +566,7 @@ class Weather:
 
     def positions(self, layer, t):
         """One layer's particles at t: (u, v) in painting units, velocity (painting heights/s), visibility
-        (gust and entry fades, firefly glow), angle, flip."""
+        (gust fade, firefly glow), angle, flip."""
         return tuple(part[layer['slice']] for part in self._state(t))
 
     def records(self, t, box, light=None):
@@ -761,7 +607,7 @@ class Weather:
             length = np.hypot(vxx, fall) * bh * EXPOSURE_S
             streak = length > .7 * radius
             theta = np.clip(np.rint(np.degrees(np.arctan2(vxx, fall)) / 8) * 8, -48, 48).astype(int).tolist()
-            stretch = ASPECTS[np.searchsorted(ASPECT_EDGES, (length + 2 * radius) / (2 * radius))].tolist()
+            stretch = np.asarray(ASPECTS)[np.searchsorted(ASPECT_EDGES, (length + 2 * radius) / (2 * radius))].tolist()
             side = np.where(streak, (length + 2 * radius) * 32 / 26, 2 * radius * 32 / 22)
             shapes = [('streak', a, b, blur) if s else ('dot', blur)
                       for s, a, b, blur in zip(streak.tolist(), theta, stretch, f['blur'][idx].tolist())]
@@ -800,8 +646,8 @@ class Weather:
         return np.clip(colour, 0, 1)
 
 
-ASPECTS = np.array((1.4, 2.0, 2.8, 4.0, 5.5))
-ASPECT_EDGES = ASPECTS[:-1] * 1.18
+ASPECTS = (1.4, 2.0, 2.8, 4.0, 5.5)
+ASPECT_EDGES = tuple(a * 1.18 for a in ASPECTS[:-1])
 FLIPS = (.18, .45, .72, 1.0)
 COLOUR_LEVELS = 15
 ALPHA_LEVELS = 12
@@ -911,7 +757,7 @@ def render_layer(weather, t, size, box=None, light=None):
             region = layer[y0 + sy0:y0 + sy1, x0 + sx0:x0 + sx1]
             region *= (1 - patch[..., 3:4])
             region += patch
-        mask = Image.fromarray(np.round(weather.maps.layer_mask(index, weather.falling) * 255).astype(np.uint8))
+        mask = Image.fromarray(np.round(weather.maps.layer_mask(index) * 255).astype(np.uint8))
         full = np.zeros((h, w), np.float32)
         left, top = int(round(bx)), int(round(by))
         mw, mh = max(1, int(round(bw))), max(1, int(round(bh)))
