@@ -98,6 +98,11 @@ class Env:
         self.yt_delay = 0.
         self.log = []
         self.yt_queries = []
+        # O16R: a first launch shows the doorway. Every probe but the doorway's own starts from an already-launched
+        # state (the doorway record says dismissed). LISTENING_PROBE_LAUNCHED=0 (or the o16r probe's file name)
+        # starts never-launched; =1 forces launched.
+        forced = os.environ.get('LISTENING_PROBE_LAUNCHED')
+        self.never_launched = forced == '0' if forced else 'o16r' in Path(sys.argv[0]).name
         self.start_delay = 0.        # seconds a music start takes (a slow stream connect)
         self.start_error = None      # a message the music start fails with
         self.atmosphere_error = None
@@ -113,6 +118,10 @@ class Env:
             path = Path(folder) / suffix
             path.mkdir(mode=0o700)
             os.environ[key] = str(path)
+        if not self.never_launched:
+            record = Path(folder) / 'state' / 'listening-hub' / 'arrival.json'
+            record.parent.mkdir(parents=True, exist_ok=True)
+            record.write_text('{"version": 1, "doorway": "dismissed"}\n')
         os.environ['GTK_A11Y'] = 'none'
         import gi
         gi.require_version('Gtk', '4.0')

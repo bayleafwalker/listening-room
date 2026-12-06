@@ -15,6 +15,10 @@ media keys (MPRIS) and the command line all agree.
 
 ## A short tour
 
+**The doorway.** The first time you open the app it proposes one room for the hour and the season ("Late at
+night in winter: a quiet library keeps its lamps low."), with Enter and Skip. Nothing plays until you choose,
+and it does not come back by itself; **Find me a room** in Rooms asks again whenever you like.
+
 **Rooms.** Choose a room by mood. One click previews it at once and silently;
 double-click or Enter, or Enter room in the preview, is the only thing that starts sound.
 
@@ -72,7 +76,13 @@ ambience playing, the Mix offers **Room score**; Listen lists every room's score
 with the offline sounds; and when a station cannot be reached, the card offers
 **Play the room's score**, so a room still sounds like itself offline.
 
-**Preferences.** Connections, sound and output, scene and motion (including Living light), phone and desktop, and recordings, in the same window.
+**Arrival.** Entering a room rings a soft **arrival chime**, and when the sleep timer ends a **closing bell** rings
+out and fades for a long time. Both are made on your computer in the room's key, quieter than the room's music
+and never louder than the room volume allows; they are silent at volume 0 or with the music muted, and they ring
+nothing for the room already on Now, a preview, a cancelled timer or Stop. `listening-roomctl chime arrival --out
+FILE.wav` writes one to a file.
+
+**Preferences.** Connections, sound and output, scene and motion (including Living light and the Arrival chimes switch, on by default), phone and desktop, and recordings, in the same window.
 
 ![Preferences](docs/screenshots/07-preferences.png)
 
@@ -275,7 +285,8 @@ station plays music only and says so quietly.
   to your writing endpoint, and the written line goes to your speech endpoint. Prepared speech is kept in your runtime directory and
   deleted when its slot ends; stations never store it.
 - **The hour stays here.** The hour and season come from your clock and time
-  zone setting; no location is requested and nothing is sent. Room scores are
+  zone setting; no location is requested and nothing is sent. With Presenter on, only
+  the part of the day and the season in words go with the track's metadata. Room scores are
   synthesised locally.
 - Your listening state lives in `~/.local/state/listening-hub/`. Delete it to
   start over.

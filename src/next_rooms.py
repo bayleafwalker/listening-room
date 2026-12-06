@@ -194,6 +194,15 @@ class RoomsPage:
         surprise.set_child(inner)
         surprise.connect('clicked', lambda *_: self.surprise())
         self.surprise_button = surprise
+        find = Gtk.Button(valign=Gtk.Align.START, tooltip_text='A room chosen for the hour and the season')
+        find.add_css_class('rooms-ghost')
+        inner = Gtk.Box(spacing=6)
+        inner.append(Gtk.Image(icon_name='weather-clear-night-symbolic'))
+        inner.append(Gtk.Label(label='Find me a room'))
+        find.set_child(inner)
+        find.connect('clicked', lambda *_: self.window.open_doorway())
+        self.find_button = find
+        bar.append(find)
         bar.append(surprise)
         return bar
 

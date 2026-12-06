@@ -79,6 +79,11 @@ station streams (below) add a composed mix that leaves the desktop.
 
 Status: released in 2.7.0 (2026-11-24; outcome O12-PRESENTER, probe o12pr). P2–P4 are scheduled in `listening-room-roadmap.md`.
 
+Note (O16R, `listening-room-arrival.md`): the presenter's language request now also carries the hour and
+season in words (night, dawn, morning, day, evening, dusk; winter to autumn, from `room_hours`, no coordinates),
+so a late-night link does not talk about the afternoon. It is context only: a segment is still prepared only for
+an item with captured metadata, and hour context that cannot be worked out never blocks or fails a segment.
+
 - Existing stations and rooms stay silent between tracks. A station with the presenter
   on follows a budget: segments every few tracks at most, each with a maximum length.
   The budget is visible and adjustable. "Less talking" lowers it, and Music only turns

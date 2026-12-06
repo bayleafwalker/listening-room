@@ -148,3 +148,14 @@ No criterion is revised. Where the plan says "about" or leaves a measurement ope
 Not exercised by the probe: Escape on the doorway (Xvfb has no window manager; the Skip button is tested), a real sound
 card (the players run with `--ao=null`), a window closed while the doorway is open, "no network" for the chime beyond the
 netguard that covers the oracle suite's child processes.
+
+### 2026-12-06, implementer proposal, for the acceptance author's check: the shared fixture starts launched
+
+No criterion changed. The doorway shows in every fresh window, so `tests/probes/o6_env.py` (the one fixture change made,
+as the plan's escalation section allows) now writes the doorway record `state/listening-hub/arrival.json` as
+`{"doorway": "dismissed"}` before the controller starts, so every existing probe starts from an already-launched state.
+`Env.never_launched` selects the other start: `LISTENING_PROBE_LAUNCHED=0`, or by default a probe script whose file name
+contains `o16r` (so `listening-o16r-acceptance.py` starts never-launched without a change to it); `LISTENING_PROBE_LAUNCHED=1`
+forces launched. Where the application keeps the state the probe carries between children: the doorway record and the
+"Arrival chimes" switch live in `$XDG_STATE_HOME/listening-hub/arrival.json` (inside the state folder the probe saves), not in
+the controller's session file.

@@ -1,0 +1,93 @@
+"""Arrival: the doorway's proposal and its once-only record.
+
+The first launch proposes a room for the hour and the season, worked out from `room_hours` (the clock and the
+system time zone: no network, no location). The listener may enter it, skip it, or ask for a proposal again from
+Rooms ("Find me a room"). Whether the doorway was ever shown is kept in a small record beside the other state, so
+a later launch stays quiet; a state that was in use before this version never shows it.
+
+Pure data except for the record. The chimes themselves are in `room_chime`.
+"""
+import datetime as dt
+import os
+from pathlib import Path
+
+import room_hours
+
+STATES = ('pending', 'shown', 'entered', 'dismissed')
+
+# One built-in room for each hour of the day and season. Every row keeps a different room for each of the four
+# seasons so winter and summer evenings are not the same; across a day the rooms follow the light.
+CHOICES = {
+    'night': {'winter': 'midnight-library', 'spring': 'night-drive', 'summer': 'northern-quiet', 'autumn': 'long-chant'},
+    'dawn': {'winter': 'northern-quiet', 'spring': 'wizard-valley', 'summer': 'finnish-discoveries', 'autumn': 'long-chant'},
+    'golden-morning': {'winter': 'wizard-valley', 'spring': 'finnish-discoveries', 'summer': 'finnish-discoveries',
+                       'autumn': 'northern-quiet'},
+    'day': {'winter': 'midnight-library', 'spring': 'atomic-lounge', 'summer': 'finnish-discoveries',
+            'autumn': 'velvet-circuit'},
+    'golden-evening': {'winter': 'velvet-circuit', 'spring': 'atomic-lounge', 'summer': 'velvet-circuit',
+                       'autumn': 'wizard-valley'},
+    'dusk': {'winter': 'night-drive', 'spring': 'after-hours', 'summer': 'night-drive', 'autumn': 'after-hours'},
+}
+HOUR = {'night': 'late at night', 'dawn': 'at dawn', 'golden-morning': 'in the golden morning', 'day': 'in the daytime',
+        'golden-evening': 'in the golden evening', 'dusk': 'at dusk'}
+# Plain words for the season; "winter" reads as a season in every row of the table above.
+LINE = {'midnight-library': 'a quiet library keeps its lamps low', 'night-drive': 'the road is empty and the lights are long',
+        'northern-quiet': 'the north is open and still', 'velvet-circuit': 'the evening wants something warm and swung',
+        'after-hours': 'the city is bright and awake', 'atomic-lounge': 'a lounge with a vibraphone fits the light',
+        'finnish-discoveries': 'a gentle morning among the trees', 'wizard-valley': 'a slow valley with harps and voices',
+        'long-chant': 'a low chant fits the long dark'}
+
+
+def _fallback(now):
+    now = now or dt.datetime.now().astimezone()
+    hour = now.hour + now.minute / 60
+    return {'phase': 'night' if hour >= 22 or hour < 6 else 'day', 'season': room_hours.season_for(now)}
+
+
+def hour_state(now=None, zone=None):
+    """{'phase', 'season'} for the moment; the clock alone when the time zone data cannot be used."""
+    try:
+        value = room_hours.state(now, zone)
+        return {'phase': value['phase'], 'season': value['season']}
+    except Exception:
+        return _fallback(now)
+
+
+def propose(now=None, zone=None):
+    """The room for this hour and season, with the plain words that say why."""
+    value = hour_state(now, zone)
+    phase, season = value['phase'], value['season']
+    room = CHOICES[phase][season]
+    reason = '%s in %s: %s.' % (HOUR[phase].capitalize(), season, LINE[room][0].upper() + LINE[room][1:])
+    return {'room': room, 'phase': phase, 'season': season, 'reason': reason}
+
+
+def default_path():
+    return Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'listening-hub' / 'arrival.json'
+
+
+class Record:
+    """What outlasts a launch: whether the doorway was shown, and the "Arrival chimes" switch."""
+
+    def __init__(self, path=None):
+        import listening_hub as hub
+        self.path = Path(path or default_path())
+        self.hub = hub
+        stored = hub.load_json(self.path, {})
+        stored = stored if isinstance(stored, dict) else {}
+        self.doorway = stored.get('doorway') if stored.get('doorway') in STATES else None
+        self.chimes = stored.get('chimes') if isinstance(stored.get('chimes'), bool) else True
+
+    def save(self):
+        document = {'version': 1, 'chimes': self.chimes}
+        if self.doorway:
+            document['doorway'] = self.doorway
+        self.hub.save_json(self.path, document)
+
+    def mark(self, state):
+        """Move forward only: pending -> shown -> entered or dismissed; a final state is never reopened."""
+        order = {None: 0, 'pending': 0, 'shown': 1, 'entered': 2, 'dismissed': 2}
+        if state in STATES and order[state] > order[self.doorway]:
+            self.doorway = state
+            self.save()
+        return self.doorway
