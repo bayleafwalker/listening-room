@@ -3,7 +3,7 @@
 Usage: python render_atmospheres.py ASSET_DIRECTORY
 The textures repeat over forty seconds; all envelopes, filters and events wrap
 around the same circular buffer. No third-party recordings, speech or network
-access. Pure standard library, so the asset build needs no extra packages.
+access. Plain Python for the mono beds; the stereo presentations (O16S) also need numpy, which the asset build provides.
 
 Each sound is built from the events that define it rather than from a filtered
 noise bed: rain is thousands of small droplet ringings over a soft wash, a fire
@@ -496,13 +496,13 @@ PROFILES = ('speakers', 'headphones')
 # steps near the centre (0 to 3 dB) carry a delay of at most one sample, too short to cancel anything below 12 kHz.
 SPATIAL = {
     'headphones': {'match': True, 'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
-                   'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .7, 'forward_db': 0.0, 'lift_db': 3.0, 'talker_db': 3.5, 'drift_db': 0.0, 'drift_beds': {'distant-thunder': -4.5}, 'wash_beds': {},
-                   'forward_beds': {'train-carriage': 1.0, 'rain-glass': 2.0}, 'lift_beds': {'train-carriage': 4.0, 'fireplace': 1.5},
-                   'mid_beds': {'train-carriage': .5, 'cafe-murmur': .5, 'rain-glass': .55, 'distant-thunder': .9},
-                   'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15), 'distant-thunder': (.6, .3, .1, 0, 0)}, 'air': {'train-carriage': .35, 'forest-wind': .3},
+                   'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .7, 'talker_db': 3.5, 'drift_beds': {'distant-thunder': -7.0},
+                   'forward_beds': {'train-carriage': 1.0, 'rain-glass': 2.0}, 'lift_beds': {'train-carriage': 4.0},
+                   'mid_beds': {'train-carriage': .5, 'cafe-murmur': .5, 'rain-glass': .55, 'distant-thunder': 1.0},
+                   'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15), 'distant-thunder': (.85, .15, 0, 0, 0)}, 'air': {'train-carriage': .35, 'forest-wind': .3},
                    'talkers': ((-4.0, .17), (4.0, .17), (-2.0, .17), (2.0, .17))},
     'speakers': {'match': False, 'ild': (0, .4, .8, 1.2, 1.6), 'delay_ms': (0, 0, 0, 0, 0), 'weights': (.35, .45, .2, 0, 0),
-                 'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'forward_db': 0.0, 'lift_db': 0.0, 'talker_db': 1.5, 'drift_db': 0.0, 'drift_beds': {}, 'wash_beds': {}, 'forward_beds': {}, 'lift_beds': {}, 'mid_beds': {}, 'weights_beds': {}, 'air': {},
+                 'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'talker_db': 1.5, 'drift_beds': {}, 'forward_beds': {'cafe-murmur': 1.5}, 'lift_beds': {'cafe-murmur': 1.5}, 'mid_beds': {}, 'weights_beds': {}, 'air': {},
                  'talkers': ((-1.0, 0), (.8, 0), (-.4, 0), (.4, 0))},
 }
 ORBIT_WHOLE = {'rain-glass': 2, 'fireplace': 4, 'distant-thunder': 1, 'forest-wind': 1,
@@ -576,20 +576,22 @@ def place_step(np, signal, spec, rate, step):
 
 
 def match_character(np, stereo, reference, rate, limit_db=6.0):
-    """One gentle gain curve on both channels (so placement and decorrelation are untouched) that brings the long-term
-    spectrum of the mono fold-down to the reference bed's, in third-octave bands: a placed bed keeps its character."""
+    """One gentle gain curve (third-octave bands, at most `limit_db` either way, no overall level change) on both
+    channels that brings the long-term spectrum of the mono fold-down to the reference bed's: a placed bed keeps its
+    character. Every band's level difference between the channels, their delays and their timing are kept, because the
+    curve is the same on both; only the broadband correlation moves, as it does with any filter."""
     n = len(reference)
     freqs = np.fft.rfftfreq(n, 1 / rate)
     fold = np.abs(np.fft.rfft(stereo.mean(axis=1))) ** 2
     want = np.abs(np.fft.rfft(reference)) ** 2
     edges = 20 * 2 ** (np.arange(0, 40) / 3)
-    edges = edges[edges < rate / 2]
+    edges = np.append(edges[edges < rate / 2], rate / 2 + 1)    # the last band reaches the Nyquist frequency
     centres, gains = [], []
     for low, high in zip(edges[:-1], edges[1:]):
         band = (freqs >= low) & (freqs < high)
         if band.any():
             centres.append(math.sqrt(low * high))
-            gains.append(10 * math.log10(want[band].sum() / max(fold[band].sum(), 1e-30)))
+            gains.append(10 * math.log10(max(want[band].sum(), 1e-30) / max(fold[band].sum(), 1e-30)))
     gains = np.array(gains) - np.median(gains)
     gains = np.clip(gains, -limit_db, limit_db)
     curve = np.interp(np.log(np.maximum(freqs, 1.0)), np.log(centres), gains)
@@ -607,11 +609,11 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
     rng = np.random.default_rng(int.from_bytes(hashlib.sha256(('spatial:' + identity).encode()).digest()[:8], 'big'))
     whole, start = ORBIT_WHOLE.get(identity, 1), float(rng.uniform(0, math.tau))
     orbit = lambda t: math.sin(math.tau * whole * t / seconds + start)
-    # placed sounds a little ahead of the diffuse part (not on speakers, except where the fold-down needs it:
-    # raising the events lowers the low roar and the slow sway of the wash after levelling)
-    forward = 10 ** (spec['forward_beds'].get(identity, spec['forward_db']) / 20)
-    wash = 10 ** (spec['wash_beds'].get(identity, 0.0) / 20) * np.asarray(layers['wash'], float)
-    lift = 10 ** (spec['lift_beds'].get(identity, spec['lift_db']) / 20)
+    # placed sounds a little ahead of the diffuse part, per bed where the fold-down needs it (the rain's drops on
+    # headphones, the train's clacks, the cafe's clinks on speakers): without it the fold-down loses them
+    forward = 10 ** (spec['forward_beds'].get(identity, 0.0) / 20)
+    wash = np.asarray(layers['wash'], float)
+    lift = 10 ** (spec['lift_beds'].get(identity, 0.0) / 20)
     if lift != 1:
         # placed sounds carry more power than their wash once they are placed (a level difference adds power on
         # the louder side), and levelling takes that from everything else, the low roar and the slow sway first
@@ -633,7 +635,7 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
         l, r = place_step(np, placed, spec, rate, index - 4)
         left += steps[index] * l
         right += steps[index] * r
-    drift = 10 ** (spec['drift_beds'].get(identity, spec['drift_db']) / 20) * np.asarray(layers['drift'], float)
+    drift = 10 ** (spec['drift_beds'].get(identity, 0.0) / 20) * np.asarray(layers['drift'], float)
     steps = event_steps(np, rng, n, rate, spec, orbit, hold=DRIFT_HOLD, fade=.8, bias=spec['drift_bias'])
     for index in range(STEPS):
         l, r = place_step(np, drift, spec, rate, index - 4)

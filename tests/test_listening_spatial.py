@@ -216,5 +216,35 @@ class ScoreFiles(Isolated):
             self.assertGreater(np.mean(mid ** 2), .9 * np.mean(side ** 2))
 
 
+class MatchCharacter(unittest.TestCase):
+    def band_db(self, x, rate):
+        f = np.fft.rfftfreq(len(x), 1 / rate)
+        p = np.abs(np.fft.rfft(x)) ** 2
+        edges = 20 * 2 ** (np.arange(0, 30) / 3)
+        edges = edges[edges < rate / 2]
+        return np.array([10 * np.log10(p[(f >= a) & (f < b)].sum()) for a, b in zip(edges[:-1], edges[1:])])
+
+    def test_a_gentle_tilt_is_matched(self):
+        rate, n = 24000, 24000 * 8
+        rng = np.random.default_rng(3)
+        white = rng.standard_normal(n)
+        tilt = np.fft.rfftfreq(n, 1 / rate)
+        shaped = lambda db_per_octave: np.fft.irfft(np.fft.rfft(white) * 10 ** (db_per_octave * np.log2(np.maximum(tilt, 20) / 1000) / 20), n)
+        stereo = np.stack([shaped(0), shaped(0)], axis=1)
+        for slope, bound in ((0.0, 0.3), (1.0, 0.7)):    # a gentle tilt is matched (a steeper one is clamped at 6 dB)
+            fixed = beds.match_character(np, stereo, shaped(slope), rate)
+            leftover = self.band_db(fixed.mean(axis=1), rate) - self.band_db(shaped(slope), rate)
+            leftover -= np.median(leftover)
+            self.assertLess(np.abs(leftover).max(), bound, slope)
+
+    def test_a_placed_bed_keeps_its_speakers_spectrum(self):
+        rate = beds.RATE
+        placed = beds.spatialise('fireplace', 'headphones')
+        reference = beds.spatialise('fireplace', 'speakers').mean(axis=1)
+        leftover = self.band_db(placed.mean(axis=1), rate) - self.band_db(reference, rate)
+        leftover -= np.median(leftover)
+        self.assertLess(np.abs(leftover).max(), 1.5)
+
+
 if __name__ == '__main__':
     unittest.main()
