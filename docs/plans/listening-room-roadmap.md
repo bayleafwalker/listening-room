@@ -1,0 +1,52 @@
+# Listening Room: the programme to the long-term goal
+
+Approved by the operator on 2026-12-06 as the full programme ("approved for full
+program … aim to complete full backlog"). The coordinator is the integration owner.
+
+## Goal
+
+A calm, offline-first listening space that keeps the hour, the season and your
+devices. Every room has its own generated picture, light and sound. New rooms arrive
+as WorldWindow releases, not hand work. A programme follows the listener from the
+desktop to the phone and the car, and agents can drive it over MCP with explicit
+grants.
+
+Done when:
+- every "million" idea that needs no hardware, network partnership or new renderer
+  (ideas 1–6 of `listening-room-million.md`) has shipped;
+- WorldWindow scene releases import into rooms without hand edits (one beyond
+  long-chant-ritual proves it);
+- the programme phases P2–P4 of `listening-room-programme.md` have shipped, with the
+  device checks of P3 recorded by the operator;
+- the workstation runs the released version.
+
+## Outcomes
+
+Each outcome has its own plan (acceptance, ownership, escalation) written by an
+independent acceptance author before implementation, as O13W and O14L did. Model
+tiers follow agentops routing: fast-build / standard-build / hard-build.
+
+| Id | Outcome | Source | Tier | Depends on | State |
+|----|---------|--------|------|------------|-------|
+| O15D | Programme doc reflects what shipped (P1 in 2.7.0) | programme | direct | – | wave 1 |
+| O16A | Accessibility: scene descriptions as accessible labels, presenter captions, high-contrast check | million #6 | fast-build | – | wave 1 |
+| O16R | Arrival and ritual: a first-run doorway that picks a room for the hour and season, an arrival chime, a closing bell on the sleep timer, presenter scripts that know the hour | million #4, #5 | fast-build | – | wave 1 |
+| O16S | Spatial soundscapes: procedural bed events placed in stereo (Haas/ITD), slow orbits, a Headphones toggle | million #3 | standard-build | – | wave 1 |
+| O17W | A storm room from the `wizard-valley-storm` WorldWindow release | O13W path | fast-build | operator's review of the storm record (kernel) | held |
+| O18M | MCP on the LAN: service beside the library on appservice, per-client tokens, read/compose/perform/configure grants, the desktop session's outbound connection | P4 (first half) | hard-build | – | wave 1 (plan) |
+| O18S | Station streams: headless station on appservice, full and music-only variants, authenticated LAN/WireGuard listeners, "Continue on phone" | P2 | hard-build | O18M's service skeleton | wave 2 |
+| O19H | Play history marks (chosen / station / someone else), inspectable and correctable preferences | P4 (last bullet) | standard-build | O18M | wave 2 |
+| O19C | Car and phones: Android/Android Auto and Jolla playback of the P2 stream, offline pre-rendered programme download | P3 | standard-build | O18S | wave 3 (device checks by the operator) |
+| O19O | Public MCP route for claude.ai and ChatGPT: kotona.app name via cloudflared, OAuth 2.1 (Authentik first) | P4 (second half) | hard-build | O18M | wave 3 (protected appservice change: the operator confirms the exposure before it is applied) |
+
+## Operations
+
+- Switch the workstation to gitops-nixos main after each release that the pin picks
+  up (needs the operator's sudo).
+- The restic backup and its recovery rehearsal must not collide on the repository
+  lock (incident 2026-12-06 08:37).
+
+## Closeouts
+
+Each outcome's closeout records accepted criteria, review findings, repairs, coordinator
+effort and elapsed time (estimates labelled), in its plan's revision log.

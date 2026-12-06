@@ -77,7 +77,7 @@ station streams (below) add a composed mix that leaves the desktop.
 
 ### P1: a presenter in the desktop app
 
-Status: landed on main 2026-11-24, unreleased (outcome O12-PRESENTER, probe o12pr).
+Status: released in 2.7.0 (2026-11-24; outcome O12-PRESENTER, probe o12pr). P2–P4 are scheduled in `listening-room-roadmap.md`.
 
 - Existing stations and rooms stay silent between tracks. A station with the presenter
   on follows a budget: segments every few tracks at most, each with a maximum length.
