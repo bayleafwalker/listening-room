@@ -8,8 +8,10 @@ a later launch stays quiet; a state that was in use before this version never sh
 Pure data except for the record. The chimes themselves are in `room_chime`.
 """
 import datetime as dt
+import json
 import os
 from pathlib import Path
+import sys
 
 import room_hours
 
@@ -57,8 +59,9 @@ def propose(now=None, zone=None):
     """The room for this hour and season, with the plain words that say why."""
     value = hour_state(now, zone)
     phase, season = value['phase'], value['season']
-    room = CHOICES[phase][season]
-    reason = '%s in %s: %s.' % (HOUR[phase].capitalize(), season, LINE[room][0].upper() + LINE[room][1:])
+    room = CHOICES.get(phase, CHOICES['day']).get(season, 'midnight-library')
+    line = LINE.get(room, 'a quiet room for the hour')
+    reason = '%s in %s: %s.' % (HOUR.get(phase, 'now').capitalize(), season, line[0].upper() + line[1:])
     return {'room': room, 'phase': phase, 'season': season, 'reason': reason}
 
 
@@ -76,20 +79,35 @@ class Record:
         import listening_hub as hub
         self.path = Path(path or default_path())
         self.hub = hub
-        self._stamp, self._doorway, self._chimes = None, None, True
+        self._stamp, self._doorway, self._chimes, self._loaded = None, None, True, False
         self._load()
 
     def _load(self):
+        """Take the file's values when it changed. A file that cannot be read keeps what was known (on the first
+        load: the doorway counts as dismissed, so a damaged record never brings it back, and chimes stay on)."""
         try:
             info = self.path.stat()
             stamp = (info.st_mtime_ns, info.st_size)
         except OSError:
             stamp = None
-        if stamp == self._stamp and (stamp is not None or self._doorway is None):
+        if stamp == self._stamp and self._loaded:
             return
-        stored = self.hub.load_json(self.path, {}) if stamp else {}
-        stored = stored if isinstance(stored, dict) else {}
-        self._stamp = stamp
+        stored = {}
+        if stamp is not None:
+            try:
+                with open(self.path, encoding='utf-8') as handle:
+                    stored = json.load(handle)
+                if not isinstance(stored, dict):
+                    raise ValueError('not an object')
+            except (OSError, ValueError) as error:
+                print('listening-room: arrival record %s is unreadable (%s); keeping what was known' % (self.path, error),
+                      file=sys.stderr)
+                self._stamp = stamp
+                if not self._loaded:
+                    self._doorway = 'dismissed'
+                self._loaded = True
+                return
+        self._stamp, self._loaded = stamp, True
         self._doorway = stored.get('doorway') if stored.get('doorway') in STATES else None
         self._chimes = stored.get('chimes') if isinstance(stored.get('chimes'), bool) else True
 
@@ -113,7 +131,7 @@ class Record:
         if self._doorway:
             document['doorway'] = self._doorway
         self.hub.save_json(self.path, document)
-        self._stamp = None
+        self._stamp, self._loaded = None, False
         self._load()
 
     def mark(self, state):

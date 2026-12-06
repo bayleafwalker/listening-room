@@ -1671,8 +1671,8 @@ class NextWindow(Adw.ApplicationWindow):
                 self.command('arrival.resolve', {'outcome': outcome}, quiet=True)
 
         self.doorway = next_doorway.Doorway(proposal, entry, lambda: self.rooms.enter(entry), decide, self.set_artwork)
+        self.doorway_offered = True      # asked for or offered: the first-run one never pops straight after
         if first_run:
-            self.doorway_offered = True
             self.command('arrival.seen', {}, quiet=True)
         self.doorway.present(self)
         return True

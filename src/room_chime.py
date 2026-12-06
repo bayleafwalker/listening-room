@@ -9,10 +9,12 @@ same samples. Both are kept well below a room score's loudness and start and end
 Playing one is a single short-lived mpv, spawned like the presenter's voice (`play`).
 """
 from pathlib import Path
+import hashlib
 import os
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 import wave
 
@@ -21,7 +23,7 @@ import numpy as np
 import mpv_ipc
 import room_score
 
-VERSION = 1
+VERSION = 1          # raise it whenever the sound changes, so cached files of the old sound are not played
 RATE = 32000
 KINDS = ('arrival', 'closing')
 SECONDS = {'arrival': 3.4, 'closing': 18.0}
@@ -116,8 +118,10 @@ def cache_directory():
 def file_for(kind, room_id=None):
     """The chime's WAV in the cache, made on first use (a fraction of a second)."""
     known(kind)
-    label = ''.join(c for c in (room_id or 'default') if c.isalnum() or c in '-_')[:60] or 'default'
-    path = cache_directory() / ('%s-%s-v%d.wav' % (kind, label, VERSION))
+    name = room_id or 'default'
+    label = ''.join(c for c in name if c.isalnum() or c in '-_')[:40] or 'room'
+    digest = hashlib.sha256(name.encode()).hexdigest()[:10]       # "a/b" and "ab" must not share a file
+    path = cache_directory() / ('%s-%s-%s-v%d.wav' % (kind, label, digest, VERSION))
     if not path.is_file():
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         samples, rate = render(kind, room_id)
@@ -142,10 +146,24 @@ def play(kind, room_id, level):
     command = mpv_ipc.audio_player(mpv, socket, 'ListeningRoomChime') + [
         '--idle=no', '--ytdl=no', '--mute=no', '--volume=%.2f' % (max(0., min(1., level)) * 100), str(path)]
     mpv_ipc.spawn(lambda args: subprocess.run(args, check=True), unit, command)
-    return {'unit': unit, 'duration': duration(kind)}
+    return {'unit': unit, 'duration': duration(kind), 'socket': str(socket), 'level': float(level)}
 
 
-def stop(unit):
-    """End a ringing chime (a new room was entered); a unit that already finished is not an error."""
-    if unit:
-        mpv_ipc.stop(lambda args, check=False: subprocess.run(args, check=check, capture_output=True), unit)
+def stop(player):
+    """End a ringing chime (a new room was entered): its volume goes to 0 in a few steps first, so there is no
+    click, then the unit stops and its socket is removed. A chime that already finished is not an error."""
+    if not player:
+        return
+    unit = player['unit'] if isinstance(player, dict) else player
+    socket = Path(player['socket']) if isinstance(player, dict) and player.get('socket') else None
+    if socket is not None and socket.exists():
+        level = float(player.get('level') or 0.) * 100
+        try:
+            for step in (.6, .3, 0.):
+                mpv_ipc.call(socket, ['set_property', 'volume', level * step], .3)
+                time.sleep(.03)
+        except Exception:
+            pass
+    mpv_ipc.stop(lambda args, check=False: subprocess.run(args, check=check, capture_output=True), unit)
+    if socket is not None:
+        socket.unlink(missing_ok=True)

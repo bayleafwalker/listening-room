@@ -208,6 +208,43 @@ class Chimes(Base):
         self.assertEqual([c[0] for c in self.backend.chimes], ['arrival', 'arrival'])
 
 
+class Mid(Base):
+    def test_a_mute_during_the_wait_is_honoured(self):
+        # the chime waits ARRIVAL_EARLY_SECONDS after entering; muting the music layer in that time silences it
+        self.controller.ARRIVAL_EARLY_SECONDS = .8
+        self.controller.dispatch('enter', {'room_id': 'midnight-library'})
+        time.sleep(.2)
+        self.controller.active_or_pending = None
+        with self.controller.lock:
+            self.controller.room_volume = 0
+        self.assertTrue(until(lambda: self.log(), 4))
+        self.assertEqual((self.log()[0]['outcome'], self.backend.chimes), ('skipped', []))
+
+    def test_a_failed_settings_save_restores_only_what_it_changed(self):
+        from unittest import mock
+        self.controller.dispatch('settings', {'values': {'arrival_chimes': False}})
+        with mock.patch.object(self.controller, '_persist', side_effect=OSError('disk')):
+            with self.assertRaises(OSError):
+                self.controller.dispatch('settings', {'values': {'follow_hours': False}})
+            self.assertFalse(self.controller.arrival.chimes)       # untouched by a change that did not name it
+            with self.assertRaises(OSError):
+                self.controller.dispatch('settings', {'values': {'arrival_chimes': True}})
+        self.assertFalse(self.controller.arrival.chimes)
+        self.controller.close()
+        self.controller = self.make()
+        self.assertFalse(self.controller.arrival.chimes)
+
+    def test_a_corrupt_record_does_not_reopen_the_doorway_or_turn_chimes_on(self):
+        self.controller.dispatch('arrival.resolve', {'outcome': 'dismissed'})
+        self.controller.dispatch('settings', {'values': {'arrival_chimes': False}})
+        self.arrival_path.write_text('{"doorway": "dism')
+        self.assertEqual(self.controller.doorway_state(), 'dismissed')
+        self.assertFalse(self.controller.arrival.chimes)
+        self.controller.close()
+        self.controller = self.make()                     # a fresh start on a damaged file
+        self.assertEqual(self.controller.doorway_state(), 'dismissed')
+
+
 class ChimeAudio(unittest.TestCase):
     def test_render_is_deterministic_and_bounded(self):
         import numpy as np
@@ -221,6 +258,7 @@ class ChimeAudio(unittest.TestCase):
             self.assertLess(np.max(np.abs(first[-int(.02 * rate):])), 1e-3)
         with self.assertRaises(ValueError):
             room_chime.render('dinner')
+        self.assertNotEqual(room_chime.file_for('arrival', 'a/b'), room_chime.file_for('arrival', 'ab'))
 
 
 class PresenterHour(unittest.TestCase):

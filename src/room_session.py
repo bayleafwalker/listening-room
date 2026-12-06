@@ -479,7 +479,7 @@ class Backend:
 
     def stop_chime(self, player):
         import room_chime
-        room_chime.stop(player['unit'] if isinstance(player, dict) else player)
+        room_chime.stop(player)
 
     def start_presenter(self, segment, level_value, muted):
         import presenter_audio
@@ -965,58 +965,73 @@ class Controller:
         self._changed()
 
     def _silence_chimes(self):
-        """A new room, Stop or a timer change ends a chime that is still ringing, and any waiting for its turn."""
+        """A new room, Stop or a timer change ends a chime that is still ringing, and any waiting for its turn.
+        Callers may hold the lock (Stop is urgent): the player is only taken here, and stopped on its own thread."""
         timer, self.chime_timer = self.chime_timer, None
         if timer:
             timer.cancel()
         player, self.chime_player = self.chime_player, None
         stop = getattr(self.backend, 'stop_chime', None)
         if player and stop and player['until'] > time.monotonic():
-            try:
-                stop(player['unit'])
-            except (OSError, ValueError, hub.HubError):
-                pass
+            def end():
+                try:
+                    stop(player['unit'])
+                except (OSError, ValueError, hub.HubError, subprocess.SubprocessError):
+                    pass
+            threading.Thread(target=end, daemon=True, name='room-chime-stop').start()
 
-    def _ring(self, kind, room_id, music_volume, music_muted, generation=None):
+    def _ring(self, kind, room_id, recipe, generation=None):
         """Ring one chime, or say why not: the log gets one entry either way. The chime is never louder than the
-        room volume allows and is silent when the room volume is 0 or the music is muted (never rung later)."""
+        room volume allows and is silent when the room volume is 0 or the music is muted (never rung later).
+        The room volume, the music layer's level and its mute are read now, not when the entry began."""
         started = self.clock()
         reason, level, player = '', 0., None
-        if not self.arrival.chimes:
-            reason = 'chimes are off'
-        elif self.room_volume <= 0:
-            reason = 'the room volume is 0'
-        elif music_muted or not music_volume:
-            reason = 'the music is muted'
-        elif getattr(self.backend, 'start_chime', None) is None:
-            reason = 'sound is unavailable'
-        else:
-            level = int(min(1., self.room_volume / 100. * float(music_volume) / 100.) * 1000) / 1000.
         with self.lock:
             if generation is not None and (generation != self.generation or self.closed):
                 return
-            if not reason:
+            music = (self.active['music'] if self.active is recipe else recipe.get('music')) or {}
+            live = self.live.get('music') or {}
+            muted = bool(music.get('muted') or (live.get('status') == 'Playing' and live.get('muted')))
+            volume = music.get('volume', 50)
+            if not self.arrival.chimes:
+                reason = 'chimes are off'
+            elif self.room_volume <= 0:
+                reason = 'the room volume is 0'
+            elif muted or not volume:
+                reason = 'the music is muted'
+            elif getattr(self.backend, 'start_chime', None) is None:
+                reason = 'sound is unavailable'
+            else:
+                level = int(min(1., self.room_volume / 100. * float(volume) / 100.) * 1000) / 1000.
                 self._silence_chimes()
-                try:
-                    player = self.backend.start_chime(kind, room_id, level)
-                except (OSError, ValueError, hub.HubError, subprocess.SubprocessError) as error:
-                    reason, level = str(error) or 'the chime could not start', 0.
+        if not reason:
+            try:
+                player = self.backend.start_chime(kind, room_id, level)     # outside the lock: it runs systemd-run
+            except (OSError, ValueError, hub.HubError, subprocess.SubprocessError) as error:
+                reason, level = str(error) or 'the chime could not start', 0.
+        stale = None
+        with self.lock:
             seconds = float((player or {}).get('duration') or 0.)
-            if player:
+            if player and generation is not None and (generation != self.generation or self.closed):
+                stale = player            # the room changed while it was starting: it is logged, then ended at once
+            elif player:
                 self.chime_player = {'unit': player, 'kind': kind, 'until': time.monotonic() + seconds}
             self.chime_log.append({'kind': kind, 'room': room_id or '', 'outcome': 'played' if player else 'skipped',
                                    'reason': reason, 'level': level if player else 0., 'started': started,
                                    'duration': seconds})
             del self.chime_log[:-self.CHIME_LOG]
+        if stale is not None:
+            try:
+                self.backend.stop_chime(stale)
+            except (OSError, ValueError, hub.HubError, subprocess.SubprocessError, AttributeError):
+                pass
         self._changed()
 
     def _ring_when_music_starts(self, recipe, generation):
         """Nothing was playing, so there is no crossover to wait for: ring a moment after entering, if the entry is
         still the current one (the room's music is starting under it)."""
-        music = recipe.get('music') or {}
-
         def ring():
-            self._ring('arrival', recipe.get('room_id'), music.get('volume', 50), music.get('muted'), generation)
+            self._ring('arrival', recipe.get('room_id'), recipe, generation)
         timer = threading.Timer(self.ARRIVAL_EARLY_SECONDS, ring)
         timer.daemon = True
         with self.lock:
@@ -1648,8 +1663,7 @@ class Controller:
                     self._schedule_presenter(station, recipe['music']['reference'], generation, cancel)
             if chime and music_was_playing:
                 # The music crossover has finished (the start waits for it): the chime follows it.
-                self._ring('arrival', recipe.get('room_id'), recipe['music'].get('volume', 50),
-                           recipe['music'].get('muted'), generation)
+                self._ring('arrival', recipe.get('room_id'), recipe, generation)
             # Picture and atmosphere failures do not roll back working music.
             for layer, launch, selection in (
                     ('atmosphere', self.backend.start_atmosphere, recipe['atmosphere']),
@@ -2249,11 +2263,11 @@ class Controller:
                         self.errors['music'] = str(error)
                     self.transition = None
                     self.timer_ends.pop('wind_down', None)
-                    self.live['music']['status'] = 'Stopped'
                     if music.get('status') == 'Playing':
-                        # The music has faded to nothing: one bell rings out where it was, at the level it played at.
-                        self._ring('closing', (self.active or {}).get('room_id'),
-                                   ((self.active or {}).get('music') or {}).get('volume', 50), music.get('muted'), generation)
+                        # The music has faded to nothing: one bell rings out where it was, at the level it played at
+                        # (the layer's own, read now, with the room volume and mute as they are now).
+                        self._ring('closing', (self.active or {}).get('room_id'), self.active or {}, generation)
+                    self.live['music']['status'] = 'Stopped'
                 self._changed()
                 return
             self.timer = threading.Timer(min(.2 if leave else 2, seconds / 10), tick)
@@ -2698,6 +2712,7 @@ class Controller:
                 adapter.configure(**routing)
             self.settings = dict(previous, **values)
             chosen_before = self.placement_chosen
+            chimes_before = self.arrival.chimes
             if 'placement' in values:
                 if restore:
                     self.placement_chosen = getattr(self, '_placement_chosen_undo', chosen_before)
@@ -2713,7 +2728,12 @@ class Controller:
                 self._persist()
             except (OSError, ValueError):
                 self.settings = previous
-                self.arrival.chimes = previous.get('arrival_chimes', True)
+                if 'arrival_chimes' in values:
+                    self.arrival.chimes = chimes_before
+                    try:
+                        self.arrival.save()
+                    except (OSError, ValueError):
+                        pass
                 self.placement_chosen = chosen_before
                 if prior_routing is not None:
                     try:

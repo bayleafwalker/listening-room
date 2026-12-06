@@ -62,6 +62,8 @@ class Doorway(Adw.Dialog):
             self.decide(outcome)
 
     def entered(self):
-        self.finish('entered')
+        """Enter first, record after: a start that was not sent (one is already in flight) is not an entry."""
+        self.decided = True            # closing the dialog now is not a skip
         self.close()
-        self.enter()
+        sent = self.enter()
+        self.decide('entered' if sent else 'dismissed')
