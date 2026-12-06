@@ -1,0 +1,31 @@
+# O18S acceptance (tests/probes/listening-o18s-acceptance.py), written by the independent acceptance author.
+# This is the TARGET: every check passes on the finished outcome (criterion 18 of docs/plans/listening-room-stations.md).
+# D0 is the probe's own QR reader; P0 and P1 are premises (a library station and a radio station play, Now is shown);
+# H5c is a control (no QR code before the press). Those four pass on any build.
+# Against main 6a920fa (no "Continue on phone"): 4 pass, 19 fail. Checks that would hold trivially while there is no
+# button (U1b, D1b, L1b, L1c, H4b, H8, H9) require the button to have been pressed, so they fail on a build without it.
+# Author-set limits: 5 s for the link and the QR code, 12 s for a refusal to be explained, 3 s for the position.
+# Not exercised: decoding the QR code, a phone, the sound on it (criterion 19, by hand).
+D0 the QR reader finds the three finder patterns of a drawn code and none in the same picture without them
+P0 a station with a library source plays and Now is shown (probe premise)
+H1 Now shows a "Continue on phone" button while a station plays
+U1a with no service configured: the window says why in words
+U1b with no service configured: no link and no QR code are shown
+H2 pressing it sends one POST /desktop/handoff with the desktop token in the Authorization header
+H3 the request names the playing item and its position within 3 s
+H4a the request carries the station's library source and nothing else
+H4b the request names no local-only source, setting or account
+H5a a link the service returned is shown as text within 5 s
+H5b a QR code is shown with it
+H5c no QR code was on screen before the button was pressed
+H6a both variants are offered as "Full" and "Music only"
+H6b choosing "Music only" shows the music-only link (or both links are shown)
+H7 the words say "same programme" and never "in sync"
+H8 the desktop's music keeps playing and no session action stops, pauses or changes it
+H9 the window asked the service for nothing else
+D1a with the service down: the window says why in words
+D1b with the service down: no link and no QR code are shown
+P1 a radio station plays and Now is shown (probe premise)
+L1a with a station that may not leave this machine: the window says why in words
+L1b with a station that may not leave this machine: no link and no QR code are shown
+L1c the service was told nothing about the local-only source
