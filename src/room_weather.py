@@ -73,6 +73,7 @@ GUST_WINDOW_S = 2.0        # read back this far (twice the fade, so a fade under
 GUST_SAMPLES = 40
 GUST_DEPTH = .25           # the gusts thin the fall to 1 - GUST_DEPTH of its particles at the calmest
 ENTRY_SAMPLES = 32
+MIN_OPENING_RADII = 10     # a layer shows only in openings at least this many of its particle radii deep
 REACH_SLOPE = 3            # px sideways per px down a falling particle may drift (wind and sway), map pixels
 
 # Depth layers, far to near. radius and sway in painting heights, speed in painting heights per
@@ -146,6 +147,7 @@ class Maps:
             for dx in range(3):
                 np.minimum(mask, edged[dy:dy + h, dx:dx + w], out=mask)
         mask = np.asarray(Image.fromarray(mask).filter(ImageFilter.BoxBlur(1)), dtype=np.float32) / 255.0
+        mask[~_deep_runs(mask > 0, MIN_OPENING_RADII * LAYERS[index]['radius'] * self.height)] = 0
         reach = Image.fromarray(reachable(mask > 0).astype(np.uint8) * 255).filter(ImageFilter.BoxBlur(1))
         return mask * (np.asarray(reach, dtype=np.float32) / 255.0)
 
@@ -198,6 +200,23 @@ class Maps:
         top = light[y0, x0] * (1 - fx) + light[y0, x0 + 1] * fx
         bottom = light[y0 + 1, x0] * (1 - fx) + light[y0 + 1, x0 + 1] * fx
         return top * (1 - fy) + bottom * fy
+
+
+def _deep_runs(open_air, least):
+    """open_air without its vertical runs shorter than least pixels: a slit of sky shallower than a few
+    particles shows only fragments of them cut at both edges."""
+    h, w = open_air.shape
+    padded = np.zeros((h + 2, w), np.int8)
+    padded[1:-1] = open_air
+    edges = np.diff(padded, axis=0)                     # +1 where a run starts, -1 just past its end
+    keep = np.zeros_like(open_air)
+    for column in np.flatnonzero(open_air.any(axis=0)):
+        starts = np.flatnonzero(edges[:, column] == 1)
+        ends = np.flatnonzero(edges[:, column] == -1)
+        for start, end in zip(starts, ends):
+            if end - start >= least:
+                keep[start:end, column] = True
+    return keep
 
 
 def reachable(open_air, slope=REACH_SLOPE):
