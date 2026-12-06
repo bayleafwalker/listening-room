@@ -576,8 +576,8 @@ class Weather:
             'id': np.arange(count) + 1000 * index,
         }
         if self.kind == 'fireflies':
-            # They hover low, near what grows: the lower part of the open air.
-            seeds['y0'] = .35 + .65 * seeds['y0']
+            # They hover mostly low, near what grows, some up among the treetops.
+            seeds['y0'] = .2 + .8 * seeds['y0'] ** .7
             seeds['rate'] = rng.uniform(.15, FIREFLY_MAX_HZ, count)
             seeds['periods'] = rng.uniform(7, 15, (count, 4))
         return seeds
