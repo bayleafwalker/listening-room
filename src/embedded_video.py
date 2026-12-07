@@ -193,7 +193,7 @@ class EmbeddedPlayer(GObject.Object):
             ready.set()
             return
         ready.set()
-        buffer, view, capacity = None, None, 0
+        buffer, capacity = None, 0
         try:
             while True:
                 self._wake.wait()
@@ -213,11 +213,11 @@ class EmbeddedPlayer(GObject.Object):
                 stride = (width * 4 + 63) // 64 * 64
                 if capacity < stride * height + 64:
                     capacity = stride * height + 64
-                    storage = bytearray(capacity)
-                    buffer, view = (ctypes.c_uint8 * capacity).from_buffer(storage), memoryview(storage)
+                    buffer = (ctypes.c_uint8 * capacity)()
                 renderer.render(width, height, buffer, stride)
-                # One copy: the buffer is reused, the texture owns its bytes.
-                data = GLib.Bytes.new(view[:stride * height])
+                # The buffer is reused, so the texture needs its own bytes. PyGObject takes a bytes object without
+                # a Python-level walk; any other buffer is converted element by element (seconds a frame at 1080p).
+                data = GLib.Bytes.new(ctypes.string_at(buffer, stride * height))
                 texture = Gdk.MemoryTexture.new(width, height, Gdk.MemoryFormat.R8G8B8X8, data, stride)
                 with self._lock:
                     self.rendered += 1
