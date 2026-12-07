@@ -273,7 +273,7 @@ class Listener:
         self.joined = time.time()
         self.chunks, self.size, self.dropped = collections.deque(), 0, 0
         self.condition = threading.Condition()
-        self.closed = False
+        self.closed = self.started = False
 
     def push(self, chunk, limit):
         with self.condition:
@@ -290,6 +290,13 @@ class Listener:
             if not self.chunks and not self.closed:
                 self.condition.wait(timeout)
             if self.chunks:
+                if not self.started and len(self.chunks) > 1:
+                    # The first delivery is the newest frames only: a listener whose connection was slow to set
+                    # up still joins at the current position, not at the moment it asked.
+                    newest = self.chunks.pop()
+                    self.chunks.clear()
+                    self.chunks.append(newest)
+                self.started = True
                 data = b''.join(self.chunks)
                 self.chunks.clear()
                 self.size = 0
