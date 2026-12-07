@@ -28,6 +28,11 @@ Revision 2026-12-07 (source: the independent security review of feat/o19o at caa
 the findings): `Forwarded.test_introspection_is_not_amplified`, `Audience.test_client_secret_with_reserved_characters`
 and `Nothing.test_answers_that_are_not_a_live_access_token`. The fake authorization server now reads HTTP Basic
 client credentials as RFC 6749 section 2.3.1 says (form-urlencoded inside the header) and can answer raw JSON.
+
+Revision 2026-12-07b (source: the follow-up security review; Authentik introspects refresh tokens and sets no
+`token_type`): `Nothing.test_bearer_shape_is_checked_before_introspection` and
+`Forwarded.test_a_refusal_without_an_introspection_call_draws_on_no_budget`. Like Authentik, the fake now issues
+JWT-shaped tokens and sets no `token_type`; a token type other than Bearer, `access_token` included, is refused.
 """
 import base64
 import http.server
@@ -85,6 +90,14 @@ def challenge(headers):
     return dict(re.findall(r'([A-Za-z_]+)="([^"]*)"', value))
 
 
+def jwt_shaped(label=None):
+    """A bearer of a JWT's shape (three base64url segments). It is not a real JWT: the service never verifies one,
+    it only asks the authorization server. With a label it is a fixed token that server never issued."""
+    if label is None:
+        return 'eyJ%s.%s.%s' % (secrets.token_urlsafe(9), secrets.token_urlsafe(24), secrets.token_urlsafe(32))
+    return 'eyJub3QiOiJpc3N1ZWQifQ.%s.c2lnbmF0dXJl' % re.sub(r'[^A-Za-z0-9_-]', '-', label)
+
+
 def metadata_path(resource_url):
     """RFC 9728 section 3.1: the well-known segment goes between the host and the resource's path."""
     return WELL_KNOWN + urllib.parse.urlsplit(resource_url).path
@@ -134,8 +147,10 @@ class FakeAuthorizationServer:
                 if basic.lower().startswith('basic '):
                     try:
                         # RFC 6749 section 2.3.1: each part is form-urlencoded before it is joined and encoded.
+                        # Read as Authentik reads it, with percent-decoding only: a '+' stays a '+'. So a space must
+                        # travel as %20, the one encoding that this reading and a strict form decoder both accept.
                         client_id, _, secret = base64.b64decode(basic[6:]).decode().partition(':')
-                        client_id, secret = urllib.parse.unquote_plus(client_id), urllib.parse.unquote_plus(secret)
+                        client_id, secret = urllib.parse.unquote(client_id), urllib.parse.unquote(secret)
                         via = 'basic'
                     except ValueError:
                         pass
@@ -172,16 +187,16 @@ class FakeAuthorizationServer:
 
     def issue(self, issuer, audience, subject, **changes):
         """A fresh opaque access token whose introspection answer is these claims (DROP removes one)."""
-        token = 'at-' + secrets.token_urlsafe(24)
+        token = changes.pop('token', None) or jwt_shaped()
         claims = {'active': True, 'iss': issuer, 'aud': audience, 'sub': subject, 'client_id': 'client-of-' + subject,
-                  'exp': int(time.time()) + 3600, 'iat': int(time.time()), 'scope': 'openid', 'token_type': 'Bearer'}
+                  'exp': int(time.time()) + 3600, 'iat': int(time.time()), 'scope': 'openid'}
         claims.update(changes)
         self.tokens[token] = {key: value for key, value in claims.items() if value is not DROP}
         return token
 
     def issue_raw(self, body):
         """A fresh token whose introspection answer is exactly these bytes (for what a JSON library would hide)."""
-        token = 'at-' + secrets.token_urlsafe(24)
+        token = jwt_shaped()
         self.tokens[token] = body if isinstance(body, bytes) else body.encode()
         return token
 
@@ -400,15 +415,17 @@ class AuthorizationServerOracle(unittest.TestCase):
         self.assertFalse(self.server.introspections(token)[0]['authenticated'])
 
     def test_basic_credentials_are_read_as_rfc6749_says_and_raw_answers_are_sent_as_given(self):
-        secret = 'p+l%us:co lon'
+        secret = 'p+l%2Bus:co lon'
         self.server.clients['client-alpha'] = secret
         token = self.server.issue_raw('{"active": false, "active": true, "exp": 1e999}')
-        encoded = urllib.parse.quote_plus(secret)
+        encoded = urllib.parse.quote(secret, safe='')
         self.assertNotEqual(encoded, secret)
         status, raw = self.ask(token, secret=encoded)
         self.assertEqual((status, raw), (200, b'{"active": false, "active": true, "exp": 1e999}'))
         self.assertTrue(self.server.introspections(token)[-1]['authenticated'])
         self.assertEqual(self.ask(token, secret=secret)[0], 401, 'negative control: the secret sent raw is another secret')
+        self.assertEqual(self.ask(token, secret=urllib.parse.quote_plus(secret))[0], 401,
+                         'negative control: a space sent as + is read as a +')
         request = urllib.request.Request(self.server.introspection, urllib.parse.urlencode({
             'token': token, 'client_id': 'client-alpha', 'client_secret': secret}).encode(),
             {'Content-Type': 'application/x-www-form-urlencoded'})
@@ -490,7 +507,7 @@ class Discovery(PublicCase):
                 self.assertIsNotNone(params, 'a 401 carries WWW-Authenticate: Bearer: %r' % headers.get('www-authenticate'))
                 self.assertEqual(params.get('resource_metadata'), expected, 'the pointer comes from the configuration, not the Host header')
                 self.assertNotIn('error', params, 'no token was sent, so there is no error attribute (RFC 6750 3.1)')
-                status, headers, _, _ = send(deployment.public, deployment.path(name), INITIALIZE, token='at-unknown', extra=extra)
+                status, headers, _, _ = send(deployment.public, deployment.path(name), INITIALIZE, token=jwt_shaped('unknown'), extra=extra)
                 self.assertEqual(status, 401)
                 params = challenge(headers) or {}
                 self.assertEqual(params.get('resource_metadata'), expected)
@@ -603,6 +620,7 @@ class Nothing(PublicCase):
             'a refresh token, as a URN': self.token(deployment, 'beta', 'subject-full',
                                                     token_type='urn:ietf:params:oauth:token-type:refresh_token'),
             'an id token': self.token(deployment, 'beta', 'subject-full', token_type='id_token'),
+            'token type access_token': self.token(deployment, 'beta', 'subject-full', token_type='access_token'),
             'token type N_A': self.token(deployment, 'beta', 'subject-full', token_type='N_A'),
             'an empty token type': self.token(deployment, 'beta', 'subject-full', token_type=''),
             'a token type that is no text': self.token(deployment, 'beta', 'subject-full', token_type=['Bearer']),
@@ -629,6 +647,7 @@ class Nothing(PublicCase):
         self.assertEqual(self.view(client), before, 'refused requests changed nothing')
         fine = {
             'no token type': self.token(deployment, 'beta', 'subject-full', token_type=DROP),
+            'token type Bearer': self.token(deployment, 'beta', 'subject-full', token_type='Bearer'),
             'token type bearer in lower case': self.token(deployment, 'beta', 'subject-full', token_type='bearer'),
             'not-before in the past': self.token(deployment, 'beta', 'subject-full', nbf=now - 60),
             'a fractional expiry': self.token(deployment, 'beta', 'subject-full', exp=now + 3600.5),
@@ -637,6 +656,66 @@ class Nothing(PublicCase):
         for label, token in fine.items():
             status, _, body, _ = send(deployment.public, deployment.path('beta'), INITIALIZE, token=token)
             self.assertEqual(status, 200, 'positive control, %s: %r' % (label, body))
+
+    def test_bearer_shape_is_checked_before_introspection(self):
+        """Revision 2026-12-07b (criterion 5): with `bearer_shape` jwt, the default, a bearer that is not three
+        base64url segments is refused without a call to the authorization server, even when that server would call
+        it active. Authentik's refresh tokens are such bearers. `any` turns the check off for one resource."""
+        resources = self.resources()
+        resources['beta']['bearer_shape'] = 'jwt'                  # stated; alpha relies on the default
+        resources['gamma'] = dict(resources['beta'], name='gamma', resource=PUBLIC_ORIGIN + '/gamma/mcp',
+                                  audience=PUBLIC_ORIGIN + '/gamma/mcp', bearer_shape='any')
+        deployment = self.start(resources=resources)
+        client, _ = self.lan_client(deployment)
+        self.seed_station(client)
+        catalogue = [tool['name'] for tool in client.tools()]
+        for name in resources:
+            deployment.enrol(name + '-subject-full', name, 'subject-full', ('read',))
+        part = secrets.token_urlsafe(16)
+        shapes = {
+            'opaque': secrets.token_urlsafe(40),
+            'opaque, as a refresh token': 'rt-' + secrets.token_hex(32),
+            'two segments': 'eyJ%s.%s' % (part, part),
+            'four segments': 'eyJ%s.%s.%s.%s' % (part, part, part, part),
+            'an empty first segment': '.%s.%s' % (part, part),
+            'an empty middle segment': 'eyJ%s..%s' % (part, part),
+            'an empty last segment': 'eyJ%s.%s.' % (part, part),
+            'plus in a segment': 'eyJ%s.%s+%s.%s' % (part, part, part, part),
+            'slash in a segment': 'eyJ%s.%s/%s.%s' % (part, part, part, part),
+            'padding in a segment': 'eyJ%s.%s==.%s' % (part, part, part),
+            'a tilde in a segment': 'eyJ%s.%s~.%s' % (part, part, part),
+        }
+        list_call = {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call', 'params': {'name': 'list_stations', 'arguments': {}}}
+        for name in ('alpha', 'beta'):
+            item = deployment.resources[name]
+            for index, (label, token) in enumerate(shapes.items()):
+                # The server would answer `active: true` for every one of these, as Authentik does for a refresh token.
+                self.server.issue(item['issuer'], item.get('audience', item['client_id']), 'subject-full', token=token)
+                forwarded = '203.0.113.%d' % (index + 1)           # whether a shape refusal draws on a budget is open
+                for payload in (INITIALIZE, list_call):
+                    status, headers, _, raw = send(deployment.public, deployment.path(name), payload, token=token, forwarded=forwarded)
+                    self.assertEqual(status, 401, '%s on %s: %r' % (label, name, raw[:200]))
+                    self.assertEqual((challenge(headers) or {}).get('error'), 'invalid_token')
+                    self.assert_nothing(raw, catalogue, label)
+                self.assertEqual(self.server.introspections(token), [], '%s on %s caused an introspection call' % (label, name))
+            shaped = self.token(deployment, name, 'subject-full')
+            status, _, body, _ = send(deployment.public, deployment.path(name), list_call, token=shaped)
+            self.assertTrue(lan.succeeded(status, body), 'positive control: a JWT-shaped bearer on %s: %r' % (name, body))
+            self.assertEqual(len(self.server.introspections(shaped)), 1, 'a JWT-shaped bearer is introspected')
+            unknown = jwt_shaped('nobody-issued-%s' % name)
+            self.assertEqual(send(deployment.public, deployment.path(name), INITIALIZE, token=unknown)[0], 401)
+            self.assertEqual(len(self.server.introspections(unknown)), 1, 'the shape proves nothing: the server is still asked')
+        gamma = deployment.resources['gamma']
+        for label in ('opaque', 'two segments', 'plus in a segment'):
+            token = shapes[label]
+            self.server.issue(gamma['issuer'], gamma['audience'], 'subject-full', token=token)
+            status, _, body, _ = send(deployment.public, deployment.path('gamma'), list_call, token=token)
+            self.assertTrue(lan.succeeded(status, body), 'bearer_shape any serves %s: %r' % (label, body))
+            self.assertEqual(len(self.server.introspections(token)), 1)
+        opaque = secrets.token_urlsafe(40)
+        self.server.issue(gamma['issuer'], gamma['audience'], 'subject-full', token=opaque, active=False)
+        self.assertEqual(send(deployment.public, deployment.path('gamma'), INITIALIZE, token=opaque)[0], 401,
+                         'with any, the answer still decides')
 
     def test_authorization_server_trouble_fails_closed(self):
         deployment = self.start()
@@ -975,7 +1054,7 @@ class Forwarded(PublicCase):
         statuses = []
         for index in range(count):
             value = vary(index) if vary else forwarded
-            statuses.append(send(deployment.public, deployment.path('beta'), INITIALIZE, token='at-wrong-%d' % index,
+            statuses.append(send(deployment.public, deployment.path('beta'), INITIALIZE, token=jwt_shaped('wrong-%d' % index),
                                  forwarded=value)[0])
         return statuses
 
@@ -990,16 +1069,16 @@ class Forwarded(PublicCase):
                          'rotating the left of X-Forwarded-For does not escape the limit: %r' % statuses)
         self.assertLessEqual(len(self.server.calls) - before, FAILED_PER_MINUTE, 'a limited address causes no introspection')
         asked = len(self.server.calls)
-        status, headers, _, _ = send(deployment.public, deployment.path('beta'), INITIALIZE, token='at-again', forwarded='203.0.113.50')
+        status, headers, _, _ = send(deployment.public, deployment.path('beta'), INITIALIZE, token=jwt_shaped('again'), forwarded='203.0.113.50')
         self.assertEqual(status, 429)
         self.assertTrue(headers.get('retry-after', '').isdigit(), 'a 429 carries Retry-After in seconds')
         for forwarded in ('203.0.113.51, 203.0.113.50', '203.0.113.50, 127.0.0.1', '203.0.113.50,127.0.0.1, 127.0.0.1'):
-            self.assertEqual(send(deployment.public, deployment.path('beta'), INITIALIZE, token='at-again', forwarded=forwarded)[0],
+            self.assertEqual(send(deployment.public, deployment.path('beta'), INITIALIZE, token=jwt_shaped('again'), forwarded=forwarded)[0],
                              429, 'the limited address is the right-most hop that is not a trusted proxy: %r' % forwarded)
         self.assertEqual(send(deployment.public, deployment.path('beta'), INITIALIZE, token=good, forwarded='203.0.113.50')[0], 429,
                          'while limited, the address gets no introspection at all, whatever the token')
         self.assertEqual(len(self.server.calls), asked)
-        self.assertEqual(send(deployment.public, deployment.path('beta'), INITIALIZE, token='at-other', forwarded='203.0.113.50, 203.0.113.51')[0],
+        self.assertEqual(send(deployment.public, deployment.path('beta'), INITIALIZE, token=jwt_shaped('other'), forwarded='203.0.113.50, 203.0.113.51')[0],
                          401, 'another right-most address is not limited')
         self.assertTrue(lan.succeeded(*remote.rpc('ping')), 'another address with a valid token is served')
         asked = len(self.server.calls)
@@ -1044,7 +1123,7 @@ class Forwarded(PublicCase):
             flood, asked, failed))
         # Tokens that fail for different reasons share the one bound for their address.
         mixed = [self.token(deployment, 'beta', 'subject-stranger'), self.token(deployment, 'beta', 'subject-busy', aud='other-app'),
-                 self.token(deployment, 'beta', 'subject-busy', active=False), 'at-never-issued', busy_token]
+                 self.token(deployment, 'beta', 'subject-busy', active=False), jwt_shaped('never-issued'), busy_token]
         calls = len(self.server.calls)
         statuses = [send(deployment.public, path, INITIALIZE, token=mixed[index % len(mixed)], forwarded='203.0.113.30')[0]
                     for index in range(flood)]
@@ -1060,6 +1139,64 @@ class Forwarded(PublicCase):
         self.assertEqual(status, 200, 'once enrolled, the same token is served on its next request from an address '
                                       'that is not limited: %r' % body)
         self.assertEqual(self.view(client), before, 'nothing was created')
+
+    def test_a_refusal_without_an_introspection_call_draws_on_no_budget(self):
+        """Revision 2026-12-07b (criterion 14): the service may refuse to start one more introspection call while many
+        are in flight. Such a refusal is a 503 with Retry-After, and it is not a failed token: it leaves the
+        address's failed budget alone. A service that never refuses this way passes on the first part alone."""
+        failed, storm, after = 100, 60, 150
+        deployment = self.start(limits={'failed_auth_per_minute': failed, 'requests_per_minute': 100000,
+                                        'anonymous_per_minute': 100000})
+        path, address = deployment.path('beta'), '203.0.113.70'
+        remote, _ = self.member(deployment, 'beta', forwarded=address)
+        self.assertEqual(remote.rpc('ping')[0], 200, 'positive control')
+        tokens = [self.token(deployment, 'beta', 'subject-full') for _ in range(storm)]
+        answers = {}
+
+        def ask(token):
+            try:
+                status, headers, _, _ = send(deployment.public, path, INITIALIZE, token=token, forwarded=address,
+                                             timeout=INTROSPECT_S + 10)
+            except OSError as error:
+                status, headers = error.__class__.__name__, {}
+            answers[token] = (status, headers)
+        # First, many at once while the authorization server hangs: whatever cap the service has is now full.
+        self.server.mode = 'hang'
+        threads = [threading.Thread(target=ask, args=(token,)) for token in tokens]
+        for thread in threads:
+            thread.start()
+        lan.wait_until(lambda: len(answers) + len(self.server.calls) >= storm + 1, 6)   # +1: the positive control's call
+        capped = bool(answers)
+        # Then one at a time, more than the failed budget holds. Each is refused without a call, or the cap has room.
+        unasked = []
+        for _ in range(after if capped else 0):
+            token = self.token(deployment, 'beta', 'subject-full')
+            ask(token)
+            if self.server.introspections(token):
+                break
+            status, headers = answers.pop(token)
+            self.assertEqual(status, 503, 'a request refused without asking the authorization server')
+            self.assertTrue(headers.get('retry-after', '').isdigit(), 'it carries Retry-After in seconds: %r' % headers)
+            unasked.append(token)
+        self.server.mode = 'ok'
+        self.server.release.set()
+        for thread in threads:
+            thread.join(INTROSPECT_S + 12)
+        self.assertTrue(all(token in answers for token in tokens), 'every request of the storm was answered')
+        asked = [token for token in tokens if self.server.introspections(token)]
+        for token in tokens:
+            status, headers = answers[token]
+            if token in asked:
+                self.assertIn(status, (401, 503), 'a request whose introspection call never got an answer')
+            else:
+                # At once, an address's budget may be held by calls still in flight, so 429 is allowed here.
+                self.assertIn(status, (429, 503), 'a request of the storm refused without a call')
+                self.assertTrue(headers.get('retry-after', '').isdigit(), 'it carries Retry-After in seconds: %r' % headers)
+        if capped and len(unasked) > failed and len(asked) < failed:
+            fresh = self.token(deployment, 'beta', 'subject-full')
+            status, _, body, _ = send(deployment.public, path, INITIALIZE, token=fresh, forwarded=address)
+            self.assertEqual(status, 200, '%d refusals without an introspection call (and %d with one) left the address '
+                                          'limited; its failed budget is %d: %r' % (len(unasked), len(asked), failed, body))
 
     def test_identity_and_anonymous_budgets(self):
         deployment = self.start(limits={'failed_auth_per_minute': 100000, 'requests_per_minute': 20, 'anonymous_per_minute': 15})
@@ -1128,6 +1265,7 @@ class Configuration(PublicCase):
             'two resources on one path': (variant('same-path', resource=PUBLIC_ORIGIN + '/alpha/mcp'), '/alpha/mcp'),
             'a resource without a path': (variant('no-path', resource=PUBLIC_ORIGIN), 'path'),
             'no issuer': (variant('no-issuer', issuer=DROP), 'issuer'),
+            'an unknown bearer shape': (variant('shape', bearer_shape='opaque'), 'bearer_shape'),
         }
         for label, (config, word) in cases.items():
             output = self.refused(label, listen + config)

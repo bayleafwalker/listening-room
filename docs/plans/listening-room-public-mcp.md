@@ -111,6 +111,9 @@ The configuration is a JSON file with no secret in it:
 - `client_secret_env` names the environment variable that holds the client's secret, as `JELLYFIN_TOKEN` is passed
   today. A `client_secret` key in the file is refused.
 - `introspection_endpoint` is `https`; plain `http` is accepted only for a loopback host.
+- `bearer_shape` is `jwt` (the default) or `any` (revision 2026-12-07b). With `jwt`, a bearer that is not three
+  dot-separated, non-empty base64url segments is refused with `401` before any call to the authorization server.
+  `any` turns that check off for the resource. Another value is refused at start.
 
 ### Discovery endpoints
 
@@ -138,7 +141,8 @@ when all of these hold in the answer:
 - `aud` (a string or a list) contains the resource's `audience`, compared as strings;
 - `exp` is a finite number in the future;
 - `sub` is a non-empty string;
-- `token_type`, when present, is `Bearer` in any case (revision 2026-12-07);
+- `token_type`, when present, is `Bearer` in any case (revision 2026-12-07); `access_token` and every other value
+  are refused (settled 2026-12-07b);
 - `nbf`, when present, is a number that is not in the future (revision 2026-12-07);
 - no key appears twice in the answer (revision 2026-12-07).
 
@@ -148,6 +152,14 @@ client secret, no answer within 10 s, or no connection. No positive answer is ca
 The client's credentials must reach the authorization server as they are, whatever characters the secret holds
 (revision 2026-12-07). In HTTP Basic, the id and the secret are each form-urlencoded before they are joined, as
 RFC 6749 section 2.3.1 says. Sending them in the form body is the other allowed way.
+In Basic, a space travels as `%20`, not as `+` (revision 2026-12-07b): Authentik percent-decodes the header and
+leaves a `+` as it is, and `%20` is the one form that both that reading and a strict form decoder accept.
+
+**Why the shape is checked (revision 2026-12-07b).** Authentik introspects refresh tokens as well as access tokens
+and sets no `token_type`, so the answer alone cannot tell them apart. Its access tokens are signed JWTs and its
+refresh tokens are not. The shape check is therefore what refuses a refresh token with Authentik, and the
+`token_type` rule stays for servers that do set it. The shape proves nothing else: a JWT-shaped bearer is still
+introspected, and the service never verifies a signature.
 
 Two bindings are supported by the same check:
 
@@ -212,6 +224,10 @@ refusal number at most `failed_auth_per_minute`, whatever the reason: an invalid
 subject (`403`) or an identity over its requests budget (`429`). How the service keeps to the bound is the
 implementer's choice. Two things it may not do: remember a positive answer as authority, or keep refusing a
 subject after it has been enrolled.
+
+**A refusal without a call draws on no budget (revision 2026-12-07b).** The service may refuse to start one more
+introspection call while many are in flight. That refusal is a `503` with `Retry-After`. It is not a failed token
+and does not count against the address's failed budget.
 
 ### Which tools are exposed publicly
 
@@ -484,7 +500,9 @@ or `429` that nobody can explain, an Authentik lockout of a household account, o
 - **The oracles stop at loopback.** TLS, the tunnel's headers, the edge rules, real Authentik answers and the real
   connectors are only in the deployed probe.
 - **A `station:` target** stays unavailable until O18S, as in O18M.
-- **Timing tells a LAN token from an unknown one** (added 2026-12-07). A LAN token is refused without a network
+- **Timing tells a LAN token from an unknown one** (added 2026-12-07; narrowed 2026-12-07b: with `bearer_shape`
+  `jwt`, every bearer that is not JWT-shaped is refused without a call, a LAN token among them, so the difference
+  remains only on a resource set to `any`). A LAN token is refused without a network
   call, while an unknown token waits for introspection. Someone who already holds a string can therefore learn
   from the public route whether it is a live LAN token. It still opens nothing there, and the alternative, sending
   LAN tokens to the authorization server, is worse.
@@ -527,7 +545,11 @@ Each is a step of the deployed probe or an escalation condition above.
     encoded secret with `+`, `%` or `:` fails there, and the form body or a secret without those characters is the
     way out. The probe records which form the service used and that it authenticated.
 14. Whether Authentik's introspection answers `active: true` for a refresh token, and what `token_type` it gives.
-    The probe's step 12a decides it against the real server.
+    The probe's step 12a decides it against the real server. (2026-12-07b: the coordinator's reading of upstream
+    Authentik's introspection view says it does introspect refresh tokens and never sets `token_type`. The
+    deployed version was not checked.)
+15. That the deployed Authentik's access tokens are JWT-shaped and its refresh tokens are not. The default
+    `bearer_shape` rests on it; step 12a checks both.
 
 ## Decisions taken in this plan
 
@@ -590,3 +612,46 @@ contract sections above carry the new rules, each marked with this date. The ori
   one at a time, each failed a new check: Basic sent raw, refresh tokens accepted, an infinite `exp` accepted,
   doubled keys accepted, `nbf` ignored, no bound for an over-budget identity, no bound for an unenrolled subject,
   and an unenrolled subject remembered for 60 s after enrolment.
+
+### 2026-12-07b, acceptance author: strengthening (source: the follow-up security review; `feat/o19o` at `d33be48`)
+
+No criterion is weakened. Criteria 5, 14 and 15 are extended; the contract sections carry the rules, marked 07b.
+
+1. **Refresh tokens: `bearer_shape` (criterion 5).**
+   - Finding: upstream Authentik introspects refresh tokens and never sets `token_type`, so the rule of the earlier
+     revision cannot refuse one. The coordinator directed a per-resource `bearer_shape`, `jwt` by default.
+   - Check: `Nothing.test_bearer_shape_is_checked_before_introspection`. On two resources, one on the default and
+     one that states `jwt`, eleven bearers that are not three base64url segments get `401` and cause no
+     introspection call, although the fake server would call each active. A JWT-shaped bearer is introspected,
+     also when nobody issued it. On a resource set to `any`, the same opaque bearers are served, and an inactive
+     one is still refused. An unknown `bearer_shape` does not start (criterion 15).
+   - The fixture changed with it: like Authentik, the fake server now issues JWT-shaped tokens and sets no
+     `token_type`. Every other product check therefore runs on the default shape.
+   - Whether a shape refusal draws on a budget is left open; the check uses a fresh address for each bearer.
+2. **Cap pressure (criterion 14).**
+   - Finding: at `d33be48` the refusal from the local introspection cap carried no `Retry-After`.
+   - Check: `Forwarded.test_a_refusal_without_an_introspection_call_draws_on_no_budget`. Sixty requests at once
+     against a hanging server fill whatever cap there is. Then 150 one at a time, with a failed budget of 100:
+     each refused without a call must be `503` with `Retry-After`, and afterwards a fresh token from the same
+     address is served. A service with no cap passes on the first part alone.
+   - The first draft of this check sent everything at once and required `503`. Against `36bedac` it failed about
+     half the time with `429`, because that implementation holds the address's budget for calls in flight. That
+     is a fair way to keep the "No amplification" bound, so the check was changed before commit: at once, `429`
+     or `503`, each with `Retry-After`; one at a time, `503` only.
+3. **`token_type` settled.** Only `Bearer`, in any case, or no `token_type`. The oracle now refuses `access_token`
+   explicitly and has `Bearer` as a positive control. A JSON `null` is not tested either way.
+4. **Basic encoding matched to Authentik.** The fake server now percent-decodes Basic credentials and leaves `+`
+   alone, as Authentik does. A secret with a space authenticates only when the space is sent as `%20`. The
+   self-test has two negative controls: the raw secret, and the secret with the space sent as `+`.
+5. **Deployed probe.** Step 12a also confirms that Authentik's access tokens are JWT-shaped and its refresh tokens
+   are not.
+
+**Results.** 31 tests now: 7 self-tests and 24 product checks.
+- On main (`5c8d036`): the 7 self-tests pass. The 24 product checks fail, none errors, each with
+  `unrecognized arguments: --public-listen …`.
+- On `d33be48`: 27 pass and 4 fail: `unknown key bearer_shape`; no `Retry-After` on the cap's `503`; `token_type`
+  `access_token` served with `200`; a secret with a space sent as `+` in Basic.
+- On `36bedac`: all 31 pass.
+- Control: the reference stub, extended and not committed, passes all 31. Six more violations each failed a
+  check: no shape check, the shape checked only after introspection, cap refusals counted against the failed
+  budget, no `Retry-After` on the cap's refusal, `access_token` accepted, and a space sent as `+`.
