@@ -709,12 +709,16 @@ class Programme(unittest.TestCase):
         self.assertEqual(os.listdir(private), [])
 
     def test_a_thread_that_fails_takes_the_station_off_air(self):
+        joined = threading.Event()
+
         def explode(count):
             if count > 1:
+                joined.wait(5)
                 raise http.client.IncompleteRead(b'x', 4900)
         self.slow_library(0, explode)
         stream, _ = self.stations.start('s', self.station(end_policy='repeat'))
         listener = stream.join('full', 'phone')
+        joined.set()
         self.assertTrue(wait_until(stream.stopped.is_set, 5), 'the station does not air silence for ever')
         self.assertIn('station-prepare failed', stream.reason)
         self.assertTrue(wait_until(lambda: listener.read(0) is None, 3), 'its listeners\' streams end')
