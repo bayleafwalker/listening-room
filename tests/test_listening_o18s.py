@@ -744,7 +744,7 @@ class Programme(unittest.TestCase):
         stream.leave(listener)
         self.assertTrue(wait_until(stream.stopped.is_set, 4))
         self.assertIn('nobody listened', stream.reason)
-        self.assertEqual(stopped, [stream])
+        self.assertTrue(wait_until(lambda: stopped == [stream], 3), 'the stop hook ran once, for this stream')
 
 
 if __name__ == '__main__':
