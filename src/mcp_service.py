@@ -763,7 +763,8 @@ class PublicHandler(Handler):
     do_POST = do_PUT = do_PATCH = do_DELETE = do_GET
 
     def do_HEAD(self):
-        self.reply(404, close=True)
+        if self.framed():
+            self.refuse(404, 'not found')
 
     do_OPTIONS = do_TRACE = do_CONNECT = do_HEAD
 
@@ -792,7 +793,9 @@ class PublicHandler(Handler):
                 raise mcp_public.Refused(401, 'not a bearer token')
             if store.known_token(token):
                 raise mcp_public.Refused(401, 'a LAN token')
-            wait = public.still_over(token)
+            if not resource.shaped(token):
+                raise mcp_public.Refused(401, 'not the shape of an access token (bearer_shape)')
+            wait = public.still_over(resource, token)
             if wait:                     # over its identity's budget a moment ago and still: refused unasked
                 public.failed.give_back(self.seen)
                 self.refuse(429, 'too many requests; try again later', [('Retry-After', str(wait))])
@@ -802,11 +805,14 @@ class PublicHandler(Handler):
             if identity is not None:
                 public.failed.give_back(self.seen)
                 if not self.within(public.requests, (resource.name, subject)):
-                    public.remember_over(token, (resource.name, subject))
+                    public.remember_over(resource, token, subject)
                     return None
         except mcp_public.Refused as error:
             log.info('%s: token refused on %s: %s', self.seen, resource.name, error.reason)
-            if error.status == 503:
+            if not error.asked:          # the local cap: nothing was asked, so nothing failed for this address
+                public.failed.give_back(self.seen)
+                self.refuse(503, 'the service is busy; try again shortly', [('Retry-After', '1')])
+            elif error.status == 503:
                 self.refuse(503, 'the access token cannot be checked now; try again later')
             else:
                 self.refuse(401, 'a valid access token for this resource is required',

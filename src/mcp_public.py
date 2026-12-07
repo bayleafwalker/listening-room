@@ -28,13 +28,14 @@ PUBLIC_GRANTS = ('read', 'compose', 'perform')      # configure is never offered
 INTROSPECT_SECONDS = 10                             # the authorization server's whole answer must arrive within this
 MAX_INTROSPECTIONS = 16                             # at once, over all resources; more are refused, not queued
 MAX_REMEMBERED = 4096                               # over-budget tokens remembered (by digest) to refuse them unasked
-TOKEN_TYPES = ('access_token', 'bearer')            # RFC 7662 token_type values of an access token
+BEARER_SHAPES = ('jwt', 'any')
+JWT = re.compile(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+')   # three base64url segments
 MAX_ANSWER = 64 * 1024
 MAX_TOKEN = 4096
 WINDOW_SECONDS = 60
 LIMITS = {'failed_auth_per_minute': 10, 'requests_per_minute': 120, 'anonymous_per_minute': 60}
 RESOURCE_KEYS = {'name', 'resource', 'issuer', 'introspection_endpoint', 'client_id', 'client_secret_env',
-                 'audience', 'scopes', 'grants'}
+                 'audience', 'scopes', 'grants', 'bearer_shape'}
 HOST = re.compile(r'[A-Za-z0-9.-]+(:[0-9]{1,5})?')
 PATH = re.compile(r'(/[A-Za-z0-9._~-]+)+')
 TOKEN = re.compile(r'[\x21-\x7e]+')
@@ -47,9 +48,10 @@ class ConfigError(ValueError):
 class Refused(Exception):
     """An access token that is not accepted: 401 when the answer says so, 503 when there was no clear answer."""
 
-    def __init__(self, status, reason):
+    def __init__(self, status, reason, asked=True):
+        """`asked` is False when the authorization server was not asked at all (the local cap)."""
         super().__init__(reason)
-        self.status, self.reason = status, reason
+        self.status, self.reason, self.asked = status, reason, asked
 
 
 # ================================================================================================ configuration
@@ -136,6 +138,12 @@ class Resource:
                                                                          ', '.join(PUBLIC_GRANTS)))
         self.grants = tuple(grant for grant in PUBLIC_GRANTS if grant in grants)
 
+        # Authentik's access tokens are JWTs and its refresh tokens are opaque, and its introspection answers
+        # active for both without a token_type. The shape is what keeps a refresh token from working as a bearer.
+        self.bearer_shape = item.get('bearer_shape', 'jwt')
+        if self.bearer_shape not in BEARER_SHAPES:
+            raise ConfigError('%s: bearer_shape is jwt (the default) or any' % where)
+
         scopes = item.get('scopes')
         if scopes is not None and (not isinstance(scopes, list) or not all(
                 isinstance(scope, str) and TOKEN.fullmatch(scope) and '"' not in scope for scope in scopes)):
@@ -147,6 +155,10 @@ class Resource:
         # RFC 9728 section 5.1: where a client that was refused finds the metadata. From the configuration only.
         self.challenge = 'resource_metadata="%s://%s%s"' % (parts.scheme, parts.netloc, self.metadata_path)
         self.tls = ssl.create_default_context() if self.endpoint.scheme == 'https' else None
+
+    def shaped(self, token):
+        """True when `token` looks like this resource's access tokens; others are refused without being asked about."""
+        return self.bearer_shape == 'any' or JWT.fullmatch(token) is not None
 
 
 class Public:
@@ -164,31 +176,31 @@ class Public:
     def introspect(self, resource, token):
         """introspect(), at most MAX_INTROSPECTIONS at once: a flood gets 503 rather than a queue at the server."""
         if not self.asking.acquire(blocking=False):
-            raise Refused(503, 'too many tokens are being checked at once')
+            raise Refused(503, 'too many tokens are being checked at once', asked=False)
         try:
             return introspect(resource, token)
         finally:
             self.asking.release()
 
-    def remember_over(self, token, key):
-        """Remember that `token` belongs to the identity `key`, which is over its budget. Only refusals come of it."""
+    def remember_over(self, resource, token, subject):
+        """Remember that `token` on `resource` belongs to `subject`, who is over budget. Only refusals come of it."""
         with self.over_lock:
             if len(self.over) >= MAX_REMEMBERED:
                 self.over.clear()
-            self.over[hashlib.sha256(token.encode()).digest()] = key
+            self.over[resource.name, hashlib.sha256(token.encode()).digest()] = subject
 
-    def still_over(self, token):
-        """The seconds to wait when `token` was last seen over its identity's budget and that budget is still
-        full, else 0. It spares the authorization server one call for each request that would get 429 anyway."""
-        digest = hashlib.sha256(token.encode()).digest()
+    def still_over(self, resource, token):
+        """The seconds to wait when `token` was last seen on `resource` over its identity's budget and that budget
+        is still full, else 0. It spares the authorization server a call for each request that would get 429."""
+        remembered = resource.name, hashlib.sha256(token.encode()).digest()
         with self.over_lock:
-            key = self.over.get(digest)
-        if key is None:
+            subject = self.over.get(remembered)
+        if subject is None:
             return 0
-        wait = self.requests.wait(key)
+        wait = self.requests.wait((resource.name, subject))
         if not wait:
             with self.over_lock:
-                self.over.pop(digest, None)
+                self.over.pop(remembered, None)
         return wait
 
 
@@ -261,9 +273,10 @@ def _ask(resource, token):
     timer.daemon = True
     timer.start()
     try:
-        # RFC 6749 section 2.3.1: the id and the secret are form-urlencoded before they are joined.
-        basic = base64.b64encode(('%s:%s' % (urllib.parse.quote_plus(resource.client_id),
-                                             urllib.parse.quote_plus(resource.secret))).encode()).decode()
+        # RFC 6749 section 2.3.1: the id and the secret are encoded before they are joined. A space goes as %20,
+        # not '+': Authentik decodes with unquote.
+        basic = base64.b64encode(('%s:%s' % (urllib.parse.quote(resource.client_id, safe=''),
+                                             urllib.parse.quote(resource.secret, safe=''))).encode()).decode()
         connection.request('POST', endpoint.path or '/',
                            urllib.parse.urlencode({'token': token, 'token_type_hint': 'access_token'}),
                            {'Authorization': 'Basic ' + basic, 'Content-Type': 'application/x-www-form-urlencoded',
@@ -295,7 +308,7 @@ def introspect(resource, token):
     if claims.get('active') is not True:
         raise Refused(401, 'not active')
     kind = claims.get('token_type')
-    if kind is not None and not (isinstance(kind, str) and kind.lower() in TOKEN_TYPES):
+    if kind is not None and not (isinstance(kind, str) and kind.lower() == 'bearer'):
         raise Refused(401, 'not an access token')        # a refresh token must never work as a bearer
     if claims.get('iss') != resource.issuer or not isinstance(claims.get('iss'), str):
         raise Refused(401, 'another issuer')

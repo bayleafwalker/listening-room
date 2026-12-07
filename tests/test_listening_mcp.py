@@ -221,16 +221,17 @@ class PublicPieces(unittest.TestCase):
         resource.client_id, resource.secret = 'client id', 'p+q%r:s t/é'
         self.assertEqual(mcp_public.introspect(resource, 'at-anything'), 'someone')
         identity, _, secret = seen[0].partition(':')
-        self.assertEqual((identity, secret), ('client+id', 'p%2Bq%25r%3As+t%2F%C3%A9'))
+        self.assertEqual((identity, secret), ('client%20id', 'p%2Bq%25r%3As%20t%2F%C3%A9'))
         import urllib.parse
-        self.assertEqual((urllib.parse.unquote_plus(identity), urllib.parse.unquote_plus(secret)), ('client id', 'p+q%r:s t/é'))
+        self.assertEqual((urllib.parse.unquote(identity), urllib.parse.unquote(secret)), ('client id', 'p+q%r:s t/é'),
+                         'Authentik decodes with unquote, so a space travels as %20')
 
     def test_only_an_access_token_that_is_valid_now(self):
-        accepted = (self.claims(), self.claims(token_type='Bearer'), self.claims(token_type='access_token'),
+        accepted = (self.claims(), self.claims(token_type='Bearer'), self.claims(token_type='bearer'),
                     self.claims(nbf=int(time.time()) - 5))
         for claims in accepted:
             self.assertEqual(mcp_public.introspect(self.answering(claims)[0], 'at'), 'someone', claims)
-        refused = (self.claims(token_type='refresh_token'), self.claims(token_type='id_token'), self.claims(token_type=1),
+        refused = (self.claims(token_type='refresh_token'), self.claims(token_type='access_token'), self.claims(token_type=1),
                    self.claims(token_type=''), self.claims(nbf=int(time.time()) + 600), self.claims(nbf='soon'),
                    json.dumps(self.claims()).replace('"exp": %d' % self.claims()['exp'], '"exp": 1e999').encode(),
                    b'{"active": false, ' + json.dumps(self.claims()).encode()[1:])
@@ -240,15 +241,16 @@ class PublicPieces(unittest.TestCase):
 
     def test_an_over_budget_token_is_refused_without_asking(self):
         public = mcp_public.Public([self.resource()], dict(mcp_public.LIMITS, requests_per_minute=1))
-        key = ('claude', 'someone')
-        self.assertEqual(public.still_over('at-1'), 0)
+        key, claude, other = ('claude', 'someone'), self.resource(), self.resource(name='chatgpt')
+        self.assertEqual(public.still_over(claude, 'at-1'), 0)
         self.assertEqual(public.requests.take(key), 0)
         self.assertTrue(public.requests.take(key))
-        public.remember_over('at-1', key)
-        self.assertTrue(public.still_over('at-1'))
-        self.assertEqual(public.still_over('at-2'), 0, 'another token is asked about as usual')
+        public.remember_over(claude, 'at-1', 'someone')
+        self.assertTrue(public.still_over(claude, 'at-1'))
+        self.assertEqual(public.still_over(claude, 'at-2'), 0, 'another token is asked about as usual')
+        self.assertEqual(public.still_over(other, 'at-1'), 0, 'the memory is per resource')
         public.requests.give_back(key)
-        self.assertEqual(public.still_over('at-1'), 0, 'once the budget has room the token is asked about again')
+        self.assertEqual(public.still_over(claude, 'at-1'), 0, 'once the budget has room the token is asked about again')
         self.assertEqual(public.over, {})
 
     def test_introspections_at_once_are_capped(self):
@@ -257,7 +259,16 @@ class PublicPieces(unittest.TestCase):
             public.asking.acquire()
         with self.assertRaises(mcp_public.Refused) as raised:
             public.introspect(self.resource(), 'at')
-        self.assertEqual(raised.exception.status, 503)
+        self.assertEqual((raised.exception.status, raised.exception.asked), (503, False))
+
+    def test_bearer_shape_is_jwt_unless_turned_off(self):
+        resource = self.resource()
+        self.assertEqual(resource.bearer_shape, 'jwt')
+        self.assertTrue(resource.shaped('eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln-_'))
+        for opaque in ('opaque-refresh-token', 'a.b', 'a.b.c.d', 'a..c', 'a.b.c=', '.b.c'):
+            self.assertFalse(resource.shaped(opaque), opaque)
+        self.assertTrue(self.resource(bearer_shape='any').shaped('opaque-refresh-token'))
+        self.assertRaises(mcp_public.ConfigError, self.resource, bearer_shape='opaque')
 
     def test_introspection_gives_up_on_a_dripping_server(self):
         """A server that sends a byte now and then never trips the socket timeout; the overall deadline does."""

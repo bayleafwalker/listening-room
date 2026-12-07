@@ -367,6 +367,10 @@ no secret:
 - `audience` is what the token's `aud` must contain. It defaults to
   `client_id`, which is what Authentik issues; set it to the resource URL for a
   server that honours RFC 8707.
+- `bearer_shape` is `jwt` by default: a bearer that is not three dot-separated
+  base64url segments is refused without asking the server. Authentik's access
+  tokens are JWTs and its refresh tokens are not, so this keeps a refresh token
+  from working as a bearer. Set `any` only for a server with opaque access tokens.
 - `grants` is the resource's ceiling and defaults to `["read"]`. It may add
   `compose` and `perform`. `configure` is never public: stations cannot be
   renamed or deleted from a cloud chat. `perform` lets a chat start sound at
