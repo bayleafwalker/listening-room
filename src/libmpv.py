@@ -71,8 +71,6 @@ def load():
         'mpv_set_property_string': (c_int, [c_void_p, c_char_p, c_char_p]),
         'mpv_set_property': (c_int, [c_void_p, c_char_p, c_int, c_void_p]),
         'mpv_set_property_async': (c_int, [c_void_p, c_uint64, c_char_p, c_int, c_void_p]),
-        'mpv_get_property': (c_int, [c_void_p, c_char_p, c_int, c_void_p]),
-        'mpv_command': (c_int, [c_void_p, POINTER(c_char_p)]),
         'mpv_command_async': (c_int, [c_void_p, c_uint64, POINTER(c_char_p)]),
         'mpv_observe_property': (c_int, [c_void_p, c_uint64, c_char_p, c_int]),
         'mpv_wait_event': (POINTER(_Event), [c_void_p, c_double]),
@@ -125,10 +123,6 @@ class Handle:
             raise
         self._wakeup = None
 
-    def command(self, *args):
-        array = (c_char_p * (len(args) + 1))(*[_text(item) for item in args], None)
-        _check(self.lib.mpv_command(self.handle, array), args[0])
-
     def command_async(self, *args):
         array = (c_char_p * (len(args) + 1))(*[_text(item) for item in args], None)
         _check(self.lib.mpv_command_async(self.handle, 0, array), args[0])
@@ -144,21 +138,6 @@ class Handle:
         """Set a property without waiting for the core (safe on a UI thread: never blocks on playback)."""
         text = c_char_p(_text(value))
         _check(self.lib.mpv_set_property_async(self.handle, 0, name.encode(), FORMAT_STRING, byref(text)), name)
-
-    def get(self, name, kind=float):
-        """A property as float, bool or str; None when it is unavailable."""
-        if kind is str:
-            pointer = c_char_p()
-            if self.lib.mpv_get_property(self.handle, name.encode(), FORMAT_STRING, byref(pointer)) < 0:
-                return None
-            try:
-                return pointer.value.decode(errors='replace')
-            finally:
-                self.lib.mpv_free(pointer)
-        value, fmt = (c_int(), FORMAT_FLAG) if kind is bool else (c_double(), FORMAT_DOUBLE)
-        if self.lib.mpv_get_property(self.handle, name.encode(), fmt, byref(value)) < 0:
-            return None
-        return bool(value.value) if kind is bool else value.value
 
     def observe(self, name, kind=float):
         fmt = {float: FORMAT_DOUBLE, bool: FORMAT_FLAG, str: FORMAT_STRING, None: FORMAT_NONE}[kind]

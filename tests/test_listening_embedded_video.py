@@ -76,10 +76,14 @@ class EmbeddedPlayer(unittest.TestCase):
         self.commands = []
         self.player = embedded_video.create()
         self.assertIsNotNone(self.player)
-        self.addCleanup(self.player.close)
+        self.addCleanup(self.close_player)
         self.player.mpv.set('ao', 'null')
         self.placements = []
         self.player.connect('placement', lambda _player, where: self.placements.append(where))
+
+    def close_player(self):
+        self.player.close()
+        self.assertTrue(self.player.wait_closed(10), 'the core is torn down off the GTK thread')
 
     def run_command(self, args, check=True):
         self.commands.append(args)
@@ -113,8 +117,8 @@ class EmbeddedPlayer(unittest.TestCase):
         self.player.set_target(False, None)
         self.assertTrue(pump(lambda: self.player.skipped > 5), 'hidden frames are skipped, the clock runs on')
         drawn = self.player.rendered
-        position = self.player.mpv.get('time-pos')
-        self.assertTrue(pump(lambda: (self.player.mpv.get('time-pos') or 0) > position + .3))
+        position = self.player._position()
+        self.assertTrue(pump(lambda: (self.player._position() or 0) > position + .3))
         self.assertEqual(self.player.rendered, drawn, 'nothing is drawn off screen')
         self.player.set_target(True, (320, 180))
         self.assertTrue(pump(lambda: self.player.rendered > drawn + 5))
@@ -132,7 +136,7 @@ class EmbeddedPlayer(unittest.TestCase):
         move = ambience.state('video')['last_move']
         self.assertEqual((move['from'], move['to'], move['restarted']), ('window', 'popped', False))
         ambience.control('seek', 'video', 3)
-        self.assertTrue(pump(lambda: (self.player.mpv.get('time-pos') or 0) >= 2.9))
+        self.assertTrue(pump(lambda: (self.player._position() or 0) >= 2.9))
         before = len(self.commands)
         ambience.control('stop', 'video')
         self.assertTrue(pump(lambda: self.player.state['idle']))
@@ -142,6 +146,43 @@ class EmbeddedPlayer(unittest.TestCase):
     def test_a_second_window_does_not_take_the_player(self):
         self.assertIsNone(embedded_video.create())
 
+    def test_the_window_never_writes_the_placement_request(self):
+        # The session is the only writer of user-data/listening/placement: the window's own move is reported in
+        # `report` and never echoes back as a request (two quick toggles cannot bounce the video).
+        self.start()
+        self.player.move('popped')
+        self.assertTrue(pump(lambda: (ambience.state('video') or {}).get('placement') == 'popped', 5))
+        request = ambience._ipc(['get_property', 'user-data/listening/placement'], 'video')
+        self.assertEqual(request, 'window', 'the request is still the session\'s (set at start)')
+        pump(lambda: False, .5)
+        self.assertEqual(self.placements, [], 'no request came back to the window from its own move')
+
+    def test_close_returns_at_once_and_tears_down_in_the_background(self):
+        self.start()
+        started = time.monotonic()
+        self.player.close()
+        self.assertLess(time.monotonic() - started, .5, 'close() does not wait on the GTK thread')
+        self.assertTrue(self.player.wait_closed(10))
+        self.assertFalse(self.player._thread.is_alive(), 'the render thread ended before the core went')
+        replacement = embedded_video.create()
+        self.assertIsNotNone(replacement, 'the lock was released')
+        replacement.close()
+        self.assertTrue(replacement.wait_closed(10))
+
+    def test_a_failed_start_leaks_nothing(self):
+        self.close_player()
+        with mock.patch.object(embedded_video.EmbeddedPlayer, '_start', side_effect=libmpv.Error('boom')):
+            self.assertIsNone(embedded_video.create())
+        # The failed core's teardown releases the lock: a new player can start.
+        deadline = time.monotonic() + 10
+        player = None
+        while player is None and time.monotonic() < deadline:
+            player = embedded_video.create()
+            if player is None:
+                time.sleep(.1)
+        self.assertIsNotNone(player, 'the lock and the core of the failed start were released')
+        self.player = player
+
 
 @unittest.skipUnless(AVAILABLE, 'libmpv or ffmpeg is unavailable')
 class Vista(unittest.TestCase):
@@ -150,6 +191,7 @@ class Vista(unittest.TestCase):
     setUpClass = EmbeddedPlayer.__dict__['setUpClass']
     tearDownClass = EmbeddedPlayer.__dict__['tearDownClass']
     run_command = EmbeddedPlayer.run_command
+    close_player = EmbeddedPlayer.close_player
 
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
@@ -164,7 +206,7 @@ class Vista(unittest.TestCase):
         self.commands = []
         self.player = embedded_video.create('ambience')
         self.assertIsNotNone(self.player)
-        self.addCleanup(self.player.close)
+        self.addCleanup(self.close_player)
         self.placements = []
         self.player.connect('placement', lambda _player, where: self.placements.append(where))
 

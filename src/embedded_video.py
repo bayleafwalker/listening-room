@@ -33,6 +33,7 @@ import libmpv
 PLACEMENTS = ('window', 'popped')
 REPORT_SECONDS = .5          # how often the report property is refreshed while a video plays
 GAP_SAMPLE_SECONDS = .4      # how long after a move the audio clock is compared with the wall clock
+EXIT_WAIT_SECONDS = 5        # at exit, how long the players get to tear down before the process ends anyway
 MAX_RENDER_WIDTH = 1920      # frames are drawn at the picture's pixel size, never above the video's own size
 
 
@@ -119,7 +120,9 @@ class EmbeddedPlayer(GObject.Object):
         self.state = {'idle': True, 'pause': False, 'time-pos': None, 'duration': None, 'volume': 100.,
                       'mute': False, 'media-title': '', 'seekable': False, 'eof-reached': False}
         self.placement = 'window'
-        self.rendered = 0
+        self.rendered = 0            # frames the render thread drew
+        self.shown = 0               # frames the GTK thread put on screen
+        self.replaced = 0            # frames drawn but replaced by a newer one before the GTK thread showed them
         self.skipped = 0
         self.last_move = None
         self.visible = False         # a picture showing the paintable is mapped on a visible surface
@@ -135,6 +138,7 @@ class EmbeddedPlayer(GObject.Object):
         self._entry = None
         self._processing = False
         self._dropped = 0
+        self._drop_base = 0
         self._clock = None           # (time-pos, monotonic time it was seen), from the observed time-pos
         self._lockfile = None
         import ambience
@@ -148,13 +152,20 @@ class EmbeddedPlayer(GObject.Object):
         self._lockfile = lock
         socket_path = runtime / ambience.HOST_SOCKETS[mode]
         socket_path.unlink(missing_ok=True)
-        settings = options(socket_path, mode)
-        settings.pop('input-ipc-server')     # served once the renderer exists: a load before it would lose the video
+        # The socket is served from the start; the session uses this player only once it says
+        # user-data/listening/host=window, which is set after the renderer exists (a load before would lose the video).
         try:
-            self.mpv = libmpv.Handle(settings)
+            self.mpv = libmpv.Handle(options(socket_path, mode))
         except libmpv.Error:
             self._unlock()
             raise
+        try:
+            self._start()
+        except BaseException:
+            self.close()        # the core, the render thread and the lock go: nothing leaks from a failed start
+            raise
+
+    def _start(self):
         for name, kind in (('idle-active', bool), ('pause', bool), ('time-pos', float), ('duration', float),
                            ('volume', float), ('mute', bool), ('media-title', str), ('seekable', bool),
                            ('eof-reached', bool), ('dwidth', float), ('dheight', float),
@@ -168,13 +179,9 @@ class EmbeddedPlayer(GObject.Object):
         self._thread.start()
         ready.wait(5)
         if self._error or not ready.is_set():
-            error = self._error or 'the video renderer did not start'
-            self.close()
-            raise libmpv.Error(error)
-        self.mpv.set('user-data/listening/host', 'window')
-        self.mpv.set('user-data/listening/placement', 'window')
+            raise libmpv.Error(self._error or 'the video renderer did not start')
         self._publish()
-        self.mpv.set('input-ipc-server', str(socket_path))
+        self.mpv.set_async('user-data/listening/host', 'window')
 
     # ---- render thread ---------------------------------------------------------------------
 
@@ -186,7 +193,7 @@ class EmbeddedPlayer(GObject.Object):
             ready.set()
             return
         ready.set()
-        buffer, capacity = None, 0
+        buffer, view, capacity = None, None, 0
         try:
             while True:
                 self._wake.wait()
@@ -206,13 +213,17 @@ class EmbeddedPlayer(GObject.Object):
                 stride = (width * 4 + 63) // 64 * 64
                 if capacity < stride * height + 64:
                     capacity = stride * height + 64
-                    buffer = (ctypes.c_uint8 * capacity)()
+                    storage = bytearray(capacity)
+                    buffer, view = (ctypes.c_uint8 * capacity).from_buffer(storage), memoryview(storage)
                 renderer.render(width, height, buffer, stride)
-                data = GLib.Bytes.new(ctypes.string_at(buffer, stride * height))
+                # One copy: the buffer is reused, the texture owns its bytes.
+                data = GLib.Bytes.new(view[:stride * height])
                 texture = Gdk.MemoryTexture.new(width, height, Gdk.MemoryFormat.R8G8B8X8, data, stride)
-                self.rendered += 1
                 with self._lock:
+                    self.rendered += 1
                     queued, self._pending = self._pending is not None, texture
+                    if queued:
+                        self.replaced += 1      # the GTK thread never showed the one before: a dropped frame
                 if not queued:
                     GLib.idle_add(self._show, priority=GLib.PRIORITY_DEFAULT)
         except libmpv.Error:
@@ -225,6 +236,7 @@ class EmbeddedPlayer(GObject.Object):
             texture, self._pending = self._pending, None
         if texture is not None and not self._closing and self.visible:
             self.paintable.show(texture)
+            self.shown += 1
         return False
 
     # ---- GTK thread --------------------------------------------------------------------------
@@ -299,10 +311,13 @@ class EmbeddedPlayer(GObject.Object):
                         changed = True
                     continue
                 if name == 'user-data/listening/epoch':
+                    try:
+                        value = json.loads(value) if value else None
+                    except (TypeError, ValueError):
+                        pass
                     if value != self._entry:     # the session starts a new entry: counters are per video
                         self._entry = value
-                        self.rendered = self.skipped = 0
-                        self.last_move = None
+                        self._reset_counts()
                         changed = True
                     continue
                 if name == 'frame-drop-count':
@@ -313,8 +328,10 @@ class EmbeddedPlayer(GObject.Object):
                 if name in ('dwidth', 'dheight'):
                     if value:
                         width, height = self.paintable.size
-                        self.paintable.resize(int(value) if name == 'dwidth' else width,
-                                              int(value) if name == 'dheight' else height)
+                        size = (int(value), height) if name == 'dwidth' else (width, int(value))
+                        if size != (width, height):
+                            self.paintable.resize(*size)
+                            changed = True
                     continue
                 key = 'idle' if name == 'idle-active' else name
                 if self.state.get(key) != value:
@@ -325,8 +342,7 @@ class EmbeddedPlayer(GObject.Object):
                     self.state[key] = value
                     changed = True
             elif kind == 'start-file':
-                self.rendered = self.skipped = 0
-                self.last_move = None
+                self._reset_counts()
                 self.paintable.clear()
                 changed = True
         if changed:
@@ -334,6 +350,12 @@ class EmbeddedPlayer(GObject.Object):
                 self.paintable.clear()
             self._schedule_reports()
             self.emit('changed')
+
+    def _reset_counts(self):
+        with self._lock:
+            self.rendered = self.shown = self.replaced = self.skipped = 0
+        self._drop_base = self._dropped     # mpv's own count runs on across entries
+        self.last_move = None
 
     def _schedule_reports(self):
         playing = not self.state['idle']
@@ -351,10 +373,13 @@ class EmbeddedPlayer(GObject.Object):
     def _publish(self):
         if self._closing:
             return
-        self._process()         # a new entry's epoch first: never report the last video's counts
+        # ``entry`` names the session's epoch these counts belong to: a report from before a new entry is
+        # never read as the new one's (ambience compares it), and nothing here drains events.
+        with self._lock:
+            dropped = self.replaced + max(0, self._dropped - self._drop_base)
+            frames = {'shown': self.shown, 'dropped': dropped, 'rendered': self.rendered, 'skipped': self.skipped}
         report = {'placement': self.placement, 'rendering': self.visible and not self.state['idle'],
-                  'frames': {'shown': self.rendered, 'dropped': self._dropped, 'skipped': self.skipped},
-                  'last_move': self.last_move}
+                  'frames': frames, 'last_move': self.last_move, 'entry': self._entry}
         if report != self._report_last:
             self._report_last = report
             try:
@@ -368,11 +393,7 @@ class EmbeddedPlayer(GObject.Object):
         values are read: the GTK thread never waits for mpv's core."""
         if placement not in PLACEMENTS or placement == self.placement:
             return
-        before, self.placement = self.placement, placement
-        try:
-            self.mpv.set_async('user-data/listening/placement', placement)
-        except libmpv.Error:
-            pass
+        before, self.placement = self.placement, placement     # reported in ``report``; the session owns the request
         if self.state['idle']:
             self._publish()
             return
@@ -386,7 +407,6 @@ class EmbeddedPlayer(GObject.Object):
             if self._closing or self.last_move is not report:
                 return False
             elapsed = time.monotonic() - started
-            self._process()
             now_position = self._position()
             playing = not paused and not self.state.get('pause')
             if position is not None and now_position is not None:
@@ -434,12 +454,27 @@ class EmbeddedPlayer(GObject.Object):
             GLib.source_remove(self._report_source)
             self._report_source = 0
         self._wake.set()
-        if getattr(self, '_thread', None) is not None:
-            self._thread.join(5)
+        # Off the GTK thread: the core is destroyed only after the render thread (and its render context) ended;
+        # libmpv forbids destroying a core whose render context lives. A core stuck opening a stream only delays it.
+        self._teardown = threading.Thread(target=self._finish, name='embedded-video-close', daemon=True)
+        self._teardown.start()
+
+    def _finish(self):
+        thread = getattr(self, '_thread', None)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join()
         mpv = getattr(self, 'mpv', None)
         if mpv is not None:
             mpv.destroy()       # stops the video and its audio; the socket goes with it
         self._unlock()
+
+    def wait_closed(self, seconds=None):
+        """True once close() finished tearing down (the core destroyed, the lock released)."""
+        teardown = getattr(self, '_teardown', None)
+        if teardown is not None:
+            teardown.join(seconds)
+            return not teardown.is_alive()
+        return self._closing
 
     def _unlock(self):
         if self._lockfile is not None:
@@ -454,6 +489,10 @@ def _close_all():
     """At exit, before the interpreter goes: mpv's threads must not call back into a finalizing Python."""
     for player in list(_players):
         player.close()
+    deadline = time.monotonic() + EXIT_WAIT_SECONDS
+    for player in list(_players):
+        # A core that will not stop in time is left to the process's exit (never destroyed under a live renderer).
+        player.wait_closed(max(0., deadline - time.monotonic()))
 
 
 import atexit  # noqa: E402

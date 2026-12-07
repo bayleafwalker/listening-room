@@ -91,6 +91,35 @@ class VistaPlacement(unittest.TestCase):
         self.assertEqual(self.backend.vista_moves, ['popped'], 'Watch ended: the vista adopts the placement')
         self.assertEqual(self.backend.vista['view'], 'popped')
 
+    def watch(self):
+        import session_service
+        service = session_service.Service(self.controller)
+        service.execute('video', {'action': 'start', 'url': 'https://www.youtube.com/watch?v=abcdefghijk', 'name': 'Rain'})
+        self.controller.worker.submit(lambda: None).result(timeout=5)
+        self.assertIsNotNone(self.controller.video)
+
+    def test_two_quick_toggles_end_where_they_began(self):
+        moves = []
+        self.backend.set_video_placement = lambda where: moves.append(where) or {}
+        self.watch()
+        self.place('toggle')
+        self.place('toggle')
+        self.assertEqual(moves[-2:], ['popped', 'window'])
+        self.assertEqual(self.controller.video['placement'], 'window')
+        self.assertEqual(self.controller.settings['video_placement'], 'window')
+
+    def test_a_standalone_player_cannot_pop_out_and_nothing_is_recorded(self):
+        import ambience
+        def refuse(where):
+            raise ambience.AmbienceError("Pop out needs the window's player")
+        self.backend.set_video_placement = refuse
+        self.watch()
+        with self.assertRaises(sessions.SessionError) as caught:
+            self.place('popped')
+        self.assertIn("window's player", str(caught.exception))
+        self.assertEqual(self.controller.settings['video_placement'], 'window')
+        self.assertEqual(self.controller.video['placement'], 'window')
+
     def test_settings_take_the_values_flat_too(self):
         import session_service
         service = session_service.Service(self.controller)
@@ -100,6 +129,19 @@ class VistaPlacement(unittest.TestCase):
         service.execute('settings', {'values': {'video_placement': 'window'}})
         self.controller.worker.submit(lambda: None).result(timeout=5)
         self.assertEqual(self.controller.settings['video_placement'], 'window')
+
+
+class StandalonePlacement(unittest.TestCase):
+    def test_ambience_refuses_to_pop_out_a_standalone_player(self):
+        import ambience
+        with mock.patch.object(ambience, '_in_window', return_value=False), \
+                mock.patch.object(ambience, '_standalone_alive', return_value=True):
+            with self.assertRaises(ambience.AmbienceError):
+                ambience.place_video('popped')
+            self.assertEqual(ambience.place_video('popped', 'ambience', strict=False), {})
+        with mock.patch.object(ambience, '_in_window', return_value=False), \
+                mock.patch.object(ambience, '_standalone_alive', return_value=False):
+            self.assertEqual(ambience.place_video('popped'), {}, 'nothing plays: only remembered')
 
 
 if __name__ == '__main__':

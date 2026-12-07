@@ -1730,8 +1730,10 @@ class NextApp(Adw.Application):
         choose_renderer()
         try:
             # Before GStreamer loads its libav plugin: the process then shares mpv's own FFmpeg.
-            import libmpv
-            libmpv.load()
+            import embedded_video
+            if embedded_video.enabled():
+                import libmpv
+                libmpv.load()
         except Exception:
             pass
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)

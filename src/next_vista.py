@@ -183,9 +183,8 @@ class Vista:
         if not self.playing():
             self.window.toast('No vista is showing')
             return
-        target_placement = 'window' if self.placement == 'popped' else 'popped'
-        self.apply(target_placement)
-        self.window.command('video', {'action': 'placement', 'placement': target_placement}, urgent=True)
+        # The session asks; the window moves when the request arrives (as for Watch).
+        self.window.command('video', {'action': 'placement', 'placement': 'toggle'}, urgent=True)
 
     def apply(self, placement):
         """Show the vista where ``placement`` says, moving the same paintable."""
@@ -226,7 +225,8 @@ class Vista:
         if self.popped is None:
             return False
         self.apply('window')
-        if self.playing():
+        # Under Watch the placement action moves the video: the vista just comes back here then.
+        if self.playing() and not self.window.watching.playing():
             self.window.command('video', {'action': 'placement', 'placement': 'window'}, urgent=True)
         return False
 

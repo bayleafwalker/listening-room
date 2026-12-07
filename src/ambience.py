@@ -23,6 +23,7 @@ import mpv_ipc
 from visual_scenes import SCENES
 
 MODES = ('ambience', 'video')
+WINDOW_APP_ID = 'app.kotona.ListeningRoom'     # the app window; its popped-out Video and Vista windows share it
 APP_IDS = {'ambience': 'org.kotona.ListeningAmbience', 'video': 'org.kotona.ListeningVideo'}
 STATE_HOME = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'listening-hub'
 ASSETS = Path(os.environ.get('LISTENING_HUB_ASSETS', Path(__file__).parent / 'assets'))
@@ -215,9 +216,12 @@ def _in_window(mode='video'):
         return False
 
 
-def window_running():
-    """True when the app window runs (it hosts the players): a vista can then show in it."""
-    return _host_available('ambience') or _host_available('video')
+def _standalone_alive(mode):
+    try:
+        path = _runtime() / (_mode(mode) + '.sock')
+        return path.exists() and mpv_ipc.call(path, ['get_property', 'idle-active'], .5) is False
+    except (OSError, ValueError, AmbienceError, mpv_ipc.Rejected, mpv_ipc.Closed):
+        return False
 
 
 def _host_available(mode='video'):
@@ -313,6 +317,13 @@ def _video_report():
         if isinstance(report, dict):
             result.update({key: report[key] for key in ('placement', 'rendering', 'frames', 'last_move')
                            if key in report})
+            try:
+                epoch = _ipc(['get_property', 'user-data/listening/epoch'], 'video')
+            except (OSError, ValueError, LookupError):
+                epoch = None
+            if 'entry' in report and epoch is not None and report['entry'] != epoch:
+                # The window has not counted this video yet: its report is the last one's.
+                result.update(frames={'shown': 0, 'dropped': 0}, last_move=None)
         result['embedded'] = True
     else:
         # A standalone player window: always its own window, drawing while it is open.
@@ -325,12 +336,17 @@ def _video_report():
     return result
 
 
-def place_video(where, mode='video'):
-    """Ask the window's player to show ``mode`` in the main window or popped out (it moves the same playback)."""
+def place_video(where, mode='video', strict=True):
+    """Ask the window's player to show ``mode`` in the main window or popped out (it moves the same playback).
+
+    A standalone player window cannot move: ``strict`` refuses then (nothing moved, nothing to record); otherwise
+    the placement only applies to the next one."""
     if where not in ('window', 'popped'):
         raise AmbienceError('Choose window or popped')
     if not _in_window(mode):
-        return {}       # a standalone player window stays where it is; the next one uses the placement
+        if strict and _standalone_alive(mode):
+            raise AmbienceError("Pop out needs the window's player")
+        return {}       # nothing plays: the next one uses the placement
     try:
         _ipc(['set_property', 'user-data/listening/placement', where], mode)
     except (OSError, ValueError):
@@ -345,7 +361,8 @@ def _window(mode):
         # The player's own window, or the app's popped-out window for it ("Vista · …" / "Video · …").
         title = ('Vista · ' if mode == 'ambience' else 'Video · ')
         return next((client for client in clients if client.get('class') == APP_IDS[mode]), None) or next(
-            (client for client in clients if str(client.get('title', '')).startswith(title)), None)
+            (client for client in clients if client.get('class') == WINDOW_APP_ID
+             and str(client.get('title', '')).startswith(title)), None)
     except ValueError:
         return None
 

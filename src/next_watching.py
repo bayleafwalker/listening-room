@@ -286,10 +286,9 @@ class Watching:
         if not self.playing() and not self.shown:
             self.window.toast('No video is playing')
             return
-        target = 'window' if self.placement == 'popped' else 'popped'
-        if self.player is not None:
-            self.apply(target)          # at once; the session's answer comes back as the same placement
-        self.window.command('video', {'action': 'placement', 'placement': target}, urgent=True)
+        # The session is the only one that asks for a placement: the window moves when its request arrives
+        # (user-data/listening/placement), so two quick presses toggle twice and never bounce.
+        self.window.command('video', {'action': 'placement', 'placement': 'toggle'}, urgent=True)
 
     def apply(self, placement):
         """Show the video where ``placement`` says: the same paintable, so the playback never stops."""

@@ -519,7 +519,7 @@ class Backend:
     def set_vista_placement(self, where):
         """The vista's placement (the shared one, except under Watch): the next opens there, one showing moves."""
         self._vista_view = where
-        return ambience.place_video(where, 'ambience')
+        return ambience.place_video(where, 'ambience', strict=False)    # a standalone vista window stays put
 
     def picture_state(self):
         return ambience.state('ambience')
@@ -542,9 +542,11 @@ class Backend:
         return ambience.start(item, **kwargs)
 
     def set_video_placement(self, where):
-        """Where the window shows Watch: the next video opens there, and a playing one moves."""
+        """Where the window shows Watch: the next video opens there, and a playing one moves. A standalone
+        player window cannot move: refused, and nothing is recorded."""
+        result = ambience.place_video(where)
         self._video_placement = where
-        return ambience.place_video(where)
+        return result
 
     def seek_video(self, position):
         ambience.control('seek', 'video', position)
@@ -2001,7 +2003,8 @@ class Controller:
             picture = (reader() if reader else None) or {}
             if picture.get('status') not in ('Playing', 'Paused') or not picture.get('embedded'):
                 raise SessionError('No video is playing')
-            current = picture.get('view', 'window')
+            # The one placement (the vista follows it when no video plays): rapid toggles never read a stale view.
+            current = self.settings.get('video_placement', 'window')
             if value == 'toggle':
                 value = 'window' if current == 'popped' else 'popped'
             self.apply_settings({'video_placement': value})
