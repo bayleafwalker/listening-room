@@ -1,7 +1,8 @@
-"""The MCP service's state directory: hashed tokens, and the stations and rooms composed on the service.
+"""The MCP service's state directory: hashed tokens, the identities enrolled for the public route, and the
+stations and rooms composed on the service.
 
 Every file is JSON, written whole to a temporary file and renamed, under an exclusive lock on `.lock`, so the
-`token` commands (run beside a live service) and the service's own writes never interleave. Readers take no lock:
+`token` and `identity` commands (run beside a live service) and the service's own writes never interleave. Readers take no lock:
 a rename is atomic. The service reads the token store on every request, so a revocation applies to the next one.
 
 Only a SHA-256 of each token is kept. `add_token` returns the token once; nothing here writes or prints it.
@@ -95,6 +96,17 @@ class Store:
 
     # ------------------------------------------------------------------------------------------- tokens
 
+    @staticmethod
+    def _authority(grants, targets):
+        """The grants and perform targets of a client token or an identity, checked and in a fixed order."""
+        unknown = sorted(set(grants) - set(GRANTS))
+        if unknown:
+            raise StoreError('unknown grant %s; choose from %s' % (', '.join(unknown), ', '.join(GRANTS)))
+        bad = [target for target in targets if not TARGET.fullmatch(target)]
+        if bad:
+            raise StoreError('a target is desktop:<session> or station:<id>, not %r' % bad[0])
+        return {'grants': [g for g in GRANTS if g in grants], 'targets': sorted(set(targets))}
+
     def add_token(self, name, grants=(), targets=(), desktop=None):
         """Issue a token for `name`, replacing any earlier one of that name. Returns (token, public record)."""
         if not isinstance(name, str) or not NAME.fullmatch(name):
@@ -106,14 +118,7 @@ class Store:
                 raise StoreError('a desktop session name is 1-64 letters, digits, dots, dashes or underscores')
             record = {'name': name, 'kind': 'desktop', 'session': desktop}
         else:
-            unknown = sorted(set(grants) - set(GRANTS))
-            if unknown:
-                raise StoreError('unknown grant %s; choose from %s' % (', '.join(unknown), ', '.join(GRANTS)))
-            bad = [target for target in targets if not TARGET.fullmatch(target)]
-            if bad:
-                raise StoreError('a target is desktop:<session> or station:<id>, not %r' % bad[0])
-            record = {'name': name, 'kind': 'client', 'grants': [g for g in GRANTS if g in grants],
-                      'targets': sorted(set(targets))}
+            record = dict(self._authority(grants, targets), name=name, kind='client')
         token = secrets.token_urlsafe(32)
         record['created'] = int(time.time())
         with self._write('tokens.json', {}) as tokens:
@@ -143,10 +148,57 @@ class Store:
             return None
         return found
 
+    def known_token(self, value):
+        """True when `value` is or was a token of this store, of either kind, revoked or not."""
+        wanted = digest(value)
+        return any(isinstance(record, dict) and hmac.compare_digest(str(record.get('sha256', '')), wanted)
+                   for record in self._load('tokens.json', {}).values())
+
     def live(self, sha256):
         """True while the token with this digest is still issued and not revoked (a link stays only that long)."""
         return any(isinstance(record, dict) and record.get('sha256') == sha256 and not record.get('revoked')
                    for record in self._load('tokens.json', {}).values())
+
+    # ------------------------------------------------------------------------------------------- identities
+
+    def add_identity(self, name, resource, subject, grants=(), targets=()):
+        """Enrol the OAuth subject `subject` of the public resource `resource` under `name`, replacing any earlier
+        identity of that name. No credential is involved: the authorization server vouches for the subject."""
+        if not isinstance(name, str) or not NAME.fullmatch(name):
+            raise StoreError('an identity name is 1-64 letters, digits, dots, dashes or underscores')
+        if not isinstance(resource, str) or not NAME.fullmatch(resource):
+            raise StoreError('a resource is named as in the public configuration: 1-64 letters, digits, dots, '
+                             'dashes or underscores')
+        if not isinstance(subject, str) or not 0 < len(subject) <= 255 or not subject.isprintable():
+            raise StoreError('a subject is the token\'s sub: 1-255 printable characters')
+        record = dict(self._authority(grants, targets), name=name, resource=resource, subject=subject,
+                      created=int(time.time()), revoked=None)
+        with self._write('identities.json', {}) as identities:
+            for other in identities.values():
+                if isinstance(other, dict) and other.get('name') != name and not other.get('revoked') \
+                        and (other.get('resource'), other.get('subject')) == (resource, subject):
+                    raise StoreError('identity %r already holds that subject on %s; revoke it first'
+                                     % (other.get('name'), resource))
+            identities[name] = record
+        return record
+
+    def revoke_identity(self, name):
+        with self._write('identities.json', {}) as identities:
+            if name not in identities:
+                raise StoreError('no identity named %r' % name)
+            record = identities[name] if isinstance(identities[name], dict) else {'name': name}
+            identities[name] = dict(record, revoked=int(time.time()))
+
+    def list_identities(self):
+        return [record for _, record in sorted(self._load('identities.json', {}).items())]
+
+    def identity(self, resource, subject):
+        """The live identity of `subject` on `resource`, or None. Read from disk every time. More than one live
+        match (a file edited by hand) is no match."""
+        found = [record for record in self._load('identities.json', {}).values()
+                 if isinstance(record, dict) and not record.get('revoked')
+                 and record.get('resource') == resource and record.get('subject') == subject]
+        return found[0] if len(found) == 1 else None
 
     # ------------------------------------------------------------------------------------------- stations and rooms
 

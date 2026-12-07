@@ -5,6 +5,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A public route for the MCP service (O19O), for the hosted connectors of claude.ai and ChatGPT.
+  `listening-mcp serve --public-listen HOST:PORT --public-config FILE` adds a second listener that serves only the
+  configured resources and their OAuth protected-resource metadata. It accepts an OAuth access token that your
+  authorization server (Authentik) confirms on every request, for that resource's issuer and audience, and only
+  from an account enrolled with the new `listening-mcp identity add|revoke|list`. Each resource has a ceiling of
+  grants: read by default, compose and perform by choice, configure never. LAN tokens are refused there and access
+  tokens are refused on the LAN listener. Requests are rate-limited (`429` with `Retry-After`), and client secrets
+  are read only from the environment. The listener is off unless you start it, and nothing publishes it for you.
+
 ## [2.12.0] - 2026-12-06
 
 ### Added
