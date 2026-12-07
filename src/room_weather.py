@@ -163,6 +163,14 @@ class Maps:
                 np.minimum(mask, edged[dy:dy + h, dx:dx + w], out=mask)
         return np.asarray(Image.fromarray(mask).filter(ImageFilter.BoxBlur(1)), dtype=np.float32) / 255.0
 
+    def mask_of(self, index):
+        """The first layer whose mask is the same as this one's, so layers that share a mask are drawn through
+        one mask node (each mask node is an offscreen pass in the renderer)."""
+        def first():
+            mask = self.layer_mask(index)
+            return next(i for i in range(index + 1) if i == index or np.array_equal(self.layer_mask(i), mask))
+        return self._memo(('same', index), first)
+
     def layer_presence(self, index, block=8):
         """A coarse grid (block x block pixels per cell, grown by one cell): could anything of this layer show here?"""
         return self._memo(('presence', index, block), lambda: self._layer_presence(index, block))

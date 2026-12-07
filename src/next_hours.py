@@ -87,7 +87,8 @@ class HoursLayer(Gtk.Widget):
         self.drawn = 0                      # particles drawn in the last frame
         self.started = time.monotonic()
         self.frames = 0                     # drawn frames, for the probes and inspect
-        self.clock = 0                      # the frame timer, only while it is needed
+        self.clock = 0                      # the frame-clock tick callback, only while it is needed
+        self.last_frame = self.previous_tick = self.tick_interval = 0.0
         self.minute = 0                     # the once-a-minute grade refresh
         self.hidden = False                 # the window is minimised or suspended
         self.connect('map', HoursLayer._mapped)
@@ -162,9 +163,10 @@ class HoursLayer(Gtk.Widget):
     def _schedule(self):
         want = self.animating()
         if want and not self.clock:
-            self.clock = GLib.timeout_add(FRAME_MS, HoursLayer._tick, self)
+            self.last_frame = self.previous_tick = self.tick_interval = 0.0
+            self.clock = self.add_tick_callback(HoursLayer._tick)
         elif not want and self.clock:
-            GLib.source_remove(self.clock)
+            self.remove_tick_callback(self.clock)
             self.clock = 0
         minute = self.enabled and self.get_mapped() and not self.hidden
         if minute and not self.minute:
@@ -175,9 +177,18 @@ class HoursLayer(Gtk.Widget):
         self.queue_draw()
 
     @staticmethod
-    def _tick(layer):
-        layer.queue_draw()
-        return True
+    def _tick(layer, clock):
+        """On the window's frame clock (so a frame is drawn when the window paints, never a timer late): a new
+        weather frame once FRAME_MS has passed, to the nearest of the clock's own frames."""
+        now = clock.get_frame_time() / 1e6
+        if layer.previous_tick:
+            step = now - layer.previous_tick
+            layer.tick_interval += (step - layer.tick_interval) * (.1 if layer.tick_interval else 1.0)
+        layer.previous_tick = now
+        if now - layer.last_frame >= FRAME_MS / 1000 - layer.tick_interval / 2:
+            layer.last_frame = now
+            layer.queue_draw()
+        return GLib.SOURCE_CONTINUE
 
     @staticmethod
     def _each_minute(layer):
@@ -228,14 +239,19 @@ class HoursLayer(Gtk.Widget):
         maps = self.weather.maps
         box = self.painting_box(width, height)
         frame = Graphene.Rect().init(*box)
-        drawn = 0
+        groups = []         # far to near; neighbouring layers with the same mask share one mask node
         for index, items in self.weather.records(time.monotonic() - self.started, box):
+            same = maps.mask_of(index)
+            if groups and groups[-1][0] == same:
+                groups[-1][1].extend(items)
+            else:
+                groups.append((same, list(items)))
+        for index, items in groups:
             snapshot.push_mask(Gsk.MaskMode.ALPHA)
             snapshot.append_scaled_texture(_mask(maps, index), Gsk.ScalingFilter.TRILINEAR, frame)
             snapshot.pop()
             for cx, cy, side, key in items:
                 snapshot.append_texture(_sprite(key), Graphene.Rect().init(cx - side / 2, cy - side / 2, side, side))
             snapshot.pop()
-            drawn += len(items)
-        self.drawn = drawn
+        self.drawn = sum(len(items) for _, items in groups)
         self.frames += 1
