@@ -67,6 +67,10 @@ The integration owner runs it and records the result in the plan's revision log.
 12. **Revocation, for real.** After `identity revoke probe`, the next request answers `403`. After enrolling
     again and revoking the token at Authentik's revocation endpoint, the next request answers `401`. Record the
     delay if it is not the very next request.
+12a. **A refresh token is no access token** (added 2026-12-07). The sign-in of check 10 asks for `offline_access`.
+    The refresh token it returns, presented as a bearer on `/probe/mcp`, answers `401`. **Negative.** Record the
+    names of the fields Authentik's introspection gives for it, and its `token_type` if there is one. Record also
+    whether the service's own introspection call authenticated in HTTP Basic or in the form body.
 
 ## The connectors
 

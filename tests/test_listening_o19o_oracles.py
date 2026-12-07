@@ -21,6 +21,13 @@ Author-set numbers (the plan states each; the oracles pin them):
   FAILED_PER_MINUTE 10     default failed-token budget per client address
   INTROSPECT_S 10 (+5)     a hanging authorization server is given up on within 10 s (+5 s scheduling)
   STARTUP_REFUSAL_S 10     an unsafe configuration is refused within 10 s of start
+  (revision 2026-12-07)    introspection calls that end in a refusal, for one client address in one minute, number at
+                           most `failed_auth_per_minute`, whatever the reason for the refusal
+
+Revision 2026-12-07 (source: the independent security review of feat/o19o at caaff78; the plan's Revisions log has
+the findings): `Forwarded.test_introspection_is_not_amplified`, `Audience.test_client_secret_with_reserved_characters`
+and `Nothing.test_answers_that_are_not_a_live_access_token`. The fake authorization server now reads HTTP Basic
+client credentials as RFC 6749 section 2.3.1 says (form-urlencoded inside the header) and can answer raw JSON.
 """
 import base64
 import http.server
@@ -126,7 +133,9 @@ class FakeAuthorizationServer:
                 basic = self.headers.get('Authorization') or ''
                 if basic.lower().startswith('basic '):
                     try:
+                        # RFC 6749 section 2.3.1: each part is form-urlencoded before it is joined and encoded.
                         client_id, _, secret = base64.b64decode(basic[6:]).decode().partition(':')
+                        client_id, secret = urllib.parse.unquote_plus(client_id), urllib.parse.unquote_plus(secret)
                         via = 'basic'
                     except ValueError:
                         pass
@@ -168,6 +177,12 @@ class FakeAuthorizationServer:
                   'exp': int(time.time()) + 3600, 'iat': int(time.time()), 'scope': 'openid', 'token_type': 'Bearer'}
         claims.update(changes)
         self.tokens[token] = {key: value for key, value in claims.items() if value is not DROP}
+        return token
+
+    def issue_raw(self, body):
+        """A fresh token whose introspection answer is exactly these bytes (for what a JSON library would hide)."""
+        token = 'at-' + secrets.token_urlsafe(24)
+        self.tokens[token] = body if isinstance(body, bytes) else body.encode()
         return token
 
     def revoke(self, token):
@@ -384,6 +399,23 @@ class AuthorizationServerOracle(unittest.TestCase):
         self.assertEqual(self.ask(token, secret='wrong')[0], 401)
         self.assertFalse(self.server.introspections(token)[0]['authenticated'])
 
+    def test_basic_credentials_are_read_as_rfc6749_says_and_raw_answers_are_sent_as_given(self):
+        secret = 'p+l%us:co lon'
+        self.server.clients['client-alpha'] = secret
+        token = self.server.issue_raw('{"active": false, "active": true, "exp": 1e999}')
+        encoded = urllib.parse.quote_plus(secret)
+        self.assertNotEqual(encoded, secret)
+        status, raw = self.ask(token, secret=encoded)
+        self.assertEqual((status, raw), (200, b'{"active": false, "active": true, "exp": 1e999}'))
+        self.assertTrue(self.server.introspections(token)[-1]['authenticated'])
+        self.assertEqual(self.ask(token, secret=secret)[0], 401, 'negative control: the secret sent raw is another secret')
+        request = urllib.request.Request(self.server.introspection, urllib.parse.urlencode({
+            'token': token, 'client_id': 'client-alpha', 'client_secret': secret}).encode(),
+            {'Content-Type': 'application/x-www-form-urlencoded'})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 200, 'the same secret in the form body')
+        self.assertEqual(self.server.introspections(token)[-1]['via'], 'post')
+
     def test_failure_modes(self):
         token = self.server.issue(self.server.issuer('alpha'), 'client-alpha', 'someone')
         self.server.mode = 'garbage'
@@ -547,6 +579,64 @@ class Nothing(PublicCase):
             self.assertEqual(call['method'], 'POST', 'the token is never sent to the authorization server in a URL')
             self.assertEqual(call.get('query'), '')
             self.assertNotIn(good, call['path'])
+
+    def test_answers_that_are_not_a_live_access_token(self):
+        """Revision 2026-12-07 (criterion 5): a refresh token, an expiry that is no finite number, a doubled key and a
+        token that is not valid yet are all refused."""
+        deployment = self.start()
+        client, _ = self.lan_client(deployment)
+        self.seed_station(client)
+        catalogue = [tool['name'] for tool in client.tools()]
+        remote, good = self.member(deployment, 'beta')
+        self.assertTrue(lan.succeeded(*remote.call('list_stations')), 'positive control')
+        item, now = deployment.resources['beta'], int(time.time())
+
+        def raw(template, **values):
+            fields = {'iss': json.dumps(item['issuer']), 'aud': json.dumps(item['audience']), 'exp': str(now + 3600)}
+            fields.update(values)
+            return self.server.issue_raw(template % fields)
+
+        whole = '{"active": true, "iss": %(iss)s, "aud": %(aud)s, "sub": "subject-full", "exp": %(exp)s, "token_type": "Bearer"}'
+        bad = {
+            'a refresh token': self.token(deployment, 'beta', 'subject-full', token_type='refresh_token'),
+            'a refresh token, capitalised': self.token(deployment, 'beta', 'subject-full', token_type='Refresh_Token'),
+            'a refresh token, as a URN': self.token(deployment, 'beta', 'subject-full',
+                                                    token_type='urn:ietf:params:oauth:token-type:refresh_token'),
+            'an id token': self.token(deployment, 'beta', 'subject-full', token_type='id_token'),
+            'token type N_A': self.token(deployment, 'beta', 'subject-full', token_type='N_A'),
+            'an empty token type': self.token(deployment, 'beta', 'subject-full', token_type=''),
+            'a token type that is no text': self.token(deployment, 'beta', 'subject-full', token_type=['Bearer']),
+            'expiry 1e999': raw(whole, exp='1e999'),
+            'expiry Infinity': raw(whole, exp='Infinity'),
+            'expiry NaN': raw(whole, exp='NaN'),
+            'active twice, false then true': raw('{"active": false, ' + whole[1:]),
+            'active twice, true then false': raw(whole[:-1] + ', "active": false}'),
+            'audience twice, wrong then right': raw('{"aud": "other-app", ' + whole[1:]),
+            'issuer twice, wrong then right': raw('{"iss": "https://evil.example.test/", ' + whole[1:]),
+            'subject twice': raw('{"sub": "subject-other", ' + whole[1:]),
+            'not valid yet': self.token(deployment, 'beta', 'subject-full', nbf=now + 600),
+            'not-before that is no number': self.token(deployment, 'beta', 'subject-full', nbf='soon'),
+        }
+        before = self.view(client)
+        create = {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'create_station', 'arguments': {
+            'name': 'Must not exist', 'sources': [{'source_id': 'library', 'reference': lan.station_definition()['sources'][0]['reference']}]}}}
+        for label, token in bad.items():
+            for payload in (INITIALIZE, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, create):
+                status, _, _, body = send(deployment.public, deployment.path('beta'), payload, token=token)
+                self.assertIn(status, (401, 503), '%s, %s: HTTP %s %r' % (label, payload['method'], status, body[:200]))
+                self.assert_nothing(body, catalogue, label)
+            self.assertTrue(self.server.introspections(token), 'fixture: %s reached the authorization server' % label)
+        self.assertEqual(self.view(client), before, 'refused requests changed nothing')
+        fine = {
+            'no token type': self.token(deployment, 'beta', 'subject-full', token_type=DROP),
+            'token type bearer in lower case': self.token(deployment, 'beta', 'subject-full', token_type='bearer'),
+            'not-before in the past': self.token(deployment, 'beta', 'subject-full', nbf=now - 60),
+            'a fractional expiry': self.token(deployment, 'beta', 'subject-full', exp=now + 3600.5),
+            'the raw answer itself': raw(whole),
+        }
+        for label, token in fine.items():
+            status, _, body, _ = send(deployment.public, deployment.path('beta'), INITIALIZE, token=token)
+            self.assertEqual(status, 200, 'positive control, %s: %r' % (label, body))
 
     def test_authorization_server_trouble_fails_closed(self):
         deployment = self.start()
@@ -740,6 +830,27 @@ class Audience(PublicCase):
                     self.assertEqual(call['path'], INTROSPECT_PATH)
 
 
+    def test_client_secret_with_reserved_characters(self):
+        """Revision 2026-12-07 (criterion 5): a secret with '+', '%' or ':' reaches the authorization server as it is,
+        form-urlencoded inside HTTP Basic (RFC 6749 section 2.3.1) or sent in the form body."""
+        pairs = (('plus+plus', 'per%cent'), ('co:lon', 'a%2Bb'), ('+%:', 'sp ace&and=eq/sl?q#h%3A:+'))
+        for index, (first, second) in enumerate(pairs):
+            self.server.clients.update({'client-alpha': first, 'client-beta': second})
+            with unittest.mock.patch.dict(os.environ, {ENV_ALPHA: first, ENV_BETA: second}):
+                deployment = self.start()
+            for name, secret in (('alpha', first), ('beta', second)):
+                remote, token = self.member(deployment, name, 'subject-%d' % index, ('read',))
+                status, body = remote.call('list_stations')
+                calls = self.server.introspections(token)
+                self.assertTrue(calls, 'fixture: the token reached the authorization server')
+                self.assertTrue(all(call['authenticated'] for call in calls),
+                                'the secret %r reached the authorization server as another secret (sent by %s)' % (
+                                    secret, calls[-1]['via']))
+                self.assertTrue(lan.succeeded(status, body), 'a client secret %r: HTTP %s %r' % (secret, status, body))
+                self.assertNotIn(secret, deployment.service.output(), 'the secret is not logged')
+            deployment.service.stop()
+
+
 # ------------------------------------------------------------------------------------------------- product: grants
 
 class PublicGrants(PublicCase):
@@ -903,6 +1014,52 @@ class Forwarded(PublicCase):
         self.assertEqual(statuses[:FAILED_PER_MINUTE], [401] * FAILED_PER_MINUTE)
         self.assertEqual(statuses[FAILED_PER_MINUTE:], [429] * 2,
                          'a peer that is no trusted proxy cannot name its own address: %r' % statuses)
+
+    def test_introspection_is_not_amplified(self):
+        """Revision 2026-12-07 (criterion 14): a token that will be refused anyway cannot be turned into one call
+        to the authorization server per request. For one client address in one minute, the introspection calls that
+        end in a refusal (401, 403 or 429) number at most `failed_auth_per_minute`, whatever the reason."""
+        failed, budget, flood = 5, 20, 30
+        deployment = self.start(limits={'failed_auth_per_minute': failed, 'requests_per_minute': budget,
+                                        'anonymous_per_minute': 100000})
+        client, _ = self.lan_client(deployment)
+        before = self.view(client)
+        path = deployment.path('beta')
+        # An enrolled identity over its requests budget.
+        busy, busy_token = self.member(deployment, 'beta', 'subject-busy', forwarded='203.0.113.10')
+        self.assertEqual([busy.rpc('ping')[0] for _ in range(budget)], [200] * budget, 'the budget itself is served')
+        self.assertEqual(len(self.server.introspections(busy_token)), budget, 'fixture: one call per served request')
+        statuses = [busy.call('create_station', dict(PublicGrants.ARGUMENTS, name='Over budget'))[0] for _ in range(flood)]
+        self.assertEqual(statuses, [429] * flood, 'over the budget every request is limited')
+        extra = len(self.server.introspections(busy_token)) - budget
+        self.assertLessEqual(extra, failed, '%d requests over the budget caused %d introspection calls; at most %d' % (
+            flood, extra, failed))
+        # A valid token of a subject nobody enrolled.
+        stranger = self.token(deployment, 'beta', 'subject-stranger')
+        statuses = [send(deployment.public, path, INITIALIZE, token=stranger, forwarded='203.0.113.20')[0] for _ in range(flood)]
+        self.assertTrue(set(statuses) <= {403, 429}, 'an unenrolled subject is refused every time: %r' % statuses)
+        self.assertEqual(statuses[0], 403)
+        asked = len(self.server.introspections(stranger))
+        self.assertLessEqual(asked, failed, '%d requests of an unenrolled subject caused %d introspection calls; at most %d' % (
+            flood, asked, failed))
+        # Tokens that fail for different reasons share the one bound for their address.
+        mixed = [self.token(deployment, 'beta', 'subject-stranger'), self.token(deployment, 'beta', 'subject-busy', aud='other-app'),
+                 self.token(deployment, 'beta', 'subject-busy', active=False), 'at-never-issued', busy_token]
+        calls = len(self.server.calls)
+        statuses = [send(deployment.public, path, INITIALIZE, token=mixed[index % len(mixed)], forwarded='203.0.113.30')[0]
+                    for index in range(flood)]
+        self.assertNotIn(200, statuses, 'fixture: every one of these is refused')
+        self.assertLessEqual(len(self.server.calls) - calls, failed,
+                             'refusals of mixed kinds from one address caused %d introspection calls; at most %d' % (
+                                 len(self.server.calls) - calls, failed))
+        # None of this is remembered as authority or as its absence, and nobody else is limited.
+        calm, _ = self.member(deployment, 'beta', 'subject-calm', forwarded='203.0.113.40')
+        self.assertEqual(calm.rpc('ping')[0], 200, 'another identity at another address is served')
+        deployment.enrol('beta-subject-stranger', 'beta', 'subject-stranger', ('read',))
+        status, _, body, _ = send(deployment.public, path, INITIALIZE, token=stranger, forwarded='203.0.113.50')
+        self.assertEqual(status, 200, 'once enrolled, the same token is served on its next request from an address '
+                                      'that is not limited: %r' % body)
+        self.assertEqual(self.view(client), before, 'nothing was created')
 
     def test_identity_and_anonymous_budgets(self):
         deployment = self.start(limits={'failed_auth_per_minute': 100000, 'requests_per_minute': 20, 'anonymous_per_minute': 15})

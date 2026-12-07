@@ -136,11 +136,18 @@ when all of these hold in the answer:
 - `active` is exactly `true`;
 - `iss` equals the resource's `issuer`, compared as strings;
 - `aud` (a string or a list) contains the resource's `audience`, compared as strings;
-- `exp` is a number in the future;
-- `sub` is a non-empty string.
+- `exp` is a finite number in the future;
+- `sub` is a non-empty string;
+- `token_type`, when present, is `Bearer` in any case (revision 2026-12-07);
+- `nbf`, when present, is a number that is not in the future (revision 2026-12-07);
+- no key appears twice in the answer (revision 2026-12-07).
 
 Anything else is a refusal: a missing field, another type, an answer that is not JSON, an error status, a refused
 client secret, no answer within 10 s, or no connection. No positive answer is cached.
+
+The client's credentials must reach the authorization server as they are, whatever characters the secret holds
+(revision 2026-12-07). In HTTP Basic, the id and the secret are each form-urlencoded before they are joined, as
+RFC 6749 section 2.3.1 says. Sending them in the form body is the other allowed way.
 
 Two bindings are supported by the same check:
 
@@ -199,6 +206,13 @@ A request over a budget gets `429` with `Retry-After` and has no effect. While a
 budget, no request with a bearer token from it causes an introspection call. The edge rate-limit rule stays the
 first line; these budgets are what the service guarantees by itself.
 
+**No amplification (revision 2026-12-07).** A token that will be refused anyway must not cost one call to the
+authorization server per request. For one client address in one minute, the introspection calls that end in a
+refusal number at most `failed_auth_per_minute`, whatever the reason: an invalid token (`401`), an unenrolled
+subject (`403`) or an identity over its requests budget (`429`). How the service keeps to the bound is the
+implementer's choice. Two things it may not do: remember a positive answer as authority, or keep refusing a
+subject after it has been enrolled.
+
 ### Which tools are exposed publicly
 
 Less by default:
@@ -255,6 +269,9 @@ Everything else is the implementer's choice.
    answer within 10 s, the request is refused with `401` or `503`, the LAN listener keeps answering, and service
    resumes when the server does. The introspection call is authenticated with the credentials of the resource the
    token was presented to, and never carries the token in a URL.
+   Revision 2026-12-07: an answer that describes a refresh token or any other non-access type, an `exp` that is no
+   finite number, an `nbf` in the future or a key that appears twice is refused with `401` or `503`. A client secret
+   that contains `+`, `%`, `:`, a space or `&` authenticates as itself.
 6. **Enrolment.** A valid token whose subject has no live identity for that resource gets `403` on every method,
    including `initialize` and `tools/list`. An identity enrolled for one resource grants nothing on another.
 7. **LAN tokens stay LAN-only, and access tokens stay public-only.** As "LAN tokens stay LAN-only" states, in both
@@ -285,6 +302,9 @@ Everything else is the implementer's choice.
 14. **Rate limits.** The three budgets hold at their defaults and at configured values, with `429` and
     `Retry-After`, no effect, and no introspection call for an address over its failed budget. One identity or
     address over its budget does not limit another.
+    Revision 2026-12-07: the bound in "No amplification" holds for an identity over its budget, for an unenrolled
+    subject, and for a mix of refusals from one address. A subject enrolled afterwards is served on its next
+    request from an address that is not limited.
 
 ### E. Configuration, secrets and the rest
 
@@ -464,6 +484,15 @@ or `429` that nobody can explain, an Authentik lockout of a household account, o
 - **The oracles stop at loopback.** TLS, the tunnel's headers, the edge rules, real Authentik answers and the real
   connectors are only in the deployed probe.
 - **A `station:` target** stays unavailable until O18S, as in O18M.
+- **Timing tells a LAN token from an unknown one** (added 2026-12-07). A LAN token is refused without a network
+  call, while an unknown token waits for introspection. Someone who already holds a string can therefore learn
+  from the public route whether it is a live LAN token. It still opens nothing there, and the alternative, sending
+  LAN tokens to the authorization server, is worse.
+- **Sixty seconds of `429` without an attacker** (added 2026-12-07). An Authentik outage, or a user's own expired
+  tokens being retried, can fill the failed budget of a connector's shared egress address. Every user of that
+  connector then gets `429` for up to 60 s. The "No amplification" bound makes this more likely, because
+  unenrolled and over-budget refusals now draw on the same budget. It is the price of bounding the calls to
+  Authentik.
 
 ## Unverified
 
@@ -494,6 +523,11 @@ Each is a step of the deployed probe or an escalation condition above.
     opened.
 12. vuoro-cloud's own claude.ai and ChatGPT routes are marked `actual_current_client_lab: pending`, so the design
     this plan copies has no recorded real-client proof either.
+13. Whether Authentik decodes HTTP Basic client credentials as RFC 6749 section 2.3.1 says. If it does not, an
+    encoded secret with `+`, `%` or `:` fails there, and the form body or a secret without those characters is the
+    way out. The probe records which form the service used and that it authenticated.
+14. Whether Authentik's introspection answers `active: true` for a refresh token, and what `token_type` it gives.
+    The probe's step 12a decides it against the real server.
 
 ## Decisions taken in this plan
 
@@ -512,3 +546,47 @@ Each is a step of the deployed probe or an escalation condition above.
 
 Plan, oracles and the probe description, written before any implementation. On main the product checks fail as
 stated above. No criterion has been revised.
+
+### 2026-12-07, acceptance author: strengthening (source: independent security review of `feat/o19o` at `caaff78`)
+
+The review found gaps the suite did not cover. No criterion is weakened. Criteria 5 and 14 are extended, and the
+contract sections above carry the new rules, each marked with this date. The original text is otherwise unchanged.
+
+1. **Introspection amplification (criterion 14).**
+   - Original failure: at `caaff78`, 30 requests of an identity over its requests budget made 30 introspection
+     calls, and so did 30 requests of an unenrolled subject. The `403` gave the failed budget back, so nothing
+     bounded them.
+   - Bound chosen: for one client address in one minute, at most `failed_auth_per_minute` introspection calls end
+     in a refusal, whatever the reason. It reuses the number the operator already tunes. It allows both obvious
+     repairs: counting every refused introspection against the address, or recognising a token already seen.
+   - Check: `Forwarded.test_introspection_is_not_amplified`, with budgets of 5 failed and 20 requests and floods
+     of 30. It covers an identity over its budget, an unenrolled subject, and a mix of five kinds of refusal from
+     one address. It also checks that another identity is still served and that the unenrolled subject, once
+     enrolled, is served on its next request from another address.
+2. **Client secrets with reserved characters (criterion 5).**
+   - Original failure: `caaff78` joins the raw id and secret into HTTP Basic. A server that follows RFC 6749
+     section 2.3.1 decodes `plus+plus` as `plus plus`, and the service then refuses every request.
+   - Check: `Audience.test_client_secret_with_reserved_characters`, six secrets with `+`, `%`, `:`, a space, `&`,
+     `=`, `/`, `?` and `#`. The fake authorization server now decodes Basic as the RFC says and still accepts the
+     form body. Its self-test has a negative control: the raw secret is another secret.
+3. **Non-access tokens (criterion 5).** An answer whose `token_type` is `refresh_token` (also capitalised, or as
+   the URN), `id_token`, `N_A`, empty or not text is refused. Absent and `Bearer` in any case are accepted.
+4. **Answers a JSON library would wave through (criterion 5).** `exp` of `1e999`, `Infinity` or `NaN`; `active`,
+   `aud`, `iss` or `sub` appearing twice, in either order; `nbf` in the future or not a number. Items 3 and 4 are
+   `Nothing.test_answers_that_are_not_a_live_access_token`, with positive controls for no `token_type`, lower-case
+   `bearer`, a past `nbf`, a fractional `exp` and the raw answer itself.
+5. **Deployed probe.** Step 12a: a real Authentik refresh token presented as a bearer gets `401`.
+6. **Known gaps.** Two added: timing tells a LAN token from an unknown one, and up to 60 s of `429` on a shared
+   egress address without an attacker.
+
+**Results.** 29 tests now: 7 self-tests and 22 product checks.
+- On main (`5c8d036`): the 7 self-tests pass. The 22 product checks fail, none errors, each with
+  `unrecognized arguments: --public-listen …`.
+- On `caaff78`: 26 pass and 3 fail, the three new checks. Each stops at its first finding: `plus+plus` reached the
+  server as another secret; 30 requests over the budget made 30 introspection calls (at most 5); a refresh token
+  was served `initialize` with `200`. By reading the code, the unenrolled flood, `1e999`, the doubled keys and
+  `nbf` fail there too; the run does not show them, because each test stops at its first failure.
+- Control: the throwaway reference stub, extended and still not committed, passes all 29. Eight more violations,
+  one at a time, each failed a new check: Basic sent raw, refresh tokens accepted, an infinite `exp` accepted,
+  doubled keys accepted, `nbf` ignored, no bound for an over-budget identity, no bound for an unenrolled subject,
+  and an unenrolled subject remembered for 60 s after enrolment.
