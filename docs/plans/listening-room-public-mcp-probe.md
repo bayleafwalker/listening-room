@@ -71,6 +71,10 @@ The integration owner runs it and records the result in the plan's revision log.
     The refresh token it returns, presented as a bearer on `/probe/mcp`, answers `401`. **Negative.** Record the
     names of the fields Authentik's introspection gives for it, and its `token_type` if there is one. Record also
     whether the service's own introspection call authenticated in HTTP Basic or in the form body.
+    Extended 2026-12-07b: confirm that the access token of check 10 is three dot-separated base64url segments and
+    that the refresh token is not. If the refresh token is JWT-shaped too, the default `bearer_shape` does not
+    refuse it: stop and escalate. Confirm also that the refusal here caused no introspection call (Authentik's
+    log shows none for it).
 
 ## The connectors
 
