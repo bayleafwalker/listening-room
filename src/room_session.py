@@ -506,7 +506,7 @@ class Backend:
                 raise SessionError('Still artwork is unavailable for this view')
             preset = dict(preset, url=preset['still_url'], name=preset['name'] + ' · still artwork')
         kwargs = {'mode': 'ambience', 'placement': settings.get('placement', '9'),
-                  'video_placement': getattr(self, '_video_placement', 'window')}
+                  'video_placement': getattr(self, '_vista_view', getattr(self, '_video_placement', 'window'))}
         if 'cancel_event' in inspect.signature(ambience.start).parameters:
             kwargs['cancel_event'] = cancel
         if 'display' in inspect.signature(ambience.start).parameters and settings.get('display'):
@@ -517,8 +517,8 @@ class Backend:
         return result
 
     def set_vista_placement(self, where):
-        """The vista follows the same placement as Watch: the next opens there, one showing in the window moves."""
-        self._video_placement = where
+        """The vista's placement (the shared one, except under Watch): the next opens there, one showing moves."""
+        self._vista_view = where
         return ambience.place_video(where, 'ambience')
 
     def picture_state(self):
@@ -604,7 +604,7 @@ class Controller:
                              video_placement='window')
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
         if isinstance(self.backend, Backend):
-            self.backend._video_placement = self.settings.get('video_placement', 'window')
+            self.backend._video_placement = self.backend._vista_view = self.settings.get('video_placement', 'window')
         # Placement bookkeeping lives beside the settings, not in them (the snapshot shows settings).
         marks = stored.get('placement') if isinstance(stored, dict) and isinstance(stored.get('placement'), dict) else {}
         self.placement_chosen = bool(marks.get('chosen') or self.settings.pop('placement_chosen', False))
@@ -1984,6 +1984,7 @@ class Controller:
             self.video = None
             self.video_epoch += 1
             offer = bool(self.resume_offer)
+        self._vista_follows()
         self._changed()
         return {'message': 'Stopped watching', 'resume_offer': offer, 'errors': {'video': error} if error else {}}
 
@@ -2010,6 +2011,13 @@ class Controller:
             value = 'window' if video.get('placement') == 'popped' else 'popped'
         self.apply_settings({'video_placement': value})     # moves the video (_move_video) and remembers it
         return {'message': 'Video popped out' if value == 'popped' else 'Video back in the window', 'placement': value}
+
+    def _vista_follows(self):
+        """Watch ended: the room's vista adopts the one remembered placement (it stayed put under Watch)."""
+        try:
+            self._move_vista(self.settings.get('video_placement', 'window'))
+        except SessionError:
+            pass
 
     def _move_vista(self, target):
         """The room's vista follows ``video_placement`` too: one showing in the window moves, the next opens there."""
@@ -2107,7 +2115,8 @@ class Controller:
         with self.lock:
             if self.video is not video or self.video_epoch != epoch:
                 return      # Quiet, Resume or Stop watching changed it after this read: the read is stale
-            if state is None:
+            ended = state is None
+            if ended:
                 self.video = None
             else:
                 video['status'] = state.get('status') or video['status']
@@ -2116,6 +2125,8 @@ class Controller:
                         video[key] = state[key]
                 if video['status'] == 'Playing':
                     video.pop('transport_paused', None)   # played again in its own window
+        if ended:
+            self._vista_follows()
 
     def resume(self):
         """Room Play. With an offer it plays exactly the layers room Pause paused; without one (every
@@ -2700,8 +2711,10 @@ class Controller:
             raise SessionError('Choose where videos play: window or popped')
         if 'video_placement' in values and self.video is not None:
             self._move_video(values['video_placement'])      # Preferences moves a playing video too
-        if 'video_placement' in values:
-            self._move_vista(values['video_placement'])      # a vista in the window follows the same placement
+        if 'video_placement' in values and self.video is None:
+            # The toggle moves what shows: while Watch runs only the video moves, and the paused vista
+            # adopts the placement when Watch ends (_vista_follows).
+            self._move_vista(values['video_placement'])
         routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call') if key in values}
         adapter, prior_routing = None, None
         try:

@@ -16,7 +16,7 @@ All notable changes are recorded here. The format follows
   it out. A local vista is Now's own scene (decoded once); a vista from a link plays in the window's own
   player above the room's title. Both have the same controls and Pop out / Bring back (Ctrl+Shift+P when
   no video plays). Watch and the vista share one placement, Preferences > Scene and motion > Video
-  placement. The scene placement (Workspace 9, Here, On top, Small) now places the popped-out vista window.
+  placement; while Watch runs only the video moves, and the vista takes the placement when Watch ends. The scene placement (Workspace 9, Here, On top, Small) now places the popped-out vista window.
 - With no video playing, `listening-roomctl video pop-out` and `video bring-back` move the vista; the
   picture layer reports `view` (`window` or `popped`), `embedded` and `source` (`scene` or `player`).
 - `listening-roomctl video pop-out` and `video bring-back` move the playing video; `inspect` reports its

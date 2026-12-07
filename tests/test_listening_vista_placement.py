@@ -73,6 +73,24 @@ class VistaPlacement(unittest.TestCase):
         self.assertEqual(self.backend.vista_moves, ['popped'])
         self.assertNotIn('vista_placement', self.controller.settings)
 
+    def test_under_watch_only_the_video_moves_and_the_vista_follows_when_it_ends(self):
+        import session_service
+        service = session_service.Service(self.controller)
+        self.backend.vista = {'status': 'Playing', 'embedded': True, 'view': 'window'}
+        service.execute('video', {'action': 'start', 'url': 'https://www.youtube.com/watch?v=abcdefghijk', 'name': 'Rain'})
+        self.controller.worker.submit(lambda: None).result(timeout=5)
+        self.assertIsNotNone(self.controller.video)
+        with mock.patch('threading.Thread'):
+            self.place('popped')
+            self.assertEqual(self.controller.video['placement'], 'popped')
+            self.assertEqual(self.controller.settings['video_placement'], 'popped')
+            self.assertEqual(self.backend.vista_moves, [], 'the paused vista stays where it is under Watch')
+            self.assertEqual(self.backend.vista['view'], 'window')
+            self.controller.stop_video()
+        self.assertIsNone(self.controller.video)
+        self.assertEqual(self.backend.vista_moves, ['popped'], 'Watch ended: the vista adopts the placement')
+        self.assertEqual(self.backend.vista['view'], 'popped')
+
     def test_settings_take_the_values_flat_too(self):
         import session_service
         service = session_service.Service(self.controller)
