@@ -87,8 +87,8 @@ class HoursLayer(Gtk.Widget):
         self.drawn = 0                      # particles drawn in the last frame
         self.started = time.monotonic()
         self.frames = 0                     # drawn frames, for the probes and inspect
-        self.clock = 0                      # the frame-clock tick callback, only while it is needed
-        self.last_frame = self.previous_tick = self.tick_interval = 0.0
+        self.clock = 0                      # the frame timer, only while it is needed
+        self.due = 0.0                      # when its next frame is due (time.monotonic)
         self.minute = 0                     # the once-a-minute grade refresh
         self.hidden = False                 # the window is minimised or suspended
         self.connect('map', HoursLayer._mapped)
@@ -163,10 +163,10 @@ class HoursLayer(Gtk.Widget):
     def _schedule(self):
         want = self.animating()
         if want and not self.clock:
-            self.last_frame = self.previous_tick = self.tick_interval = 0.0
-            self.clock = self.add_tick_callback(HoursLayer._tick)
+            self.due = time.monotonic() + FRAME_MS / 1000
+            self.clock = GLib.timeout_add(FRAME_MS, HoursLayer._tick, self)
         elif not want and self.clock:
-            self.remove_tick_callback(self.clock)
+            GLib.source_remove(self.clock)
             self.clock = 0
         minute = self.enabled and self.get_mapped() and not self.hidden
         if minute and not self.minute:
@@ -177,18 +177,14 @@ class HoursLayer(Gtk.Widget):
         self.queue_draw()
 
     @staticmethod
-    def _tick(layer, clock):
-        """On the window's frame clock (so a frame is drawn when the window paints, never a timer late): a new
-        weather frame once FRAME_MS has passed, to the nearest of the clock's own frames."""
-        now = clock.get_frame_time() / 1e6
-        if layer.previous_tick:
-            step = now - layer.previous_tick
-            layer.tick_interval += (step - layer.tick_interval) * (.1 if layer.tick_interval else 1.0)
-        layer.previous_tick = now
-        if now - layer.last_frame >= FRAME_MS / 1000 - layer.tick_interval / 2:
-            layer.last_frame = now
-            layer.queue_draw()
-        return GLib.SOURCE_CONTINUE
+    def _tick(layer):
+        """A frame every FRAME_MS on a fixed schedule: a tick the busy window delays is made up by the next
+        one coming sooner, so the rate holds while the scene's own video paints too."""
+        layer.queue_draw()
+        now = time.monotonic()
+        layer.due = max(layer.due + FRAME_MS / 1000, now + FRAME_MS / 2000)     # never a burst of frames
+        layer.clock = GLib.timeout_add(max(1, round((layer.due - now) * 1000)), HoursLayer._tick, layer)
+        return GLib.SOURCE_REMOVE
 
     @staticmethod
     def _each_minute(layer):
