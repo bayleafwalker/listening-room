@@ -1,9 +1,9 @@
 """Listen's play history: who picked each play, the taste taken from the chosen ones, and "From what I chose".
 
-docs/plans/listening-room-history.md fixes the words. The functions at the top turn plays and taste (the session's
-``history.list`` and ``taste.list``) into rows, so the wording is testable without a display. The mixin adds them to
-Listen's History page and a shelf to its index. A correction sends ``history.correct`` or ``taste.correct``; nothing
-here starts or changes playback, and the page asks the session only while it is showing.
+docs/plans/listening-room-history.md fixes the words. The functions at the top turn plays and taste into rows, so
+the wording is testable without a display. The mixin adds them to Listen's History page and a shelf to its index.
+Everything shown comes from the snapshot's ``history``, so showing it sends the session nothing. A correction sends
+``history.correct`` or ``taste.correct``; nothing here starts or changes playback.
 """
 import time
 
@@ -21,7 +21,6 @@ TASTE_NOTE = ('The artists of the plays you chose yourself. What a station or a 
               'started, never counts.')
 NO_TASTE = 'Nothing yet. An artist appears here when you choose something by them.'
 NO_CHOSEN = 'Nothing you chose yourself yet. Stations and rooms picked what played.'
-SHOWN_PLAYS = 200
 SHOWN_CHOSEN = 6
 
 
@@ -65,10 +64,7 @@ class PlaysMixin:
     """For ListenPage: uses its window, snapshot, stack, row, section, link_button and menu_button."""
 
     def init_plays(self):
-        self.plays_data = None        # (plays, taste) as last answered
         self.plays_sig = None         # what the page shows
-        self.plays_revision = None    # the history revision the answer was asked at
-        self.plays_loading = False
 
     def build_plays(self, column):
         """The History page's plays and taste, above the station runs."""
@@ -95,44 +91,19 @@ class PlaysMixin:
         return self.section(CHOSEN_TITLE, chosen_entries(summary), trailing=self.link_button('History', self.show_history),
                             note=None if summary.get('from_chosen') else NO_CHOSEN)
 
-    def refresh_plays(self, force=False):
-        """Ask the session again when the History page shows and the history moved."""
-        if self.stack.get_visible_child_name() != 'history':
+    def refresh_plays(self):
+        """Draw the plays and the taste from the snapshot, when the History page shows and they moved."""
+        if self.closed or self.stack.get_visible_child_name() != 'history':
             return
-        revision = self.history_summary().get('revision')
-        if not force and self.plays_data is not None and revision == self.plays_revision:
-            return
-        if self.plays_loading:
-            return
-        self.plays_loading, self.plays_revision = True, revision
-        answer = {}
-
-        def failed(_message):
-            self.plays_loading = False
-
-        def got_taste(taste):
-            self.plays_loading = False
-            self.plays_data = (answer.get('plays') or [], taste if isinstance(taste, dict) else {})
-            self.render_plays()
-            if self.history_summary().get('revision') != self.plays_revision:
-                self.refresh_plays()
-
-        def got_plays(result):
-            answer.update(result if isinstance(result, dict) else {})
-            self.window.command('taste.list', {}, done=got_taste, failed=failed)
-        self.window.command('history.list', {'limit': SHOWN_PLAYS}, done=got_plays, failed=failed)
-
-    def render_plays(self):
-        if self.closed or self.plays_data is None:
-            return
-        plays, taste = self.plays_data
-        artists = [artist for artist in taste.get('artists') or [] if isinstance(artist, dict)]
-        signature = (plays, artists, int(time.time() // 3600))
+        summary = self.history_summary()
+        plays = [play for play in summary.get('plays') or [] if isinstance(play, dict)]
+        artists = [artist for artist in summary.get('artists') or [] if isinstance(artist, dict)]
+        now = (self.snapshot or {}).get('now') or time.time()
+        signature = (plays, artists, int(now // 3600))
         if signature == self.plays_sig:
             return
         self.plays_sig = signature
         self.rebuilds['plays'] += 1
-        now = time.time()
         for body in (self.plays_body, self.taste_body):
             child = body.get_first_child()
             while child:
@@ -142,27 +113,42 @@ class PlaysMixin:
         if not plays:
             self.plays_body.append(label('Nothing has played yet.', ['section-note'], wrap=True))
         for play in plays:
-            if isinstance(play, dict):
-                self.plays_body.append(self.play_row(play, now))
+            self.plays_body.append(self.play_row(play, now))
         if not artists:
             self.taste_body.append(label(NO_TASTE, ['section-note'], wrap=True))
         for artist in artists:
             self.taste_body.append(self.artist_row(artist))
 
+    def plain_row(self, name, detail, control, dim=False):
+        """A History row: the look of a Listen row, without its tile. (Its own class: `listen-row` is what the
+        station runs below are.)"""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        box.add_css_class('play-row')
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+        text.append(label(name, ['row-name'], ellipsize=True))
+        text.append(label(detail, ['row-detail'], ellipsize=True))
+        box.append(text)
+        box.append(control)
+        if dim:
+            text.set_opacity(.6)
+        return box
+
     def play_row(self, play, now):
         menu = [(words, lambda mark=mark: self.correct_play(play, mark)) for words, mark in corrections(play)]
-        return self.row({'kind': 'play', 'name': play_name(play), 'detail': play_detail(play, now), 'menu': menu})
+        return self.plain_row(play_name(play), play_detail(play, now), self.menu_button(play_name(play), menu))
 
     def artist_row(self, artist):
         removed = bool(artist.get('removed'))
-        words = 'Restore' if removed else 'Not my taste'
-        return self.row({'kind': 'artist', 'name': artist.get('name') or 'Unknown artist', 'detail': artist_detail(artist),
-                         'dim': removed, 'action': (words, lambda: self.correct_artist(artist, not removed))})
+        name = artist.get('name') or 'Unknown artist'
+        button = Gtk.Button(label='Restore' if removed else 'Not my taste', valign=Gtk.Align.CENTER)
+        button.set_tooltip_text(('Restore %s to your taste' if removed else 'Remove %s from your taste') % name)
+        button.connect('clicked', lambda *_: self.correct_artist(artist, not removed))
+        return self.plain_row(name, artist_detail(artist), button, dim=removed)
 
     def correct_play(self, play, mark):
         return self.window.command('history.correct', {'id': play.get('id'), 'mark': mark},
-                                   done=lambda _result: self.refresh_plays(force=True))
+                                   quiet=False)
 
     def correct_artist(self, artist, removed):
         return self.window.command('taste.correct', {'id': artist.get('id'), 'removed': removed},
-                                   done=lambda _result: self.refresh_plays(force=True))
+                                   quiet=False)

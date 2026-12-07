@@ -56,7 +56,7 @@ LISTEN_CSS = '''
 .next .section-note { font-size: 13px; color: rgba(255,255,255,.68); }
 .next .row-name { font-size: 15px; font-weight: 600; color: #ffffff; }
 .next .row-detail { font-size: 13px; color: rgba(255,255,255,.64); }
-.next .listen-row { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
+.next .listen-row, .next .play-row { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
 .next .station-card { background: rgba(255,255,255,.05); border-radius: 14px; padding: 12px; }
 .next .station-card:hover { background: rgba(255,255,255,.09); }
 .next .new-station { border: 1px dashed rgba(255,255,255,.24); border-radius: 14px; background: transparent;
@@ -2225,7 +2225,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     def show_history(self):
         self.render_history()
         self.set_page('history')
-        self.refresh_plays(force=True)
+        self.refresh_plays()
         self.history_back.grab_focus()
 
     def history_rows(self):

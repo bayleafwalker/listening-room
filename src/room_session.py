@@ -680,6 +680,7 @@ class Controller:
         self.history = play_history.History(saved_plays, self.station_history,
                                             lambda track: station_engine.may_leave({'reference': track}))
         self.history_revision = 0
+        self.history_view = None   # what the snapshot shows of the history; rebuilt when it changes
         self.guest_run = None      # {'by': client name or None} while the music is a run that came over the link
         self.run_mark = 'station'  # the mark a queue's following items take in the listener's own run
         if self.history.fresh:
@@ -933,7 +934,18 @@ class Controller:
     def _history_changed(self):
         """Called with the lock held, after the plays or the taste changed: on disk before the action answers."""
         self.history_revision += 1
+        self.history_view = None
         self._persist_history()
+
+    def _history_view(self):
+        """The snapshot's `history`: the window draws History, the taste and "From what I chose" from it, so
+        showing them asks the session nothing."""
+        if self.history_view is None:
+            taste = self.history.taste()
+            self.history_view = {'revision': self.history_revision, 'total': len(self.history.plays),
+                                 'plays': self.history.listing(200)['plays'], 'artists': taste['artists'],
+                                 'from_chosen': taste['from_chosen'][:12], 'counts': taste['counts']}
+        return self.history_view
 
     def _starter(self, args, recipe):
         """Who picks the item this request starts (docs/plans/listening-room-history.md, Decisions 2 and 3):
@@ -1226,8 +1238,7 @@ class Controller:
             snapshot = _copy({'active': self.active, 'last_session': self.last_session,
                           'variants': self._cached_file('room-variants.json', self.variants), 'layers': dict(self.live, speech=self._speech_layer()), 'settings': self.settings,
                           'recent': self.recent, 'resume_offer': self.resume_offer, 'entry': self.entry, 'video': self.video,
-                          'history': {'revision': self.history_revision, 'total': len(self.history.plays),
-                                      'from_chosen': self.history.taste()['from_chosen'][:12]},
+                          'history': self._history_view(),
                           'transition': self.transition, 'errors': self.errors,
                           'media': self.media, 'audio_policy': self.policy_status,
                           'room_volume': self.room_volume, 'last_entered_at': self.last_entered_at,
