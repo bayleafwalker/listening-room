@@ -8,6 +8,7 @@ the environment variables the configuration names; the file itself holds none.
 """
 import base64
 import collections
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -25,6 +26,9 @@ from mcp_store import GRANTS, NAME
 WELL_KNOWN = '/.well-known/oauth-protected-resource'
 PUBLIC_GRANTS = ('read', 'compose', 'perform')      # configure is never offered on the public route
 INTROSPECT_SECONDS = 10                             # the authorization server's whole answer must arrive within this
+MAX_INTROSPECTIONS = 16                             # at once, over all resources; more are refused, not queued
+MAX_REMEMBERED = 4096                               # over-budget tokens remembered (by digest) to refuse them unasked
+TOKEN_TYPES = ('access_token', 'bearer')            # RFC 7662 token_type values of an access token
 MAX_ANSWER = 64 * 1024
 MAX_TOKEN = 4096
 WINDOW_SECONDS = 60
@@ -154,6 +158,38 @@ class Public:
         self.failed = Budget(limits['failed_auth_per_minute'])
         self.requests = Budget(limits['requests_per_minute'])
         self.anonymous = Budget(limits['anonymous_per_minute'])
+        self.asking = threading.BoundedSemaphore(MAX_INTROSPECTIONS)
+        self.over, self.over_lock = {}, threading.Lock()
+
+    def introspect(self, resource, token):
+        """introspect(), at most MAX_INTROSPECTIONS at once: a flood gets 503 rather than a queue at the server."""
+        if not self.asking.acquire(blocking=False):
+            raise Refused(503, 'too many tokens are being checked at once')
+        try:
+            return introspect(resource, token)
+        finally:
+            self.asking.release()
+
+    def remember_over(self, token, key):
+        """Remember that `token` belongs to the identity `key`, which is over its budget. Only refusals come of it."""
+        with self.over_lock:
+            if len(self.over) >= MAX_REMEMBERED:
+                self.over.clear()
+            self.over[hashlib.sha256(token.encode()).digest()] = key
+
+    def still_over(self, token):
+        """The seconds to wait when `token` was last seen over its identity's budget and that budget is still
+        full, else 0. It spares the authorization server one call for each request that would get 429 anyway."""
+        digest = hashlib.sha256(token.encode()).digest()
+        with self.over_lock:
+            key = self.over.get(digest)
+        if key is None:
+            return 0
+        wait = self.requests.wait(key)
+        if not wait:
+            with self.over_lock:
+                self.over.pop(digest, None)
+        return wait
 
 
 def load(path, environ=None):
@@ -203,6 +239,14 @@ def _reject_constant(name):
     raise ValueError(name)
 
 
+def _no_duplicates(pairs):
+    """An answer that names a claim twice is not read: the last one would silently win."""
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError('duplicate key')
+    return dict(pairs)
+
+
 def _ask(resource, token):
     """(HTTP status, body) of one RFC 7662 request, within INTROSPECT_SECONDS overall. The token travels in the
     form body and the client's credentials in the Authorization header; no redirect is followed and no proxy used."""
@@ -217,7 +261,9 @@ def _ask(resource, token):
     timer.daemon = True
     timer.start()
     try:
-        basic = base64.b64encode(('%s:%s' % (resource.client_id, resource.secret)).encode()).decode()
+        # RFC 6749 section 2.3.1: the id and the secret are form-urlencoded before they are joined.
+        basic = base64.b64encode(('%s:%s' % (urllib.parse.quote_plus(resource.client_id),
+                                             urllib.parse.quote_plus(resource.secret))).encode()).decode()
         connection.request('POST', endpoint.path or '/',
                            urllib.parse.urlencode({'token': token, 'token_type_hint': 'access_token'}),
                            {'Authorization': 'Basic ' + basic, 'Content-Type': 'application/x-www-form-urlencoded',
@@ -241,13 +287,16 @@ def introspect(resource, token):
     try:
         if len(body) > MAX_ANSWER:
             raise ValueError
-        claims = json.loads(body.decode('utf-8'), parse_constant=_reject_constant)
+        claims = json.loads(body.decode('utf-8'), parse_constant=_reject_constant, object_pairs_hook=_no_duplicates)
         if not isinstance(claims, dict):
             raise ValueError
     except (ValueError, RecursionError):
         raise Refused(503, 'the authorization server\'s answer is not an introspection response') from None
     if claims.get('active') is not True:
         raise Refused(401, 'not active')
+    kind = claims.get('token_type')
+    if kind is not None and not (isinstance(kind, str) and kind.lower() in TOKEN_TYPES):
+        raise Refused(401, 'not an access token')        # a refresh token must never work as a bearer
     if claims.get('iss') != resource.issuer or not isinstance(claims.get('iss'), str):
         raise Refused(401, 'another issuer')
     audience = claims.get('aud')
@@ -255,12 +304,29 @@ def introspect(resource, token):
             else isinstance(audience, list) and any(isinstance(a, str) and a == resource.audience for a in audience)):
         raise Refused(401, 'another audience')
     expiry = claims.get('exp')
-    if isinstance(expiry, bool) or not isinstance(expiry, (int, float)) or not expiry > time.time():
+    now = time.time()
+    if not _number(expiry) or not expiry > now:
         raise Refused(401, 'expired or without expiry')
+    if 'nbf' in claims and not (_number(claims['nbf']) and claims['nbf'] <= now):
+        raise Refused(401, 'not valid yet')
     subject = claims.get('sub')
     if not isinstance(subject, str) or not subject:
         raise Refused(401, 'no subject')
     return subject
+
+
+def _number(value):
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def resource_names(path):
+    """The names of the resources in the configuration at `path`, without checking it (no secret is needed)."""
+    try:
+        with open(path, encoding='utf-8') as source:
+            items = json.load(source)['resources']
+        return [item['name'] for item in items]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ConfigError('--public-config %s cannot be read: %s' % (path, error.__class__.__name__)) from None
 
 
 # ================================================================================================ budgets
@@ -287,6 +353,14 @@ class Budget:
                 return max(1, math.ceil(times[0] + WINDOW_SECONDS - now))
             times.append(now)
             return 0
+
+    def wait(self, key):
+        """The seconds until `key` is within the budget again (0 when it is), counting nothing."""
+        now = time.monotonic()
+        with self.lock:
+            times = self.times.get(key) or ()
+            live = [t for t in times if t > now - WINDOW_SECONDS]
+            return max(1, math.ceil(live[0] + WINDOW_SECONDS - now)) if len(live) >= self.limit else 0
 
     def give_back(self, key):
         """Uncount the latest request of `key` (a token that turned out to be valid was no failure)."""

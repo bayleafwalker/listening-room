@@ -738,6 +738,10 @@ class PublicHandler(Handler):
         if client is None:
             return self.refuse(400, 'the forwarded client address is not an address')
         self.seen = str(client)
+        if not self.server.first_logged:
+            # Once, so the operator can check --trusted-proxy against a request whose origin is known.
+            self.server.first_logged = True
+            log.info('first public request: client address %s, peer %s', self.seen, self.client_address[0])
         origin = self.headers.get('Origin')
         if origin is not None and origin not in self.server.origins:
             return self.refuse(403, 'origin not allowed')
@@ -758,6 +762,11 @@ class PublicHandler(Handler):
 
     do_POST = do_PUT = do_PATCH = do_DELETE = do_GET
 
+    def do_HEAD(self):
+        self.reply(404, close=True)
+
+    do_OPTIONS = do_TRACE = do_CONNECT = do_HEAD
+
     def within(self, budget, key):
         """Count this request against `budget`; False after answering 429."""
         wait = budget.take(key)
@@ -773,8 +782,9 @@ class PublicHandler(Handler):
             if self.within(public.anonymous, self.seen):
                 self.refuse(401, 'an access token is required', [('WWW-Authenticate', 'Bearer ' + resource.challenge)])
             return None
-        # The failed budget is taken before the authorization server is asked and given back when the token is
-        # valid, so an address over it causes no introspection call, also under concurrent requests.
+        # The failed budget is taken before the authorization server is asked and given back only when the token
+        # is valid and its subject enrolled. So an address over it causes no introspection call, also under
+        # concurrent requests, and a valid token of an account nobody enrolled cannot ask without limit either.
         if not self.within(public.failed, self.seen):
             return None
         try:
@@ -782,11 +792,18 @@ class PublicHandler(Handler):
                 raise mcp_public.Refused(401, 'not a bearer token')
             if store.known_token(token):
                 raise mcp_public.Refused(401, 'a LAN token')
-            subject = mcp_public.introspect(resource, token)
-            public.failed.give_back(self.seen)
-            if not self.within(public.requests, (resource.name, subject)):
+            wait = public.still_over(token)
+            if wait:                     # over its identity's budget a moment ago and still: refused unasked
+                public.failed.give_back(self.seen)
+                self.refuse(429, 'too many requests; try again later', [('Retry-After', str(wait))])
                 return None
+            subject = public.introspect(resource, token)
             identity = store.identity(resource.name, subject)
+            if identity is not None:
+                public.failed.give_back(self.seen)
+                if not self.within(public.requests, (resource.name, subject)):
+                    public.remember_over(token, (resource.name, subject))
+                    return None
         except mcp_public.Refused as error:
             log.info('%s: token refused on %s: %s', self.seen, resource.name, error.reason)
             if error.status == 503:
@@ -831,8 +848,8 @@ class Server(http.server.ThreadingHTTPServer):
         host, port = address
         self.address_family = socket.AF_INET6 if ':' in host else socket.AF_INET
         self.store, self.allow, self.trusted, self.origins = store, allow, trusted, set(origins)
-        self.links = links or Links(store)
-        self.public = public
+        self.links = links if links is not None else Links(store)
+        self.public, self.first_logged = public, False
         if public:
             self.catalogues = {resource.name: {name: tool for name, tool in TOOLS.items() if tool.grant in resource.grants}
                                for resource in public.resources.values()}
@@ -995,6 +1012,8 @@ def main(argv=None):
     enrol.add_argument('--grants', required=True, help='comma-separated from ' + ','.join(GRANTS) + ' (may be '
                        'empty); the resource\'s ceiling still applies')
     enrol.add_argument('--target', action='append', default=[], help='desktop:<session> or station:<id> (repeat)')
+    enrol.add_argument('--public-config', metavar='FILE', help='the service\'s public configuration: refuse a '
+                       'resource it does not name')
     for name in ('revoke', 'list'):
         sub = identity_commands.add_parser(name)
         if name == 'revoke':
@@ -1016,6 +1035,12 @@ def main(argv=None):
         if (args.public_listen is None) != (args.public_config is None):
             raise mcp_public.ConfigError('--public-listen and --public-config are given together or not at all')
         public = mcp_public.load(args.public_config) if args.public_config else None
+        if public:
+            names = {resource.name for resource in public.resources.values()}
+            for record in store.list_identities():
+                if isinstance(record, dict) and not record.get('revoked') and record.get('resource') not in names:
+                    log.warning('identity %s is enrolled on %r, which the public configuration does not name',
+                                record.get('name'), record.get('resource'))
         trusted = _networks(args.trusted_proxy, '--trusted-proxy')
         server = Server(_listen(args.listen), store, _networks(args.allow, '--allow'), trusted, args.allow_origin)
         if public:
@@ -1062,6 +1087,11 @@ def token_command(store, args):
 def identity_command(store, args):
     if args.action == 'add':
         grants = [g.strip() for g in args.grants.split(',') if g.strip()]
+        if args.public_config is None:
+            print('listening-mcp: note: --public-config was not given, so %r is not checked against the '
+                  'service\'s resources' % args.resource, file=sys.stderr)
+        elif args.resource not in mcp_public.resource_names(args.public_config):
+            raise StoreError('the public configuration names no resource %r' % args.resource)
         print(json.dumps(store.add_identity(args.name, args.resource, args.subject, grants, args.target)))
     elif args.action == 'revoke':
         store.revoke_identity(args.name)

@@ -394,8 +394,12 @@ listening-mcp identity revoke me-claude --state DIR
 ```
 
 `SUB` is the `sub` of the account's tokens; an account that signs in before it
-is enrolled gets `403`, and the service's log names its subject. Adding a name
-again replaces it, and every change applies to the next request.
+is enrolled gets `403`, and the service's log names its subject. Such requests
+count against the address's failed budget, as refused tokens do. Adding a name
+again replaces it, and every change applies to the next request. With
+`--public-config FILE`, `identity add` refuses a resource the configuration
+does not name; the service also warns at start about identities on a resource
+it does not serve.
 
 **Connecting.** In both products add a custom connector with the resource URL,
 and enter the client id and secret of that connector's provider.
@@ -409,8 +413,9 @@ and enter the client id and secret of that connector's provider.
 
 Behind a proxy, name it with `--trusted-proxy`: the client address is then the
 right-most `X-Forwarded-For` hop that is not a trusted proxy. On the public
-listener the address only keys the rate limits and the log. It never grants
-anything, so restrict the connectors' source ranges at your edge. What the
+listener the address only keys the rate limits and the log (the first public
+request logs the address the service resolved, so you can check the proxy
+setting). It never grants anything, so restrict the connectors' source ranges at your edge. What the
 tools return (library titles, saved stations, what a desktop plays) leaves
 your home to the connector's provider.
 

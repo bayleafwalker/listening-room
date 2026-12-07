@@ -186,7 +186,8 @@ class Store:
         with self._write('identities.json', {}) as identities:
             if name not in identities:
                 raise StoreError('no identity named %r' % name)
-            identities[name]['revoked'] = int(time.time())
+            record = identities[name] if isinstance(identities[name], dict) else {'name': name}
+            identities[name] = dict(record, revoked=int(time.time()))
 
     def list_identities(self):
         return [record for _, record in sorted(self._load('identities.json', {}).items())]

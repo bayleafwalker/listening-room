@@ -115,6 +115,9 @@ class Identities(TempStore):
         self.assertIsNone(self.store.identity('claude', 'sub-1'))
         self.assertTrue(self.store.list_identities()[0]['revoked'])
         self.assertRaises(mcp_store.StoreError, self.store.revoke_identity, 'nobody')
+        (self.store.directory / 'identities.json').write_text('{"odd": "not a record"}')
+        self.store.revoke_identity('odd')                                # a hand-edited file does not crash it
+        self.assertTrue(self.store.list_identities()[0]['revoked'])
 
     def test_one_live_name_per_subject_and_resource(self):
         self.store.add_identity('me', 'claude', 'sub-1', ['read'])
@@ -179,6 +182,82 @@ class PublicPieces(unittest.TestCase):
             with self.assertRaises(mcp_public.ConfigError, msg=changes) as raised:
                 self.resource(**changes)
             self.assertNotIn('not-in-any-message', str(raised.exception))
+
+    def answering(self, answer):
+        """A loopback authorization server that answers every introspection with `answer` (bytes or a dict) and
+        records the Authorization header. Returns (resource, seen headers)."""
+        import base64
+        import http.server
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get('Content-Length') or 0))
+                seen.append(base64.b64decode(self.headers['Authorization'].split()[1]).decode())
+                data = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return self.resource(introspection_endpoint='http://127.0.0.1:%d/introspect/' % server.server_address[1]), seen
+
+    def claims(self, **changes):
+        claims = {'active': True, 'iss': 'https://auth.example.test/application/o/claude/', 'aud': 'claude-client',
+                  'sub': 'someone', 'exp': int(time.time()) + 600}
+        claims.update(changes)
+        return claims
+
+    def test_client_credentials_are_form_urlencoded_in_the_basic_header(self):
+        """RFC 6749 section 2.3.1: a secret with '+', '%' or ':' survives the header."""
+        resource, seen = self.answering(self.claims())
+        resource.client_id, resource.secret = 'client id', 'p+q%r:s t/é'
+        self.assertEqual(mcp_public.introspect(resource, 'at-anything'), 'someone')
+        identity, _, secret = seen[0].partition(':')
+        self.assertEqual((identity, secret), ('client+id', 'p%2Bq%25r%3As+t%2F%C3%A9'))
+        import urllib.parse
+        self.assertEqual((urllib.parse.unquote_plus(identity), urllib.parse.unquote_plus(secret)), ('client id', 'p+q%r:s t/é'))
+
+    def test_only_an_access_token_that_is_valid_now(self):
+        accepted = (self.claims(), self.claims(token_type='Bearer'), self.claims(token_type='access_token'),
+                    self.claims(nbf=int(time.time()) - 5))
+        for claims in accepted:
+            self.assertEqual(mcp_public.introspect(self.answering(claims)[0], 'at'), 'someone', claims)
+        refused = (self.claims(token_type='refresh_token'), self.claims(token_type='id_token'), self.claims(token_type=1),
+                   self.claims(token_type=''), self.claims(nbf=int(time.time()) + 600), self.claims(nbf='soon'),
+                   json.dumps(self.claims()).replace('"exp": %d' % self.claims()['exp'], '"exp": 1e999').encode(),
+                   b'{"active": false, ' + json.dumps(self.claims()).encode()[1:])
+        for claims in refused:
+            with self.assertRaises(mcp_public.Refused, msg=claims):
+                mcp_public.introspect(self.answering(claims)[0], 'at')
+
+    def test_an_over_budget_token_is_refused_without_asking(self):
+        public = mcp_public.Public([self.resource()], dict(mcp_public.LIMITS, requests_per_minute=1))
+        key = ('claude', 'someone')
+        self.assertEqual(public.still_over('at-1'), 0)
+        self.assertEqual(public.requests.take(key), 0)
+        self.assertTrue(public.requests.take(key))
+        public.remember_over('at-1', key)
+        self.assertTrue(public.still_over('at-1'))
+        self.assertEqual(public.still_over('at-2'), 0, 'another token is asked about as usual')
+        public.requests.give_back(key)
+        self.assertEqual(public.still_over('at-1'), 0, 'once the budget has room the token is asked about again')
+        self.assertEqual(public.over, {})
+
+    def test_introspections_at_once_are_capped(self):
+        public = mcp_public.Public([self.resource()], mcp_public.LIMITS)
+        for _ in range(mcp_public.MAX_INTROSPECTIONS):
+            public.asking.acquire()
+        with self.assertRaises(mcp_public.Refused) as raised:
+            public.introspect(self.resource(), 'at')
+        self.assertEqual(raised.exception.status, 503)
 
     def test_introspection_gives_up_on_a_dripping_server(self):
         """A server that sends a byte now and then never trips the socket timeout; the overall deadline does."""
