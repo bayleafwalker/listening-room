@@ -291,3 +291,21 @@ Numbers in *italics* are bounds the acceptance author set. They are listed again
   Its oracle (`test_station_target_unavailable_until_o18s_and_grant_first`) is unchanged and must still pass: its
   fixture library has no playable track, so the station cannot start, and the contract above requires that answer
   to say `unavailable`. The grant is still checked first.
+
+### 2026-12-08, acceptance author: two harness repairs (source: the implementer's report on `feat/o18s`)
+
+No criterion and no bound changes. Neither item is a product defect. Details, the original failures and the
+measurements are in the header of `tests/test_listening_o18s_oracles.py` and in the note on `free_port` in
+`tests/test_listening_o18m_oracles.py`.
+
+- **Criterion 10, "tracks start together".** The oracle named a track from a single quarter second whose largest
+  peak held 8% of the power, with no correction for noise. A broadband presenter bed (brown noise up to 500 Hz)
+  read as a track in 4.7% of its quarter seconds, and one such reading just before a true start moved that start
+  up to 2.5 s earlier in one variant, so about 2 of 8 concurrent runs broke the 2 s bound. Now the tone must stand
+  above the noise beside it for three quarter seconds in a row. The 2 s bound and the timing precision are
+  unchanged. `BedOracle` proves it on brown and pink beds up to 1 kHz, with negative controls for starts that
+  really differ by more than 2 s. The implementation does not need a bed under 200 Hz to pass.
+- **Port allocation in the shared helper.** `free_port` gave a port back to the kernel before the service bound
+  it, so rigs that started together could share one ("Address already in use", `initialize ... HTTP 401`). It now
+  reserves each port for the life of the process, across threads and across oracle processes. O19O's suite uses
+  the same helper and gets the repair with it.

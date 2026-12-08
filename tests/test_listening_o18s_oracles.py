@@ -32,6 +32,27 @@ Author-set numbers (the plan lists them in italics):
   FIRST_FRAME 4096    the first MP3 frame starts within the first 4 KiB
   SPEECH_PRESENT .2 / SPEECH_ABSENT .003  the share of a quarter-second's power at the speech tone, above the noise
                       beside it (.003 is speech 25 dB under the music)
+  TRACK_SHARE .08 / TRACK_RUN 3  a quarter second names a track when its tone holds 8% of the power above the noise
+                      beside it, in a run of at least 3 quarter seconds that name the same track
+
+Revisions (the plan's Revisions section lists them too):
+
+2026-12-08, acceptance author: two harness repairs. No criterion and no bound changes; no product defect.
+* Criterion 10, "tracks start together" (OFFSET_S 2 s). Reason: `analyse` named a track from the largest peak in
+  250-1150 Hz holding 8% of the power within 12 Hz of a fixture tone, with no correction for noise (unlike its speech
+  reading). A broadband presenter bed has such quarter seconds by chance. Original failure: with the implementation's
+  brown-noise bed up to 500 Hz (feat/o18s before 2045e2a), 357 of 7641 bed-only quarter seconds (4.7%) named a track;
+  one of them within 3 s before a true start was joined to that track by `segments` and moved its start up to 2.5 s
+  earlier in one variant, so about 2 of 8 concurrent runs reported starts more than 2 s apart. Pink noise crossed the
+  line as well. The implementation then moved its bed under 200 Hz (2045e2a) to fit the oracle, which is the wrong
+  way round. Now the tonal share is what the peak's band holds above the bands beside it, and a track is named only
+  in a run of TRACK_RUN quarter seconds: measured over 1900 s each of brown and pink noise up to 1 kHz, no quarter
+  second names a track (the first version: 296 and 229 of 7600). A fixture track reads as before (share .62 to .74,
+  with or without a bed under it), its start is still the first quarter second of the run, and the 2 s bound stands.
+  `BedOracle` holds the proof and its negative controls.
+* The port helper shared with O18M (`o18m.free_port`): see its note in tests/test_listening_o18m_oracles.py.
+  Original failure: "Address already in use" and `initialize ... HTTP 401` when scenario threads or suites that
+  started together were given the same port.
 """
 import atexit
 import base64
@@ -50,6 +71,7 @@ import tempfile
 import threading
 import time
 import traceback
+import types
 import unittest
 import urllib.parse
 import wave
@@ -67,6 +89,8 @@ FIRST_AUDIO_S, POSITION_S, GAP_S, STALL_S, END_S, OFFSET_S = 5, 3, 1.0, 3, 5, 2
 FIRST_FRAME = 4096
 SPEECH_PRESENT, SPEECH_ABSENT = .2, .003
 SILENCE = 10 ** (-50 / 20)
+TRACK_SHARE = .08
+TRACK_RUN = 3
 CAPTURE_S = 48           # the two-variant capture: at least four 8 s tracks and two presenter slots
 FAILURE_CAPTURE_S = 30
 IDLE_STOP = 4
@@ -216,9 +240,14 @@ def parse_mp3(data):
 
 # ------------------------------------------------------------------------------------------------- reading a capture
 
-def analyse(pcm):
+def analyse(pcm, first_version=False):
     """One row per quarter second: t (its middle), rms, track (a fixture id or None), pos (seconds into the track or
-    None), speech and clip (the share of power at the presenter's and the planted clip's tone)."""
+    None), speech and clip (the share of power at the presenter's and the planted clip's tone).
+
+    A track is named by its steady tone: the largest peak in 250-1150 Hz, within 12 Hz of a fixture tone, holding
+    TRACK_SHARE of the power above what the bands beside it predict, in TRACK_RUN or more consecutive rows that name
+    the same track. `first_version` reads as the suite did before the 2026-12-08 revision (the raw share of the peak,
+    any single row); only BedOracle's negative control uses it."""
     samples = pcm.astype(np.float64) / 32768
     frequencies = np.fft.rfftfreq(WINDOW, 1 / AR)
     shape = np.hanning(WINDOW)
@@ -244,8 +273,13 @@ def analyse(pcm):
 
         base, base_share = peak(250, 1150)
         sweep, sweep_share = peak(1400, 3400)
+        if not first_version:
+            # Above the noise beside it (20 to 48 Hz away on each side: nearer than any other fixture tone).
+            top = int(round(base * WINDOW / AR))
+            beside = float(power[max(top - 12, 0):max(top - 4, 0)].sum() + power[top + 5:top + 13].sum())
+            base_share = max(0., base_share - beside * 7 / 16 / total)
         track = None
-        if rms > SILENCE and base_share > .08:
+        if rms > SILENCE and base_share > TRACK_SHARE:
             near = min(TRACKS.values(), key=lambda item: abs(item['base'] - base))
             if abs(near['base'] - base) <= 12:
                 track = near['id']
@@ -254,6 +288,15 @@ def analyse(pcm):
             position = (sweep - SWEEP) / TRACKS[track]['slope']
         rows.append({'t': (index + .5) * WINDOW / AR, 'rms': rms, 'track': track, 'pos': position,
                      'speech': share(SPEECH_HZ), 'clip': share(CLIP_HZ)})
+    start = 0
+    while not first_version and start < len(rows):
+        end = start + 1
+        while end < len(rows) and rows[end]['track'] == rows[start]['track']:
+            end += 1
+        if rows[start]['track'] and end - start < TRACK_RUN:
+            for row in rows[start:end]:
+                row['track'] = row['pos'] = None
+        start = end
     return rows
 
 
@@ -779,6 +822,17 @@ def continuity_notes(s, label, capture, stopped_at, changes=2):
     s.note(label + ' no stall', bool(listener.chunks) and wait <= STALL_S, 'longest time without a byte %.1f s' % wait)
 
 
+def start_offsets(captures):
+    """Criterion 10 on a capture of each variant: (the tracks and their start times after the first, per variant;
+    whether both play the same tracks in the same order; how far apart each track starts in the two)."""
+    order = {name: [(item['track'], capture.wall(item['start'])) for item in capture.segments[1:]]
+             for name, capture in captures.items()}
+    both = min(len(order['full']), len(order['music']))
+    same = both >= 2 and [t for t, _ in order['full'][:both]] == [t for t, _ in order['music'][:both]]
+    offsets = [abs(a[1] - b[1]) for a, b in zip(order['full'][:both], order['music'][:both])] if same else []
+    return order, same, offsets
+
+
 def started(rig, album=SHORT_ALBUM, **extra):
     station = rig.compose('Station of ' + ALBUMS[album][0], [library_source(album)], **dict({'end_policy': 'repeat'}, **extra))
     client = rig.performer(station)
@@ -812,12 +866,8 @@ def scenario_programme(s):
     s.note('music only carries no speech', len(spoken) >= 4 and captures['music'].rows and loudest < SPEECH_ABSENT,
            'the largest share of power at the speech tone in the music-only variant is %.3f (bound %.2f); speech was '
            'heard in the full variant: %s' % (loudest, SPEECH_ABSENT, len(spoken) >= 4))
-    order = {name: [(item['track'], capture.wall(item['start'])) for item in capture.segments[1:]]
-             for name, capture in captures.items()}
-    both = min(len(order['full']), len(order['music']))
-    same = both >= 2 and [t for t, _ in order['full'][:both]] == [t for t, _ in order['music'][:both]]
+    order, same, offsets = start_offsets(captures)
     s.note('same tracks in the same order', same, {name: [TRACKS[t]['name'] for t, _ in value] for name, value in order.items()})
-    offsets = [abs(a[1] - b[1]) for a, b in zip(order['full'][:both], order['music'][:both])] if same else []
     s.info['offset'] = max(offsets) if offsets else None
     s.note('tracks start together', bool(offsets) and max(offsets) <= OFFSET_S,
            'track starts differ by up to %s s between the variants (bound %d s)' % (offsets and round(max(offsets), 2), OFFSET_S))
@@ -1349,6 +1399,95 @@ class CaptureOracle(unittest.TestCase):
     def test_measures_silence(self):
         self.assertLess(longest_silence(self.programme()), .3)
         self.assertAlmostEqual(longest_silence(self.programme(gap=2.)), 2, delta=.3)
+
+
+def bed_noise(colour, seconds, seed, top=1000, level=1.):
+    """A broadband presenter bed: ffmpeg's 'brown' or 'pink' noise from 70 Hz to `top`, made the way the
+    implementation made the bed that the first version of the track reading misread (feat/o18s before 2045e2a:
+    brown, amplitude .5, 70 to 500 Hz)."""
+    need_ffmpeg()
+    source = 'anoisesrc=color=%s:seed=%d:amplitude=.5:sample_rate=%d,highpass=f=70,lowpass=f=%d' % (colour, seed, RATE, top)
+    done = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', source, '-t', '%.3f' % (seconds + 1), '-ac', '1',
+                           '-f', 's16le', '-'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+    samples = np.frombuffer(done.stdout, dtype='<i2').astype(np.float64) / 32768
+    count = int(seconds * RATE)
+    if done.returncode or len(samples) < count:
+        raise AssertionError('ffmpeg made no %s noise: %s' % (colour, done.stderr.decode('utf-8', 'replace')[-300:]))
+    return level * samples[:count]
+
+
+class BedOracle(unittest.TestCase):
+    """Revision 2026-12-08: a broadband presenter bed is not a track, and criterion 10 is read through it."""
+    PIECES = (SHORT[1], SHORT[4], SHORT[6], SHORT[3])
+    BEDS = (('brown', 500), ('brown', 1000), ('pink', 1000))
+
+    def heard(self, samples, **how):
+        pcm, status = decode(encode_mp3(samples))
+        self.assertEqual(status, 0)
+        return analyse(pcm, **how)
+
+    def variant(self, colour, top, seed, speech, slot=6., late=0.):
+        """Four 6 s tracks with a presenter slot before each of the last three, over a bed that never stops. The bed
+        plays alone in the slot (with the speech tone in its middle in the full variant). `slot` is the length of
+        the slots and `late` moves everything after the first track."""
+        parts, starts = [], []
+        for index, track in enumerate(self.PIECES):
+            if index:
+                gap = np.zeros(int((slot + (late if index == 1 else 0)) * RATE))
+                if speech:
+                    gap[int(1.5 * RATE):int(1.5 * RATE) + 3 * RATE] = tone(SPEECH_HZ, 3, RATE, .4)
+                parts.append(gap)
+            starts.append(sum(len(part) for part in parts) / RATE)
+            parts.append(track_samples(track, 0, 6))
+        samples = np.concatenate(parts)
+        rows = self.heard(samples + bed_noise(colour, len(samples) / RATE, seed, top))
+        return types.SimpleNamespace(rows=rows, segments=segments(rows), wall=lambda t: t), starts
+
+    def test_a_broadband_bed_names_no_track(self):
+        for colour, top in self.BEDS:
+            with self.subTest(colour=colour, top=top):
+                bed = bed_noise(colour, 240, 11, top)
+                named = [row for row in self.heard(bed) if row['track']]
+                self.assertEqual(named, [], '%d of 960 quarter seconds of %s noise read as a track' % (len(named), colour))
+                misread = [row for row in self.heard(bed, first_version=True) if row['track']]
+                self.assertGreaterEqual(len(misread), 5, 'control: the first version of the reading named tracks in this bed')
+
+    def test_tracks_are_named_and_timed_over_a_bed(self):
+        for colour, top in self.BEDS:
+            with self.subTest(colour=colour, top=top):
+                capture, starts = self.variant(colour, top, 5, speech=True)
+                self.assertEqual([item['track'] for item in capture.segments], [track['id'] for track in self.PIECES])
+                for item, start in zip(capture.segments, starts):
+                    self.assertAlmostEqual(item['start'], start + .125, delta=.2, msg='the start is read to a quarter second')
+                    self.assertAlmostEqual(item['end'] - item['start'], 5.75, delta=.3)
+                    self.assertAlmostEqual(item['pos'], 0, delta=.5)
+                spoken = [row for row in capture.rows if row['speech'] > SPEECH_PRESENT]
+                self.assertGreaterEqual(len(spoken), 30, 'the speech in the slots is still heard')
+                self.assertFalse([row for row in spoken if row['track']], 'no track is named under the speech')
+
+    def test_c10_reads_true_through_a_bed_and_still_catches_variants_apart(self):
+        for colour, top in self.BEDS:
+            with self.subTest(colour=colour, top=top):
+                full = self.variant(colour, top, 21, speech=True)[0]
+                _, same, offsets = start_offsets({'full': full, 'music': self.variant(colour, top, 22, speech=False)[0]})
+                self.assertTrue(same)
+                self.assertEqual(len(offsets), 3)
+                self.assertLessEqual(max(offsets), .5, 'tracks that start together read as starting together')
+                _, same, offsets = start_offsets({'full': full, 'music': self.variant(colour, top, 22, speech=False, late=1.5)[0]})
+                self.assertTrue(same and max(offsets) <= OFFSET_S, 'starts 1.5 s apart are inside the bound: %s' % offsets)
+                # Negative controls: the music-only variant runs 2.5 s late, and its slots are 2.5 s shorter.
+                for label, apart in (('late', {'late': 2.5}), ('drifting', {'slot': 3.5})):
+                    _, same, offsets = start_offsets({'full': full, 'music': self.variant(colour, top, 22, speech=False, **apart)[0]})
+                    self.assertTrue(same, label)
+                    self.assertGreater(max(offsets), OFFSET_S, '%s: starts more than 2 s apart are caught: %s' % (label, offsets))
+
+    def test_a_single_quarter_second_is_not_a_track_but_a_short_second_is(self):
+        blip = np.concatenate([np.zeros(RATE), track_samples(SHORT[5], 0, .25), np.zeros(2 * RATE),
+                               track_samples(SHORT[5], 0, 1.), np.zeros(RATE)])
+        rows = self.heard(blip + bed_noise('brown', len(blip) / RATE, 3, level=.2))
+        named = [row['t'] for row in rows if row['track']]
+        self.assertTrue(named and min(named) > 3 and max(named) < 4.3, named)
+        self.assertGreaterEqual(len(named), TRACK_RUN)
 
 
 class FakeAndListenerOracle(unittest.TestCase):
