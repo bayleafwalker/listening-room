@@ -2301,6 +2301,9 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
         url, self.launch_link = self.launch_link, None
         if not url or self.closed:
             return False
+        if next_links.play_here(url):
+            self.open_play_here(url)
+            return False
         if next_links.non_public(url):
             # Started from outside the app: never offer to play something on this machine or a private network.
             self.window.show_listen()
@@ -2311,6 +2314,30 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
             self.window.show_listen()
         self.open_link(url)
         return False
+
+    def open_play_here(self, uri):
+        """A Play here link: fetch what it names over the desktop link's service, then ask. Nothing plays until
+        the listener chooses Play."""
+        import desktop_link
+
+        def ask(resolved):
+            if self.closed or self.window.get_visible_dialog() is not None:
+                return
+            name = resolved['name']
+            dialog = Adw.AlertDialog(heading='Play ' + name + '?',
+                                     body='Composed with Listening Room on your network. Nothing plays until you choose Play.')
+            dialog.add_response('cancel', 'Not now')
+            dialog.add_response('play', 'Play')
+            dialog.set_response_appearance('play', Adw.ResponseAppearance.SUGGESTED)
+            dialog.set_default_response('cancel')
+            dialog.set_close_response('cancel')
+            dialog.connect('response', lambda _dialog, response: response == 'play'
+                           and self.window.start('enter', resolved['enter'], name))
+            dialog.present(self.window)
+        self.window.show_listen()
+        run_async(lambda: desktop_link.resolve(uri), ask,
+                  lambda error: self.window.toast(error_text(error) or 'This Play here link could not be opened',
+                                                  urgent=True))
 
     # ---- pages and lifecycle -----------------------------------------------
 

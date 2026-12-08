@@ -15,6 +15,10 @@ media keys (MPRIS) and the command line all agree.
 
 ## A short tour
 
+**The doorway.** The first time you open the app it proposes one room for the hour and the season ("Late at
+night in winter: a quiet library keeps its lamps low."), with Enter and Skip. Nothing plays until you choose,
+and it does not come back by itself; **Find me a room** in Rooms asks again whenever you like.
+
 **Rooms.** Choose a room by mood. One click previews it at once and silently;
 double-click or Enter, or Enter room in the preview, is the only thing that starts sound.
 
@@ -43,6 +47,23 @@ Try again appears in a row's menu only when that layer failed. Starting anything
 with "Connecting to X…" and a spinner; if it fails, a plain-words card offers
 Try again or Back and the previous state is kept.
 
+**Watch.** Watch on a YouTube result plays the video with sound right in the
+window: Now shows it above the room's title, with Play/Pause, a seek bar, Volume,
+Stop and **Pop out**. Pop out (or Ctrl+Shift+P) moves the same playback into a
+window of its own without restarting it; **Bring back**, the same key, or closing
+that window puts it back in the main window, still playing. The choice is
+remembered for the next video (Preferences > Scene and motion > Video placement).
+The room pauses while you watch and offers Resume afterwards. Without the window
+running (`listening-roomctl video URL` alone), the video opens in a separate
+player window.
+
+A room's **vista** shows in the window the same way: a local vista is Now's own
+scene, and a vista from a pasted link plays above the room's title. Its controls
+(Play/Pause, Seek, Stop and **Pop out**) sit on Now; Pop out (Ctrl+Shift+P when no
+video plays) moves it into a "Vista · ‹name›" window, placed by the scene placement
+(Workspace 9, Here, On top, Small). It shares Watch's remembered placement
+(Preferences > Scene and motion > Video placement).
+
 While music plays on Now, **Living light** lets the room's lamps, neon, candles
 and firelight swell with the music's loudness and catch its onsets. It reads the
 music player's own level, so the room's sound bed and the presenter never drive
@@ -68,6 +89,21 @@ words ("Evening in Helsinki · sunset 15:19 · winter"). Reduced motion keeps
 the light and stills the weather; Preferences → Scene and motion → Follow the
 hour and season turns it off.
 
+**Described for a screen reader.** Every room has a scene description, a written
+account of what is on screen, which a screen reader such as Orca reads when it reaches the
+scene on Now; entering another room replaces it at once. A scene imported from
+a WorldWindow release uses the release's own text (see below), and a scene
+without one is announced by its room's name, so a screen reader at least says
+which scene it is. `listening-roomctl inspect` shows the same text under
+`accessibility`.
+
+**Captions.** While the presenter speaks, its words show on Now above the
+controls, so they stay when the controls fade. Preferences → Scene and motion →
+Captions is the switch: until you flip it, captions are on while the system's
+screen reader (GNOME's "Screen Reader" setting) is on, off otherwise, and they
+follow it live. Your own choice, on or off, wins from then on. A caption
+belongs to the room it was spoken in and goes with it.
+
 **A score for every room.** Each room has its own original music, composed by
 code from a seed: its key, mode, tempo and instruments (felt piano in the
 Midnight library, temple bells and chant in Long chant, kantele-like plucks at
@@ -77,7 +113,23 @@ ambience playing, the Mix offers **Room score**; Listen lists every room's score
 with the offline sounds; and when a station cannot be reached, the card offers
 **Play the room's score**, so a room still sounds like itself offline.
 
-**Preferences.** Connections, sound and output, scene and motion (including Living light), phone and desktop, and recordings, in the same window.
+**Arrival.** Entering a room rings a soft **arrival chime**, and when the sleep timer ends a **closing bell** rings
+out and fades for a long time. Both are made on your computer in the room's key, quieter than the room's music
+and never louder than the room volume allows; they are silent at volume 0 or with the music muted, and they ring
+nothing for the room already on Now, a preview, a cancelled timer or Stop. `listening-roomctl chime arrival --out
+FILE.wav` writes one to a file.
+
+**Spatial sound.** The sound beds and room scores are stereo. Turn on **Headphones** (Preferences > Sound and
+output) and the events of a bed (droplets, crackles, clacks, cups and talkers) sit left and right with a level and
+a tiny time difference between the ears, and the whole scene drifts slowly, a whole number of times per loop;
+the scores spread their voices wider. With it off, the default and what an unknown output gets, the image stays
+almost mono (small level differences, no time cue), so loudspeakers in a room do not smear it; the speaker
+scores are exactly the scores of version 2.9, while the beds are now stereo files in both presentations. Either way the mono fold-down (a phone speaker, a
+mono bluetooth link) loses neither level nor events and has no comb filtering. Each presentation has its own
+file (scores are cached once per presentation), the switch takes effect on a running bed or score within a few
+seconds without stopping it, and nothing else about the session changes.
+
+**Preferences.** Connections, sound and output, scene and motion (including Living light and the Arrival chimes switch, on by default), phone and desktop, and recordings, in the same window.
 
 ![Preferences](docs/screenshots/07-preferences.png)
 
@@ -125,6 +177,12 @@ listening-roomctl scene-import RELEASE --master MASTER --room midnight-library
 listening-roomctl scene-import RELEASE --master MASTER \
   --new-room "Winter lake" --source somafm-drone-zone
 ```
+
+A release may carry one optional line `description: "What the scene shows"`
+(plain text, kept up to 600 characters). It is the scene's description for a
+screen reader; a release without one, or with a blank or non-text one, imports
+as before and is announced by its room's name. The description never decides
+whether an import is accepted.
 
 Without `--room` or `--new-room` the scene is offered in Views. `scene-list`
 shows imported scenes, their provenance and whether their files still verify;
@@ -199,6 +257,239 @@ in {
 The package uses the application ids `app.kotona.ListeningRoom` and
 `app.kotona.ListeningPopover` (a window rule can match on them).
 
+## MCP service on your network
+
+`listening-mcp` lets Claude Code and Claude Desktop read your library, compose
+stations and rooms, and play on your desktop session. It runs beside Jellyfin
+on a server (`nix build .#listening-mcp`, or the OCI image
+`nix build .#listening-mcp-image`) and is reachable only from your LAN and VPN:
+
+```sh
+listening-mcp serve --listen 0.0.0.0:8080 --state /var/lib/listening-mcp/state \
+  --allow 192.168.1.0/24 --allow 10.8.0.0/24 --trusted-proxy 10.0.0.0/8
+# Jellyfin: JELLYFIN_URL, JELLYFIN_TOKEN (an API key) and JELLYFIN_USER_ID in the environment
+```
+
+Without `--allow` only loopback is served. Behind a reverse proxy, name it with
+`--trusted-proxy` so the client address comes from `X-Forwarded-For`. A request
+carrying a Cloudflare header is always refused. The service speaks MCP over
+plain HTTP on `POST /mcp`; put TLS in front of it.
+
+**Three kinds of token.** Each is printed once by `token add` (as JSON) and kept on
+the server only as a SHA-256 hash. `token revoke NAME` takes effect on the next
+request, and adding a name again replaces its token.
+
+- A *client token*, one per client, carries grants: `read` (list stations and
+  rooms, search the library, session status), `compose` (create stations and
+  rooms; plays nothing), `perform` (play and transport, only on the targets the
+  token names) and `configure` (rename or delete stations).
+- A *desktop token* names one desktop session and only opens its desktop link
+  (and hands a station over for Continue on phone).
+- A *listener token* only plays station streams; see below.
+
+```sh
+listening-mcp token add claude-code --state DIR --grants read,compose,perform --target desktop:workstation
+listening-mcp token add workstation --state DIR --desktop workstation
+listening-mcp token list --state DIR
+```
+
+Keep each token in a file of mode 0600 on the client; the bridge and the link
+refuse a file that others can read, and refuse plain `http://` to anything but
+loopback.
+
+**Claude Code** connects over HTTP with the token in a header:
+
+```sh
+claude mcp add --transport http listening-room https://listening.example.lan/mcp \
+  --header "Authorization: Bearer $(cat ~/.config/listening-room/claude-code.token)"
+```
+
+(It can also use the bridge below, which keeps the token in its 0600 file.)
+
+**Claude Desktop** starts local stdio servers, so it uses the bridge, which
+relays each JSON-RPC line to the service with the token:
+
+```json
+{"mcpServers": {"listening-room": {"command": "listening-mcp", "args": [
+  "bridge", "--service", "https://listening.example.lan",
+  "--token-file", "/home/me/.config/listening-room/claude-desktop.token"]}}}
+```
+
+**The desktop link** lets `play` and `transport` reach your session. It is an
+outbound WebSocket from your desktop to the service, so nothing new listens on
+your machine; it answers only play, transport and status, and sends a short
+status (room and layer states), never a YouTube or Twitch locator, a setting or
+a credential. Put the desktop token in a 0600 file and the service in
+`~/.config/listening-room/desktop-link.json`:
+
+```json
+{"service": "https://listening.example.lan", "token_file": "~/.config/listening-room/desktop-link.token"}
+```
+
+Then run `listening-desktop-link` as a user unit; the package ships
+`share/systemd/user/listening-desktop-link.service`, or in Home Manager:
+
+```nix
+systemd.user.services.listening-desktop-link = {
+  Unit = { Description = "Listening Room desktop link"; PartOf = [ "graphical-session.target" ]; };
+  Service = { ExecStart = "${hub}/bin/listening-desktop-link"; Restart = "on-failure"; UMask = "0077"; };
+  Install.WantedBy = [ "graphical-session.target" ];
+};
+```
+
+**Station streams.** The service can run a saved station by itself and publish
+it as live MP3, so a phone on your LAN or VPN plays it in any player app:
+
+- `https://listening.example.lan/stream/<station id>/full.mp3` is the music
+  with the presenter between tracks;
+- `https://listening.example.lan/stream/<station id>/music.mp3` is music only:
+  the presenter's slots carry a quiet ambience bed, so both are the same
+  programme on one clock (the same programme, not sample-aligned on two devices).
+
+A client with `perform` and the target `station:<station id>` starts it with
+`play` and ends it with `transport stop`; `session_status` shows what its
+listeners hear. Only library sources reach a stream: YouTube, Twitch and radio
+sources are skipped and named with the reason. A station nobody listens to
+stops after `--idle-stop` seconds (default 900).
+
+A listener needs a *listener token*, the third kind. It plays station streams
+and nothing else:
+
+```sh
+listening-mcp token add phone --state DIR --listener                  # every station
+listening-mcp token add car --state DIR --listener --station svc-station-0123456789abcdef
+```
+
+A player sends it as `Authorization: Bearer TOKEN`, or, because most phone
+players only take a URL, as `…/full.mp3?token=TOKEN`. The service never logs a
+query string; revoking the token ends its open streams within seconds. The
+presenter speaks in a stream when the station enables it (`presenter` in
+`create_station`) and the service has `PRESENTER_LLM_URL` and
+`PRESENTER_VOICE_URL` (the same two OpenAI-compatible requests as on the
+desktop); otherwise both variants are music.
+
+**Continue on phone.** While a station plays, Now has a *Continue on phone*
+button. It hands the station, the playing track and its position to the
+service and shows a link, as text and as a QR code, for Full or Music only.
+Open it on the phone: the stream starts there at the place the room had
+reached. Nothing changes on the desktop, so stop the room yourself when the
+phone plays. The link carries a listener token for that one station
+(`handoff-<session>` in `token list`); a new handoff replaces it, and it dies
+when nobody has listened for `--idle-stop` seconds. It needs the
+`desktop-link.json` above, and the service started with
+`--public-url https://listening.example.lan` so the link names the address your
+phone can reach.
+
+A desktop that is off, or whose link is down, shows as unavailable. Stations
+and rooms composed by a client come with a Play here link
+(`listening-room://play?station=…`): opening it on the desktop asks first, and
+plays only when you choose Play. Each station source reports `may_leave`: only
+library sources may later reach a stream others hear; YouTube and Twitch stay on
+your machine.
+
+### A public route for claude.ai and ChatGPT
+
+The service can also answer the hosted connectors of claude.ai and ChatGPT. It
+does this on a **second listener**, which you start explicitly and publish
+yourself (a tunnel or reverse proxy with TLS); nothing is public until you do:
+
+```sh
+LISTENING_OAUTH_SECRET_CLAUDE=… listening-mcp serve --listen 0.0.0.0:8080 --state DIR \
+  --public-listen 0.0.0.0:8081 --public-config /etc/listening-mcp/public.json --trusted-proxy 10.0.0.0/8
+```
+
+The two listeners share the stations, rooms and desktop links, and no
+credential. The public one serves only the resources in its configuration and
+their metadata documents: no `/mcp`, no desktop link, no health check. It
+refuses LAN tokens, and the LAN listener refuses access tokens.
+
+Sign-in is OAuth at your own authorization server (written for Authentik), with
+one pre-registered confidential client per connector. The configuration holds
+no secret:
+
+```json
+{
+  "resources": [
+    {
+      "name": "claude",
+      "resource": "https://listen.example.org/claude/mcp",
+      "issuer": "https://auth.example.org/application/o/listening-mcp-claude/",
+      "introspection_endpoint": "https://auth.example.org/application/o/introspect/",
+      "client_id": "listening-mcp-claude",
+      "client_secret_env": "LISTENING_OAUTH_SECRET_CLAUDE",
+      "scopes": ["openid"],
+      "grants": ["read", "compose"]
+    }
+  ],
+  "limits": {"failed_auth_per_minute": 10, "requests_per_minute": 120, "anonymous_per_minute": 60}
+}
+```
+
+- `resource` is the URL you enter in the connector; its path is what the
+  listener serves. Use one resource, and one provider at the authorization
+  server, per connector.
+- `client_secret_env` names the environment variable that holds the client's
+  secret. A `client_secret` in the file is refused, as are plain `http` (except
+  introspection on loopback), two resources on one path, and an unknown grant.
+- `audience` is what the token's `aud` must contain. It defaults to
+  `client_id`, which is what Authentik issues; set it to the resource URL for a
+  server that honours RFC 8707.
+- `bearer_shape` is `jwt` by default: a bearer that is not three dot-separated
+  base64url segments is refused without asking the server. Authentik's access
+  tokens are JWTs and its refresh tokens are not, so this keeps a refresh token
+  from working as a bearer. Set `any` only for a server with opaque access tokens.
+- `grants` is the resource's ceiling and defaults to `["read"]`. It may add
+  `compose` and `perform`. `configure` is never public: stations cannot be
+  renamed or deleted from a cloud chat. `perform` lets a chat start sound at
+  home, on the targets an identity names.
+- `limits` is optional; the values shown are the defaults. A request over a
+  budget gets `429` with `Retry-After`.
+
+Every request is checked with the authorization server (RFC 7662
+introspection, never cached): the token must be active, from that resource's
+issuer, for its audience and not expired. So a revocation there applies to the
+next request, and the public route is closed whenever the server does not
+answer within 10 s. The connectors find the server through
+`/.well-known/oauth-protected-resource/<path>` (RFC 9728) and the `401`
+challenge that points at it.
+
+**Identities.** A valid token is not enough. The account must be enrolled for
+that resource, and what it may do is the identity's grants within the
+resource's ceiling. No OAuth scope carries a grant.
+
+```sh
+listening-mcp identity add me-claude --state DIR --resource claude --subject SUB \
+  --grants read,compose,perform --target desktop:workstation
+listening-mcp identity list --state DIR
+listening-mcp identity revoke me-claude --state DIR
+```
+
+`SUB` is the `sub` of the account's tokens; an account that signs in before it
+is enrolled gets `403`, and the service's log names its subject. Such requests
+count against the address's failed budget, as refused tokens do. Adding a name
+again replaces it, and every change applies to the next request. With
+`--public-config FILE`, `identity add` refuses a resource the configuration
+does not name; the service also warns at start about identities on a resource
+it does not serve.
+
+**Connecting.** In both products add a custom connector with the resource URL,
+and enter the client id and secret of that connector's provider.
+
+- **claude.ai**: Settings > Connectors > Add custom connector, with the client
+  id and secret under the advanced settings. Register the redirect URI
+  `https://claude.ai/api/mcp/auth_callback` at the provider.
+- **ChatGPT**: add the connector in developer mode with a predefined OAuth
+  client, and register the redirect URI its page shows
+  (`https://chatgpt.com/connector_platform_oauth_redirect`).
+
+Behind a proxy, name it with `--trusted-proxy`: the client address is then the
+right-most `X-Forwarded-For` hop that is not a trusted proxy. On the public
+listener the address only keys the rate limits and the log (the first public
+request logs the address the service resolved, so you can check the proxy
+setting). It never grants anything, so restrict the connectors' source ranges at your edge. What the
+tools return (library titles, saved stations, what a desktop plays) leaves
+your home to the connector's provider.
+
 ## Requirements
 
 GTK4, libadwaita, PyGObject, mpv, ffmpeg and yt-dlp, with `playerctl`,
@@ -262,6 +553,7 @@ station plays music only and says so quietly.
 | Ctrl+F | Search (or just start typing) |
 | Ctrl+L, Ctrl+V | Add a link |
 | Ctrl+M | Mini player |
+| Ctrl+Shift+P | Pop out the playing video (or the vista), or bring it back into the window |
 | Ctrl+, | Preferences |
 | Up, Down | Room volume in Now and the mini player |
 | Esc | Close a sheet, then go back where you came from: Now returns to Rooms or Listen, Listen to Now or Rooms; leaves "choose an ambience" |
@@ -280,7 +572,8 @@ station plays music only and says so quietly.
   to your writing endpoint, and the written line goes to your speech endpoint. Prepared speech is kept in your runtime directory and
   deleted when its slot ends; stations never store it.
 - **The hour stays here.** The hour and season come from your clock and time
-  zone setting; no location is requested and nothing is sent. Room scores are
+  zone setting; no location is requested and nothing is sent. With Presenter on, only
+  the part of the day and the season in words go with the track's metadata. Room scores are
   synthesised locally.
 - Your listening state lives in `~/.local/state/listening-hub/`. Delete it to
   start over.

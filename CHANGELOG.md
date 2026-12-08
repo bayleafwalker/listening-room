@@ -5,6 +5,38 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Station streams** (O18S). The MCP service can run a saved station headless and publish it as one programme in
+  two live MP3 streams, `/stream/<station id>/full.mp3` (music and presenter) and `/stream/<station id>/music.mp3`
+  (music only; the presenter's slots carry a quiet ambience bed, so both variants stay on one clock). `play` on a
+  `station:<id>` target starts it, `transport` takes `next` and `stop`, and `session_status` reports the track and
+  position its listeners hear, the listener count, the sources it skipped and the measured offset between the
+  variants. A listener joins at the current position; pausing is the listening device's own business.
+- **Listener tokens**, a third kind: `listening-mcp token add NAME --state DIR --listener [--station ID]...`. One
+  plays station streams and nothing else, in the `Authorization` header or as `?token=` in the stream URL (for
+  phone players, which cannot send a header). Revoking it ends its open streams within seconds.
+- **Continue on phone** on Now, while a station plays: the app hands the station, the playing track and its
+  position to the service (`POST /desktop/handoff`, with the desktop token) and shows the stream link as text and
+  as a QR code, for Full or Music only. The phone hears the same programme from where the room was; the room keeps
+  playing. One handoff per desktop session: a new one replaces the earlier link, and
+  `DELETE /desktop/handoff` or `token revoke handoff-<session>` ends it.
+- Only library sources reach a stream. YouTube, Twitch and radio sources are skipped and named with the reason in
+  `play`, `session_status` and the handoff answer; a station with nothing that may leave does not start.
+- `create_station` and `update_station` take an optional `presenter` and `end_policy`. On the service the
+  presenter is set by `PRESENTER_LLM_URL` and `PRESENTER_VOICE_URL`; without them both variants carry music only.
+- `listening-mcp serve` gains `--public-url BASE` (the base of handoff links) and `--idle-stop SECONDS` (a station
+  with no listener stops; default 900). The service image now contains ffmpeg (headless). Without `--public-url` a handoff is
+  answered only for a request that came over loopback to a loopback name; any other gets 503, so a link with its
+  token is never built on a proxy's `Host`.
+- A public route for the MCP service (O19O), for the hosted connectors of claude.ai and ChatGPT.
+  `listening-mcp serve --public-listen HOST:PORT --public-config FILE` adds a second listener that serves only the
+  configured resources and their OAuth protected-resource metadata. It accepts an OAuth access token that your
+  authorization server (Authentik) confirms on every request, for that resource's issuer and audience, and only
+  from an account enrolled with the new `listening-mcp identity add|revoke|list`. Each resource has a ceiling of
+  grants: read by default, compose and perform by choice, configure never. LAN tokens are refused there and access
+  tokens are refused on the LAN listener. Requests are rate-limited (`429` with `Retry-After`), and client secrets
+  are read only from the environment. The listener is off unless you start it, and nothing publishes it for you.
+
 ### Changed
 - Weather in situ: snow, leaves, petals and fireflies fall only where each painting shows open air,
   following its sky, windows and panes and stopping at frames, mullions, railings, branches, lamps and
@@ -24,6 +56,78 @@ All notable changes are recorded here. The format follows
   and drawn and where the maps came from. The frame clock starts as soon as the hour brings weather, not
   only when the view or the motion setting changes. A view's weather is built off the window's thread, so
   entering a room never stalls the window; it appears once it is ready.
+- Watch plays the video in the main window: Now shows it above the room's title with Play/Pause, a seek
+  bar, Volume, Stop and Pop out. Pop out (Ctrl+Shift+P) moves the same playback into its own window
+  without restarting it or interrupting its sound; Bring back, the same key, or closing that window puts
+  it back in the main window, still playing. The placement is remembered between videos and launches
+  (Preferences > Scene and motion > Video placement). Nothing is drawn while the video is not on screen
+  (another page, a hidden window); its sound plays on.
+- A room's vista shows in the main window too, never in a separate "Vista" player window unless you pop
+  it out. A local vista is Now's own scene (decoded once); a vista from a link plays in the window's own
+  player above the room's title. Both have the same controls and Pop out / Bring back (Ctrl+Shift+P when
+  no video plays). Watch and the vista share one placement, Preferences > Scene and motion > Video
+  placement; while Watch runs only the video moves, and the vista takes the placement when Watch ends. The scene placement (Workspace 9, Here, On top, Small) now places the popped-out vista window.
+- With no video playing, `listening-roomctl video pop-out` and `video bring-back` move the vista; the
+  picture layer reports `view` (`window` or `popped`), `embedded` and `source` (`scene` or `player`).
+- `listening-roomctl video pop-out` and `video bring-back` move the playing video; `inspect` reports its
+  `placement` (`window` or `popped`), `position`, `rendering`, `frames` and the last move's cost.
+
+## [2.12.0] - 2026-12-06
+
+### Added
+- Spatial soundscapes: the six sound beds and the room scores are stereo. A new **Headphones** switch
+  (Preferences > Sound and output, off by default) selects the spatial presentation: events placed left and
+  right with a level and an interaural time cue, a slow orbit of whole turns per loop, wider scores. Off keeps
+  a conservative, near-mono image for speakers. Both are mono compatible: the fold-down loses no level or
+  events and has no comb filter. The beds ship in both presentations; each room score is made and cached once
+  per presentation. The speaker score is exactly the 2.9 score, so a score cached by 2.9 remains valid; the speaker
+  bed is a new stereo file with small level differences, not 2.9's mono file. Turning the switch moves a running bed or
+  score to the other presentation within seconds, without stopping it or changing anything else.
+
+## [2.11.0] - 2026-12-06
+
+### Added
+- Arrival and ritual (O16R). The first launch shows a **doorway**: a room chosen for the hour and the season
+  (the same moment gives the same room), with one button to enter it and one to skip. Nothing plays until you
+  choose, and it is never shown again unless you ask: **Find me a room** in Rooms opens it at any time. A
+  state that was already in use never sees it.
+- An **arrival chime** rings softly when you enter a room, after the music crossover has finished, and a
+  **closing bell** rings out and fades for a long time when the sleep timer ends. Both are synthesised on this
+  computer in the room's key, never louder than the room volume allows, silent when the room volume is 0 or the
+  music is muted, and not rung for the room already on Now, a preview, a cancelled timer or Stop. The
+  **Arrival chimes** switch in Preferences > Scene and motion (on by default) turns both off.
+  `listening-roomctl chime arrival|closing [--room ID] --out FILE.wav` writes the same sound to a file.
+- The presenter's requests carry the part of the day and the season in words ("at night in winter"), taken from
+  the clock and time zone; it still sends only captured metadata, with no place or coordinates.
+- `listening-roomctl inspect` reports `arrival`: the doorway's state and proposal, and the chimes' switch and log.
+
+### Fixed
+- The desktop link works with the deployed (TLS) service: it no longer tries to duplicate a TLS socket, which made it
+  exit at once. One loop now does every read and write on the link, and the link retries after any failure instead
+  of exiting.
+
+## [2.10.0] - 2026-12-06
+
+### Added
+- Accessibility: every built-in room has a written scene description, exposed on Now as the scene's accessible
+  description for screen readers such as Orca. An imported WorldWindow scene uses the release's optional
+  `description` (cleaned of control characters and cut at 600 characters after a whole word); without one, or with a
+  blank or non-text one, a room gets short fallback text naming it. `listening-roomctl inspect` reports it all under
+  `accessibility`.
+- Captions: the presenter's words show on Now while it speaks, above the controls, on a dark backing that keeps
+  4.5:1 contrast over every room. Preferences, Scene and motion, has a Captions switch: until you choose, captions
+  follow the system's screen reader (read live); your own choice on or off wins and is kept (`captions` room setting).
+- MCP service on your network (`listening-mcp`, O18M): Claude Code (over HTTP) and Claude Desktop (through
+  `listening-mcp bridge`) can list and search the library, compose stations and rooms (with a Play here link that
+  starts nothing), and play or pause on your desktop session. One token per client, kept only as a hash, with the
+  read, compose, perform and configure grants checked on every request; LAN and VPN only, and requests through the
+  public tunnel are refused. Packaged as `.#listening-mcp` and the OCI image `.#listening-mcp-image`.
+- The desktop link (`listening-desktop-link`, with a user unit): an outbound connection from the desktop session to
+  the service. Nothing new listens on the workstation, it answers only play, transport and status, and no YouTube or
+  Twitch locator, setting or credential leaves the machine.
+- Play here links (`listening-room://play?station=…`) open a confirmation in the window; nothing plays until you
+  choose Play.
+- Station sources declare whether they may leave the machine (`may_leave`: library yes, YouTube and Twitch no).
 
 ## [2.9.2] - 2026-12-05
 

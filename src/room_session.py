@@ -15,6 +15,7 @@ import math
 import os
 import re
 from pathlib import Path
+import subprocess
 import threading
 import time
 import traceback
@@ -22,12 +23,14 @@ import traceback
 import listening_hub as hub
 import ambience
 import audio_layers
+import accessibility
 import living_light
 import mpv_ipc
 import room_catalogue
 import station_engine
 import metadata_store
 import presenter
+import room_arrival
 
 
 class _CombinedCancel:
@@ -73,6 +76,8 @@ def _copy(value):
 
 # Protocol 2 adds the action registry, `version` in inspect and the `subscribe` stream.
 PROTOCOL_VERSION = 2
+# Where Watch plays: in the main window, or popped out into its own window (the `video_placement` setting).
+VIDEO_PLACEMENTS = ('window', 'popped')
 # An idle subscriber receives one line per this many seconds and nothing else.
 HEARTBEAT_SECONDS = 15
 MAX_SUBSCRIBERS = 64
@@ -471,6 +476,14 @@ class Backend:
     def atmosphere_control(self, action, value=None):
         return audio_layers.control(action, value)
 
+    def start_chime(self, kind, room_id, level_value):
+        import room_chime
+        return room_chime.play(kind, room_id, level_value)
+
+    def stop_chime(self, player):
+        import room_chime
+        room_chime.stop(player)
+
     def start_presenter(self, segment, level_value, muted):
         import presenter_audio
         return presenter_audio.play(segment['_audio_path'], level_value, muted, segment['_max_seconds'])
@@ -503,7 +516,8 @@ class Backend:
             if not preset.get('still_url') or not Path(preset['still_url']).is_file():
                 raise SessionError('Still artwork is unavailable for this view')
             preset = dict(preset, url=preset['still_url'], name=preset['name'] + ' · still artwork')
-        kwargs = {'mode': 'ambience', 'placement': settings.get('placement', '9')}
+        kwargs = {'mode': 'ambience', 'placement': settings.get('placement', '9'),
+                  'video_placement': getattr(self, '_vista_view', getattr(self, '_video_placement', 'window'))}
         if 'cancel_event' in inspect.signature(ambience.start).parameters:
             kwargs['cancel_event'] = cancel
         if 'display' in inspect.signature(ambience.start).parameters and settings.get('display'):
@@ -512,6 +526,14 @@ class Backend:
         if settings.get('display'):
             ambience.place_on_display(settings['display'])
         return result
+
+    def set_vista_placement(self, where):
+        """The vista's placement (the shared one, except under Watch): the next opens there, one showing moves."""
+        self._vista_view = where
+        return ambience.place_video(where, 'ambience', strict=False)    # a standalone vista window stays put
+
+    def picture_state(self):
+        return ambience.state('ambience')
 
     def picture_control(self, action, value=None):
         if action == 'placement':
@@ -524,10 +546,21 @@ class Backend:
 
     # Watch: the video-with-sound window (ambience mode 'video'), a player beside the room, never a layer.
     def start_video(self, item, placement='here', display=None, cancel=None):
-        kwargs = {'mode': 'video', 'placement': placement, 'cancel_event': cancel}
+        kwargs = {'mode': 'video', 'placement': placement, 'cancel_event': cancel,
+                  'video_placement': getattr(self, '_video_placement', 'window')}
         if display:
             kwargs['display'] = display
         return ambience.start(item, **kwargs)
+
+    def set_video_placement(self, where):
+        """Where the window shows Watch: the next video opens there, and a playing one moves. A standalone
+        player window cannot move: refused, and nothing is recorded."""
+        result = ambience.place_video(where)
+        self._video_placement = where
+        return result
+
+    def seek_video(self, position):
+        ambience.control('seek', 'video', position)
 
     def stop_video(self):
         ambience.control('stop', 'video')
@@ -567,7 +600,7 @@ def _config_generation():
 
 
 class Controller:
-    def __init__(self, backend=None, directory=None, clock=time.time):
+    def __init__(self, backend=None, directory=None, clock=time.time, arrival_path=None):
         self.backend = backend or Backend()
         self.directory = Path(directory or hub.STATE)
         self.clock = clock
@@ -580,8 +613,17 @@ class Controller:
         # The scene opens where you are ("here"). Workspace 9 stays only when it was chosen explicitly:
         # older state stored the default without the placement_chosen mark, so that default is moved.
         self.settings = dict(placement='here', still=False, reduced_motion=False, living_light=True,
-                             pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True)
+                             pause_on_disconnect=True, duck_on_call=False, headphones=False, keep_controls=False, follow_hours=True,
+                             captions=None, video_placement='window')   # captions: True, False, or None to follow the system's screen reader
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
+        # Arrival: the doorway's once-only record and the chimes switch live beside the other state, not in the
+        # session file, so they outlast it (see room_arrival).
+        self.arrival = room_arrival.Record(arrival_path)
+        self.chime_log = []
+        self.chime_player = None     # the chime ringing now: {'unit', 'kind', 'until'}
+        self.chime_timer = None      # an arrival chime waiting for the room's music to be heard
+        if isinstance(self.backend, Backend):
+            self.backend._video_placement = self.backend._vista_view = self.settings.get('video_placement', 'window')
         # Placement bookkeeping lives beside the settings, not in them (the snapshot shows settings).
         marks = stored.get('placement') if isinstance(stored, dict) and isinstance(stored.get('placement'), dict) else {}
         self.placement_chosen = bool(marks.get('chosen') or self.settings.pop('placement_chosen', False))
@@ -636,6 +678,9 @@ class Controller:
         self.presenter_slot_pending = False
         self.presenter_ends = 0  # verified track ends since the station was tuned; skips never count
         self.presenter_unit = None
+        self.presenter_caption = None   # {'text', 'room_id'} of the segment audible now; set and cleared with presenter_unit
+        self._scenes = (0., None)       # (when, the described rooms), see _scenes_now
+        self._screen_reader = None      # the last system screen reader state seen by poll_policy
         self.presenter_pause = threading.Condition()
         self.presenter_paused = False
         self.presenter_remaining = 0.
@@ -926,6 +971,103 @@ class Controller:
             timers['break'] = offer['ready_at']
         return timers
 
+    # ---- arrival: the doorway's record and the chimes ----------------------------------------
+
+    CHIME_LOG = 50
+    ARRIVAL_EARLY_SECONDS = .45   # with no music to wait for, the chime rings while the room's music is starting
+
+    def doorway_state(self):
+        """pending, shown, entered or dismissed. A state in use before the doorway existed (a saved session or last
+        room, no record) is dismissed: the doorway is for a first launch only."""
+        state = self.arrival.doorway or 'pending'
+        if state == 'pending' and (self.last_session or self.last_entered_at):
+            return 'dismissed'
+        return state
+
+    def arrival_status(self):
+        return {'doorway': {'state': self.doorway_state()},
+                'chimes': {'enabled': bool(self.arrival.chimes), 'log': _copy(self.chime_log)}}
+
+    def mark_doorway(self, state):
+        with self.lock:
+            self.arrival.mark(state)
+        self._changed()
+
+    def _silence_chimes(self):
+        """A new room, Stop or a timer change ends a chime that is still ringing, and any waiting for its turn.
+        Callers may hold the lock (Stop is urgent): the player is only taken here, and stopped on its own thread."""
+        timer, self.chime_timer = self.chime_timer, None
+        if timer:
+            timer.cancel()
+        player, self.chime_player = self.chime_player, None
+        stop = getattr(self.backend, 'stop_chime', None)
+        if player and stop and player['until'] > time.monotonic():
+            def end():
+                try:
+                    stop(player['unit'])
+                except (OSError, ValueError, hub.HubError, subprocess.SubprocessError):
+                    pass
+            threading.Thread(target=end, daemon=True, name='room-chime-stop').start()
+
+    def _ring(self, kind, room_id, recipe, generation=None):
+        """Ring one chime, or say why not: the log gets one entry either way. The chime is never louder than the
+        room volume allows and is silent when the room volume is 0 or the music is muted (never rung later).
+        The room volume, the music layer's level and its mute are read now, not when the entry began."""
+        started = self.clock()
+        reason, level, player = '', 0., None
+        with self.lock:
+            if generation is not None and (generation != self.generation or self.closed):
+                return
+            music = (self.active['music'] if self.active is recipe else recipe.get('music')) or {}
+            live = self.live.get('music') or {}
+            muted = bool(music.get('muted') or (live.get('status') == 'Playing' and live.get('muted')))
+            volume = music.get('volume', 50)
+            if not self.arrival.chimes:
+                reason = 'chimes are off'
+            elif self.room_volume <= 0:
+                reason = 'the room volume is 0'
+            elif muted or not volume:
+                reason = 'the music is muted'
+            elif getattr(self.backend, 'start_chime', None) is None:
+                reason = 'sound is unavailable'
+            else:
+                level = int(min(1., self.room_volume / 100. * float(volume) / 100.) * 1000) / 1000.
+                self._silence_chimes()
+        if not reason:
+            try:
+                player = self.backend.start_chime(kind, room_id, level)     # outside the lock: it runs systemd-run
+            except (OSError, ValueError, hub.HubError, subprocess.SubprocessError) as error:
+                reason, level = str(error) or 'the chime could not start', 0.
+        stale = None
+        with self.lock:
+            seconds = float((player or {}).get('duration') or 0.)
+            if player and generation is not None and (generation != self.generation or self.closed):
+                stale = player            # the room changed while it was starting: it is logged, then ended at once
+            elif player:
+                self.chime_player = {'unit': player, 'kind': kind, 'until': time.monotonic() + seconds}
+            self.chime_log.append({'kind': kind, 'room': room_id or '', 'outcome': 'played' if player else 'skipped',
+                                   'reason': reason, 'level': level if player else 0., 'started': started,
+                                   'duration': seconds})
+            del self.chime_log[:-self.CHIME_LOG]
+        if stale is not None:
+            try:
+                self.backend.stop_chime(stale)
+            except (OSError, ValueError, hub.HubError, subprocess.SubprocessError, AttributeError):
+                pass
+        self._changed()
+
+    def _ring_when_music_starts(self, recipe, generation):
+        """Nothing was playing, so there is no crossover to wait for: ring a moment after entering, if the entry is
+        still the current one (the room's music is starting under it)."""
+        def ring():
+            self._ring('arrival', recipe.get('room_id'), recipe, generation)
+        timer = threading.Timer(self.ARRIVAL_EARLY_SECONDS, ring)
+        timer.daemon = True
+        with self.lock:
+            if generation == self.generation:
+                self.chime_timer = timer
+                timer.start()
+
     def _effective(self, value):
         """Level a player receives: the layer's own level scaled by room volume."""
         if self.room_volume >= 100 or value is None:
@@ -1024,6 +1166,34 @@ class Controller:
         status = 'Stopped' if not self.presenter_unit else 'Paused' if self.presenter_paused else 'Playing'
         return {'status': status, 'volume': self.presenter.level, 'muted': self.presenter.muted}
 
+    def _scenes_now(self):
+        """The described rooms (accessibility.describe), looked up at most every few seconds and again after a room change."""
+        when, found = self._scenes
+        if found is None or time.monotonic() - when > 5:
+            try:
+                found = [accessibility.describe(room) for room in room_catalogue.rooms()]
+            except Exception:
+                found = found or []
+            self._scenes = (time.monotonic(), found)
+        return found
+
+    def _accessibility(self):
+        """inspect's `accessibility`: the scene on Now, every room's description, the captions (the caption text only
+        while the setting allows it)."""
+        active = self.active
+        scene = None
+        if active:
+            scenes = self._scenes_now()
+            scene = next((s for s in scenes if s['room_id'] and s['room_id'] == active.get('room_id')), None)
+            if scene is None:
+                scene = {'room_id': active.get('room_id'), 'name': active.get('name'),
+                         'description': accessibility.fallback(active.get('name')), 'source': 'fallback'}
+        caption = self.presenter_caption
+        return {'scene': dict(scene) if scene else None, 'scenes': [dict(s) for s in self._scenes_now()],
+                'captions': accessibility.captions_state(self.settings.get('captions'),
+                                                         caption['text'] if caption else None,
+                                                         caption['room_id'] if caption else None)}
+
     def snapshot(self):
         with self.lock:
             active_station = (self.program.station if self.program else ((self.active or {}).get('music', {}).get('station') or {}))
@@ -1042,6 +1212,7 @@ class Controller:
                                               for key, value in self.station_memory.items() if isinstance(value, dict)},
                           'presenter': self.presenter.snapshot(active_station, ready=bool(self.presenter_slot and self.presenter_slot['state'] == 'ready')),
                           'config_generation': _config_generation(),
+                          'accessibility': self._accessibility(),
                           'station': ({'definition': self.program.station, 'upcoming': ([self.program.override] if self.program.override else []) + self.program.queue,
                                        'recent': self.program.recent,
                                        'current': (self.active or {}).get('music', {}).get('reference'),
@@ -1054,6 +1225,8 @@ class Controller:
                                         'can_next': False, 'can_previous': False, 'hold': False}
                                        if self.active and self.active.get('music', {}).get('station') else None))})
             snapshot['living_light'] = living_light.inspect_status(snapshot)
+            snapshot['arrival'] = self.arrival_status()
+            snapshot['settings']['arrival_chimes'] = snapshot['arrival']['chimes']['enabled']
             return snapshot
 
     def _changed(self):
@@ -1263,6 +1436,8 @@ class Controller:
             self.cancel.set()
             old_unit = self.presenter_unit
             self.presenter_unit = None
+            self.presenter_caption = None
+            self._scenes = (0., None)
             with self.presenter_pause:
                 self.presenter_paused = False
                 self.presenter_remaining = 0.
@@ -1280,6 +1455,7 @@ class Controller:
                 self.lighting_timer = None
             self.timer_ends.clear()
             self.transition = None
+            self._silence_chimes()
             self._presenter_release_slot()
             self.presenter_slot_pending = False
             if old_unit:
@@ -1294,6 +1470,7 @@ class Controller:
             expected = args.get('_request_generation')
             if expected is not None and expected != self.generation:
                 return {'message': 'Room entry cancelled'}
+            same_room = bool(self.active and self.active.get('id') == recipe['id'])
             generation, cancel = self._invalidate()
             if not args.get('_automatic'):
                 self.eof_attempted = None
@@ -1305,11 +1482,14 @@ class Controller:
             self.errors = {}
             self.transition = {'kind': 'enter', 'name': recipe['name'], 'id': generation}
             self.entry = {'id': generation, 'name': recipe['name'], 'state': 'connecting'}
-        self.worker.submit(self._enter, recipe, source, generation, cancel, args.get('_program_next'))
+        # A room chosen by name (Rooms, the doorway, roomctl enter) rings its arrival chime, unless it is the room
+        # already on Now; returning, resuming and a station's next track never do.
+        chime = bool((args.get('room_id') or args.get('variant_id')) and not args.get('_automatic') and not same_room)
+        self.worker.submit(self._enter, recipe, source, generation, cancel, args.get('_program_next'), chime)
         self._changed()
         return {'accepted': True, 'message': 'Entering ' + recipe['name'], 'id': generation}
 
-    def _enter(self, recipe, source, generation, cancel, program_next=None):
+    def _enter(self, recipe, source, generation, cancel, program_next=None, chime=False):
         strict_guard = None
         strict_started = False
         verified_file = None
@@ -1428,6 +1608,9 @@ class Controller:
                     self._save_verified_units()
                     self.strict_pending = strict_guard
                 playback_cancel = _CombinedCancel(cancel, strict_guard['event'])
+            music_was_playing = (self.live.get('music') or {}).get('status') == 'Playing'
+            if chime and not music_was_playing:
+                self._ring_when_music_starts(recipe, generation)
             attempts = [source, source]
             if station and station['preferences'].get('speech') != 'Strict instrumental':
                 for fallback in station.get('fallbacks', [])[fallback_offset if generated_fallback else 0:]:
@@ -1538,6 +1721,9 @@ class Controller:
                 self._persist()
                 if station and recipe['music'].get('reference'):
                     self._schedule_presenter(station, recipe['music']['reference'], generation, cancel)
+            if chime and music_was_playing:
+                # The music crossover has finished (the start waits for it): the chime follows it.
+                self._ring('arrival', recipe.get('room_id'), recipe, generation)
             # Picture and atmosphere failures do not roll back working music.
             for layer, launch, selection in (
                     ('atmosphere', self.backend.start_atmosphere, recipe['atmosphere']),
@@ -1573,6 +1759,10 @@ class Controller:
                 self._route_preferred()
                 self._home_action('activate_room_scene', recipe.get('room_id'), cancel_event=cancel)
         except (OSError, ValueError, hub.HubError) as error:
+            with self.lock:
+                if self.chime_timer and generation == self.generation:
+                    self.chime_timer.cancel()      # the room did not start: no chime for it
+                    self.chime_timer = None
             if valid() and not strict_guard and not previous and self.active is None:
                 # From idle, each layer fails on its own: a room whose ambience or scene can start is entered
                 # with its music failure on the Music layer. Only a room where nothing starts fails as a whole.
@@ -1915,10 +2105,20 @@ class Controller:
                 self.live[layer]['status'] = 'Paused'
             self.errors.update(errors)
             self.errors.pop('video', None)
+            placement = self.settings.get('video_placement', 'window')
+            if placement not in VIDEO_PLACEMENTS:
+                placement = 'window'
             video = self.video = {'status': 'Opening', 'name': name, 'url': url, 'started_at': started,
-                                  'room_paused': bool(self.resume_offer)}
+                                  'room_paused': bool(self.resume_offer), 'placement': placement,
+                                  'position': 0., 'rendering': False, 'frames': {'shown': 0, 'dropped': 0}}
             self.video_epoch += 1
         self._changed()
+        mover = getattr(self.backend, 'set_video_placement', None)
+        if mover is not None:
+            try:
+                mover(placement)    # where the window shows it once it loads (the remembered placement)
+            except (OSError, ValueError, hub.HubError):
+                pass
         try:
             self.backend.start_video({'id': 'youtube-watch', 'name': name, 'url': url},
                                      placement=self.settings.get('placement', 'here'),
@@ -1951,8 +2151,137 @@ class Controller:
             self.video = None
             self.video_epoch += 1
             offer = bool(self.resume_offer)
+        self._vista_follows()
         self._changed()
         return {'message': 'Stopped watching', 'resume_offer': offer, 'errors': {'video': error} if error else {}}
+
+    def place_vista_only(self, value):
+        """The window moved the vista on its own (its popped window was closed under Watch): record where it is,
+        so the player's request matches it and the next move (when Watch ends, or Pop out) is a real change.
+        The remembered placement and the video stay as they are."""
+        if value not in VIDEO_PLACEMENTS:
+            raise SessionError('Choose a vista placement: window or popped')
+        mover = getattr(self.backend, 'set_vista_placement', None)
+        if mover is not None:
+            try:
+                mover(value)
+            except (OSError, ValueError, hub.HubError) as error:
+                raise SessionError(str(error)) from None
+        picture = (self.live or {}).get('picture')
+        if isinstance(picture, dict) and picture.get('embedded'):
+            picture['view'] = value
+        self._changed()
+        return {'message': 'Vista back in the window' if value == 'window' else 'Vista popped out',
+                'placement': value, 'moved': 'vista'}
+
+    def place_video(self, value):
+        """Move the playing video between the main window and its own window ('toggle' flips it). The stream is
+        not reopened: the window moves the same picture. The choice is remembered as ``video_placement``."""
+        if value not in VIDEO_PLACEMENTS + ('toggle',):
+            raise SessionError('Choose a video placement: window, popped or toggle')
+        with self.lock:
+            video = self.video
+        if video is None:
+            # No video: the room's vista, when it shows in the window, moves instead (the same toggle).
+            reader = getattr(self.backend, 'picture_state', None)
+            picture = (reader() if reader else None) or {}
+            if picture.get('status') not in ('Playing', 'Paused') or not picture.get('embedded'):
+                raise SessionError('No video is playing')
+            # The one placement (the vista follows it when no video plays): rapid toggles never read a stale view.
+            current = self.settings.get('video_placement', 'window')
+            if value == 'toggle':
+                value = 'window' if current == 'popped' else 'popped'
+            self.apply_settings({'video_placement': value})
+            return {'message': 'Vista popped out' if value == 'popped' else 'Vista back in the window',
+                    'placement': value, 'moved': 'vista'}
+        if value == 'toggle':
+            value = 'window' if video.get('placement') == 'popped' else 'popped'
+        self.apply_settings({'video_placement': value})     # moves the video (_move_video) and remembers it
+        return {'message': 'Video popped out' if value == 'popped' else 'Video back in the window', 'placement': value}
+
+    def _vista_follows(self):
+        """Watch ended: the room's vista adopts the one remembered placement (it stayed put under Watch)."""
+        try:
+            self._move_vista(self.settings.get('video_placement', 'window'))
+        except SessionError:
+            pass
+
+    def _move_vista(self, target):
+        """The room's vista follows ``video_placement`` too: one showing in the window moves, the next opens there."""
+        reader, mover = getattr(self.backend, 'picture_state', None), getattr(self.backend, 'set_vista_placement', None)
+        if mover is None:
+            return
+        try:
+            mover(target)       # remembered for the next vista; one showing in the window moves
+            shown = reader() if reader is not None else None
+        except (OSError, ValueError, hub.HubError) as error:
+            raise SessionError(str(error)) from None
+        if not isinstance(shown, dict) or not shown.get('embedded'):
+            return
+        picture = (self.live or {}).get('picture')
+        if isinstance(picture, dict) and picture.get('embedded'):
+            picture['view'] = target
+        if target == 'popped' and isinstance(picture, dict) and picture.get('embedded'):
+            # The popped-out window takes the picture's Hyprland placement once it maps.
+            where = (self.active or {}).get('picture', {}).get('placement') or self.settings.get('placement', 'here')
+            threading.Thread(target=self._place_popped_vista, args=(where,), daemon=True).start()
+        self._changed()
+
+    def _place_popped_vista(self, where):
+        for _attempt in range(20):
+            time.sleep(.15)
+            try:
+                if ambience._window('ambience') is not None:
+                    self.backend.picture_control('placement', where)
+                    return
+            except (OSError, ValueError, hub.HubError, AttributeError):
+                return
+
+    def _move_video(self, target):
+        with self.lock:
+            video = self.video
+            before = (video or {}).get('placement', 'window')
+        if video is None or before == target:
+            return
+        report = {}
+        mover = getattr(self.backend, 'set_video_placement', None)
+        if mover is not None:
+            try:
+                report = mover(target) or {}
+            except (OSError, ValueError, hub.HubError) as error:
+                raise SessionError(str(error)) from None
+        with self.lock:
+            if self.video is video:
+                video['placement'] = target
+                # The window measures the move itself and its report replaces this one at the next refresh;
+                # until then: nothing was reopened, so no gap and no shift.
+                video['last_move'] = {'from': before, 'to': target, 'audio_gap_ms': 0, 'position_shift_s': 0.,
+                                      'restarted': False, **{key: report[key] for key in
+                                                             ('audio_gap_ms', 'position_shift_s', 'restarted')
+                                                             if key in report}}
+                self.video_epoch += 1
+        self._changed()
+
+    def seek_video(self, position):
+        if not isinstance(position, (int, float)) or isinstance(position, bool) or not math.isfinite(position) \
+                or position < 0:
+            raise SessionError('Choose a video position in seconds')
+        with self.lock:
+            video = self.video
+            if video is None:
+                raise SessionError('No video is playing')
+        seeker = getattr(self.backend, 'seek_video', None)
+        if seeker is not None:
+            try:
+                seeker(float(position))
+            except (OSError, ValueError, hub.HubError) as error:
+                raise SessionError(str(error)) from None
+        with self.lock:
+            if self.video is video:
+                video['position'] = float(position)
+                self.video_epoch += 1
+        self._changed()
+        return {'message': 'Video position %.0f s' % position}
 
     def _refresh_video(self):
         """Notice the Watch window closing or its video ending; an ended video's window is closed."""
@@ -1973,12 +2302,18 @@ class Controller:
         with self.lock:
             if self.video is not video or self.video_epoch != epoch:
                 return      # Quiet, Resume or Stop watching changed it after this read: the read is stale
-            if state is None:
+            ended = state is None
+            if ended:
                 self.video = None
             else:
                 video['status'] = state.get('status') or video['status']
+                for key in ('position', 'rendering', 'frames', 'last_move'):
+                    if state.get(key) is not None:
+                        video[key] = state[key]
                 if video['status'] == 'Playing':
                     video.pop('transport_paused', None)   # played again in its own window
+        if ended:
+            self._vista_follows()
 
     def resume(self):
         """Room Play. With an offer it plays exactly the layers room Pause paused; without one (every
@@ -2126,12 +2461,17 @@ class Controller:
                 if leave:
                     self.stop()
                 else:
+                    music = dict(self.live.get('music') or {})
                     try:
                         self.backend.music_control('stop')
                     except (OSError, ValueError, hub.HubError) as error:
                         self.errors['music'] = str(error)
                     self.transition = None
                     self.timer_ends.pop('wind_down', None)
+                    if music.get('status') == 'Playing':
+                        # The music has faded to nothing: one bell rings out where it was, at the level it played at
+                        # (the layer's own, read now, with the room volume and mute as they are now).
+                        self._ring('closing', (self.active or {}).get('room_id'), self.active or {}, generation)
                     self.live['music']['status'] = 'Stopped'
                 self._changed()
                 return
@@ -2461,7 +2801,10 @@ class Controller:
                         self.presenter.record_played(segment)
                         with self.presenter_pause:
                             self.presenter_unit = unit
+                            self.presenter_caption = {'text': segment.get('text'),
+                                                      'room_id': (self.active or {}).get('room_id')}
                             self.presenter_pause.notify_all()
+                        self._changed()     # the caption shows
                 # Muting does not alter the programme clock. Room Pause does: its
                 # own clock stops until Play, while invalidation ends the slot.
                 remaining = duration
@@ -2489,6 +2832,7 @@ class Controller:
                 with self.lock:
                     if self.presenter_unit == unit:
                         self.presenter_unit = None
+                        self.presenter_caption = None
                         with self.presenter_pause:
                             self.presenter_paused = False
                             self.presenter_remaining = 0.
@@ -2553,13 +2897,25 @@ class Controller:
             values = dict(values)
             restore = values.pop('undo') is True
         allowed = {'placement', 'still', 'reduced_motion', 'living_light', 'preferred_output',
-                   'pause_on_disconnect', 'duck_on_call', 'preferred_display', 'display',
-                   'lighting_sequence', 'keep_controls', 'follow_hours'}
+                   'pause_on_disconnect', 'duck_on_call', 'headphones', 'preferred_display', 'display',
+                   'lighting_sequence', 'keep_controls', 'follow_hours', 'captions', 'arrival_chimes', 'video_placement'}
         if not isinstance(values, dict) or set(values) - allowed:
             raise SessionError('Unknown room setting')
+        if 'captions' in values and values['captions'] is not None and not isinstance(values['captions'], bool):
+            raise SessionError('Captions are on, off, or follow the system')
+        if 'arrival_chimes' in values and not isinstance(values['arrival_chimes'], bool):
+            raise SessionError('Arrival chimes must be on or off')
         if values.get('placement', self.settings['placement']) not in ('9', 'here', 'pin', 'pip'):
             raise SessionError('Choose a supported picture location')
-        routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call') if key in values}
+        if 'video_placement' in values and values['video_placement'] not in VIDEO_PLACEMENTS:
+            raise SessionError('Choose where videos play: window or popped')
+        if 'video_placement' in values and self.video is not None:
+            self._move_video(values['video_placement'])      # Preferences moves a playing video too
+        if 'video_placement' in values and self.video is None:
+            # The toggle moves what shows: while Watch runs only the video moves, and the paused vista
+            # adopts the placement when Watch ends (_vista_follows).
+            self._move_vista(values['video_placement'])
+        routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call', 'headphones') if key in values}
         adapter, prior_routing = None, None
         try:
             import audio_devices
@@ -2575,6 +2931,7 @@ class Controller:
                 adapter.configure(**routing)
             self.settings = dict(previous, **values)
             chosen_before = self.placement_chosen
+            chimes_before = self.arrival.chimes
             if 'placement' in values:
                 if restore:
                     self.placement_chosen = getattr(self, '_placement_chosen_undo', chosen_before)
@@ -2582,9 +2939,20 @@ class Controller:
                     self._placement_chosen_undo = chosen_before   # what an Undo of this change restores
                     self.placement_chosen = True
             try:
+                if 'arrival_chimes' in values:
+                    self.arrival.chimes = values['arrival_chimes']
+                    self.arrival.save()
+                    if not values['arrival_chimes']:
+                        self._silence_chimes()      # takes effect at once: a chime ringing now ends
                 self._persist()
             except (OSError, ValueError):
                 self.settings = previous
+                if 'arrival_chimes' in values:
+                    self.arrival.chimes = chimes_before
+                    try:
+                        self.arrival.save()
+                    except (OSError, ValueError):
+                        pass
                 self.placement_chosen = chosen_before
                 if prior_routing is not None:
                     try:
@@ -2594,8 +2962,42 @@ class Controller:
                 raise
         if 'preferred_output' in values and values['preferred_output']:
             self._route_preferred()
+        if 'headphones' in values and bool(values['headphones']) != bool(previous.get('headphones')):
+            self.worker.submit(self._follow_headphones)
         self._changed()
         return {'message': 'Room preferences saved'}
+
+    def _follow_headphones(self):
+        """The Headphones switch changed while sound plays: move a running bed and a running local score to the
+        other presentation and change nothing else (levels, mute, pause, the picture and the lights stay as they
+        are). The new file is made (or found) first, so the old sound plays on until it is ready; a score being
+        made for the presentation just left is cancelled by the change itself (atmosphere_catalogue.source)."""
+        with self.lock:
+            if self.closed:
+                return
+            generation, cancel = self.generation, self.cancel
+            music = _copy((self.active or {}).get('music') or {})
+            live_music = dict(self.live.get('music') or {})
+        try:
+            audio_layers.follow_presentation(cancel)
+        except (OSError, ValueError, hub.HubError) as error:
+            with self.lock:
+                if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):
+                    self.errors['atmosphere'] = str(error)
+        if music.get('kind') == 'local' and live_music.get('status') in ('Playing', 'Paused'):
+            try:
+                self.backend.start_music(self._source({'music': music}), cancel)
+                if live_music.get('volume') is not None:
+                    self.backend.music_control('volume', live_music['volume'])
+                if live_music.get('muted'):
+                    self.backend.music_control('muted', True)
+                if live_music.get('status') == 'Paused':
+                    self.backend.music_control('pause')
+            except (OSError, ValueError, hub.HubError) as error:
+                with self.lock:
+                    if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):
+                        self.errors['music'] = str(error)
+        self.refresh()
 
     def _set_policy_status(self, state):
         changed = state != self.policy_status
@@ -2611,6 +3013,11 @@ class Controller:
             self._set_policy_status({'error': str(error)})
             return
         self._set_policy_status(state)
+        reader = accessibility.screen_reader_enabled()
+        if reader != self._screen_reader:
+            changed, self._screen_reader = self._screen_reader is not None, reader
+            if changed:
+                self._changed()     # captions follow the screen reader until the listener chooses
         if state.get('disconnect') and (self.transition or any(
                 self.live.get(name, {}).get('status') == 'Playing' for name in ('music', 'atmosphere'))):
             self.quiet()
@@ -2661,6 +3068,22 @@ class Controller:
             # ignores the argument and returns its whole snapshot, which has no version.
             return {'version': PROTOCOL_VERSION}
         return dict(self.snapshot(), version=PROTOCOL_VERSION)
+
+    @action('arrival.seen')
+    def _act_arrival_seen(self, args):
+        """The window put the first-run doorway on screen: it is never offered again by itself."""
+        if self.doorway_state() == 'pending':
+            self.mark_doorway('shown')
+        return {'state': self.doorway_state()}
+
+    @action('arrival.resolve', args={'outcome': 'text'})
+    def _act_arrival_resolve(self, args):
+        """The listener entered the proposed room or skipped it; asking again from Rooms never comes here."""
+        outcome = args.get('outcome')
+        if outcome not in ('entered', 'dismissed'):
+            raise SessionError('The doorway ends as entered or dismissed')
+        self.mark_doorway(outcome)
+        return {'state': self.doorway_state()}
 
     @action('subscribe', args={'fields': 'list'}, stream=True)
     def _act_subscribe(self, args):
@@ -2994,13 +3417,20 @@ class Controller:
 
     # Start opens a window (seconds): it is queued. Stop, and anything else, answers at once.
     @action('video', immediate=lambda args: args.get('action') != 'start',
-            args={'action': 'text', 'url': 'text', 'name': 'text'})
+            args={'action': 'text', 'url': 'text', 'name': 'text', 'placement': 'text', 'position': 'number',
+                  'target': 'text'})
     def _act_video(self, args):
         if args.get('action') == 'start':
             return self.start_video(args)
         if args.get('action') == 'stop':
             return self.stop_video()
-        raise SessionError('Choose video start or stop')
+        if args.get('action') == 'placement':
+            if args.get('target') == 'vista':
+                return self.place_vista_only(args.get('placement'))
+            return self.place_video(args.get('placement'))
+        if args.get('action') == 'seek':
+            return self.seek_video(args.get('position'))
+        raise SessionError('Choose video start, stop, placement or seek')
 
     # Cancel a start still connecting (the Mix's Cancel): it answers at once, like Stop.
     @action('entry.cancel', args={'id': 'number'})
@@ -3040,7 +3470,11 @@ class Controller:
 
     @action('settings')
     def _act_settings(self, args):
-        return self.apply_settings(args.get('values') or {})
+        # {'values': {...}}; a flat {'video_placement': ...} (the settings themselves) is read the same way.
+        values = args.get('values')
+        if values is None:
+            values = {key: value for key, value in args.items() if not key.startswith('_')}
+        return self.apply_settings(values or {})
 
     @action('online')
     def _act_online(self, args):

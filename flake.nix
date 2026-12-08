@@ -42,11 +42,17 @@
       packages = forSystems (
         system:
         let
-          package = build nixpkgs.legacyPackages.${system};
+          pkgs = nixpkgs.legacyPackages.${system};
+          package = build pkgs;
+          # The MCP service (docs/plans/listening-room-mcp.md): `listening-mcp serve|token|identity|bridge`,
+          # and its OCI image for appservice (`nix build .#listening-mcp-image`, then `docker load < result`).
+          mcp = pkgs.callPackage ./nix/mcp.nix { };
         in
         {
           default = package;
           listening-hub = package;
+          listening-mcp = mcp;
+          listening-mcp-image = mcp.image;
         }
       );
 
@@ -60,10 +66,15 @@
           type = "app";
           program = "${self.packages.${system}.default}/bin/listening-hub";
         };
+        listening-mcp = {
+          type = "app";
+          program = "${self.packages.${system}.listening-mcp}/bin/listening-mcp";
+        };
       });
 
       checks = forSystems (system: {
         listening-hub = self.packages.${system}.default;
+        listening-mcp = self.packages.${system}.listening-mcp;
       });
 
       devShells = forSystems (
@@ -81,11 +92,14 @@
               p.mpv
               p.gitleaks
               p.ffmpeg
+              p.openssl
             ];
             nativeBuildInputs = [
               p.gobject-introspection
               p.wrapGAppsHook4
             ];
+            # Watch plays in the window through libmpv (embedded_video), as in the package.
+            LISTENING_LIBMPV = "${p.mpv.unwrapped or p.mpv}/lib/libmpv.so.2";
             # The package's own GStreamer plugins: the suites and acceptance play scene
             # loops like the installed window (the setup hook sets GST_PLUGIN_SYSTEM_PATH_1_0).
             buildInputs = [

@@ -16,7 +16,7 @@ from pathlib import Path
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 import listening_hub as hub
 import living_light
@@ -28,7 +28,8 @@ from next_mini import MINI_CSS, MiniPlayer, MiniWindow
 from next_hours import HoursLayer
 from next_mix import MIX_SHORTCUTS, MixSheet
 from next_rooms import RoomsPage
-from next_watching import Watching
+from next_watching import CSS as WATCHING_CSS, Watching
+from next_vista import Vista
 from next_widgets import (FocalPicture, choose_renderer, hold_main_context, show_texture, OutputPopover, Scene, TimerPopover, TitleDissolve, accent_css, icon_button,
                           install_css, label, menu_item, name_it, pop_button)
 
@@ -77,6 +78,8 @@ SHORTCUT_PAGES = (
     ('Now', (
         Shortcut('space', 'Space', 'Pause or play the room'),
         Shortcut('Up Down', 'Up / Down', 'Room volume, in Now and the mini player'),
+        Shortcut('<Control><Shift>p', 'Ctrl+Shift+P', 'Pop out the video or vista, or bring it back into this window',
+                 'win.video-pop'),
     )),
     ('Mix', tuple(Shortcut(*row) for row in MIX_SHORTCUTS)),   # read by the Mix's key controller
     ('Listen', (
@@ -142,6 +145,8 @@ class NextWindow(Adw.ApplicationWindow):
         self.room_key = self.cards_key = self.sources_key = None
         self.volume_timer = self.idle_timer = None
         self.selected_room = self.surface = None
+        self.doorway = None            # the open doorway dialog (next_doorway)
+        self.doorway_offered = False   # this window already offered the first-run doorway
         self.outputs, self.radio = [], []
         self.executor = pool('room-window', 3)
         self.urgent = pool('room-urgent')
@@ -149,6 +154,7 @@ class NextWindow(Adw.ApplicationWindow):
         display = Gdk.Display.get_default()
         install_css(display)
         install_css(display, MINI_CSS, 1)
+        install_css(display, WATCHING_CSS, 1)
         self.accent_provider = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(display, self.accent_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         self.actions = RoomActions(self.command, self.toast, lambda: self.snapshot)
@@ -369,7 +375,7 @@ class NextWindow(Adw.ApplicationWindow):
 
     def build_now(self):
         overlay = Gtk.Overlay()
-        self.scene = Scene()
+        self.scene = Scene(accessible_role=Gtk.AccessibleRole.IMG)
         self.scene.status_owner = True      # Now's scene is the one inspect hears from
         overlay.set_child(self.scene)
         self.hours = HoursLayer(self.scene)     # the hour and season, over the scene and under the controls
@@ -415,6 +421,17 @@ class NextWindow(Adw.ApplicationWindow):
             text.append(widget)
         self.title_dissolve = TitleDissolve(text)
         self.scene.dissolve_listener = self.title_dissolve
+        column.append(self.watching.stage)     # the video, when it plays in this window, above the title
+        self.vista = Vista(self)                # the picture layer's vista: Now's scene, or a link above the title
+        column.append(self.vista.stage)
+        # The presenter's words while it speaks (a screen reader's own users and anyone with sound off read them).
+        # It sits in the column above the title and the controls, so it can never cover them, and the controls' fade leaves it alone.
+        self.caption = label('', ['caption-text'], wrap=True)
+        self.caption.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.caption.set_max_width_chars(80)
+        self.caption.set_halign(Gtk.Align.START)
+        self.caption.set_visible(False)
+        column.append(self.caption)         # just above the title: the title and the controls keep their place (and their scrim)
         column.append(self.title_dissolve.overlay)
         self.now_overlay, self.now_column, self.now_text = overlay, column, text
         self.controls = Gtk.CenterBox()
@@ -452,6 +469,12 @@ class NextWindow(Adw.ApplicationWindow):
         centre.append(self.more)
         self.controls.set_center_widget(centre)
         volume = Gtk.Box(spacing=10, halign=Gtk.Align.END)
+        # A station can go on to the service's station stream; the button only asks, the room keeps playing.
+        self.phone = icon_button('phone-symbolic', 'Continue on phone', self.continue_on_phone, ['skip-button', 'circular'])
+        self.phone.set_valign(Gtk.Align.CENTER)
+        self.phone.set_margin_end(8)
+        self.phone.set_visible(False)
+        volume.append(self.phone)
         volume.append(Gtk.Image(icon_name='audio-volume-high-symbolic'))
         self.volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
         self.volume.set_size_request(170, -1)
@@ -470,6 +493,12 @@ class NextWindow(Adw.ApplicationWindow):
         click.connect('pressed', lambda *_: self.kick_idle())
         overlay.add_controller(click)
         return overlay
+
+    def continue_on_phone(self):
+        from next_phone import PhoneDialog
+        dialog = PhoneDialog(self)
+        dialog.present(self)
+        dialog.start(self.snapshot)
 
     def build_banner(self):
         banner = Gtk.Box(spacing=16, halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=70,
@@ -706,7 +735,7 @@ class NextWindow(Adw.ApplicationWindow):
             self.play.set_child(Gtk.Spinner(spinning=True))
             # Until the room's snapshot arrives nothing says what it can do: no track controls, the stored
             # volume, and no summary of the last room's layers.
-            for control in (self.skip, self.less, self.more):
+            for control in (self.skip, self.less, self.more, self.phone):
                 control.set_visible(False)
             self.show_room_volume(self.snapshot)
             self.mix_summary.set_text('Connecting…')
@@ -771,6 +800,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.skip.set_visible(info['can_next'])
         self.more.set_visible(info['can_feedback'])
         self.less.set_visible(info['can_feedback'])
+        self.phone.set_visible(bool(snapshot.get('station')))
         self.updating = True
         if self.volume_timer is None:
             self.volume.set_value(float(info['room_volume']))
@@ -795,6 +825,29 @@ class NextWindow(Adw.ApplicationWindow):
         self.mix.update(snapshot)
         self.toast_key = None           # the Mix's rows may have changed: place toasts again
         self.render_timers(info['timers'])
+
+    def render_access(self, snapshot):
+        """Scene description for a screen reader, and the presenter's caption (accessibility in the snapshot)."""
+        access = snapshot.get('accessibility') if isinstance(snapshot.get('accessibility'), dict) else {}
+        scene = access.get('scene') if snapshot.get('active') else None
+        scene = scene if isinstance(scene, dict) else {}
+        shown = (scene.get('name') or '', scene.get('description') or '')
+        if shown != getattr(self, 'scene_described', None):
+            self.scene_described = shown
+            self.scene.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                                       [shown[0], shown[1]])
+        captions = access.get('captions') if isinstance(access.get('captions'), dict) else {}
+        text = captions.get('text') if captions.get('enabled') and isinstance(captions.get('text'), str) else ''
+        if text != self.caption.get_text():
+            self.caption.set_text(text)
+            self.caption.set_visible(bool(text))
+            if text and hasattr(self.caption, 'announce'):
+                # Braille and speech users are told a new caption (GTK 4.14+); it is polite, never interrupting.
+                self.caption.announce(text, Gtk.AccessibleAnnouncementPriority.LOW)
+            if len(text) > 600:
+                self.caption.add_css_class('caption-long')
+            else:
+                self.caption.remove_css_class('caption-long')
 
     def update_living_light(self):
         """Tell Now's scene where it is and whether the music may drive its lights."""
@@ -1224,7 +1277,8 @@ class NextWindow(Adw.ApplicationWindow):
         for name, callback in (('show-rooms', self.show_rooms), ('show-listen', self.show_listen),
                                ('show-now', self.show_now), ('preferences', self.open_preferences),
                                ('mini-player', self.open_mini), ('shortcuts', self.shortcuts_dialog),
-                               ('toggle-room', self.toggle_room)):
+                               ('toggle-room', self.toggle_room),
+                               ('video-pop', self.toggle_pop_out)):
             action = Gio.SimpleAction.new(name, None)
             action.connect('activate', lambda *_, cb=callback: cb())
             self.add_action(action)
@@ -1639,8 +1693,42 @@ class NextWindow(Adw.ApplicationWindow):
             self.show_rooms()          # with a video playing and no room, Now shows Watching (next_watching)
         if not active and not self.pending:
             self.listen_first = False
+        self.guard('access', self.render_access, snapshot)
         self.update_living_light()
+        self.guard('doorway', self.consider_doorway, snapshot)
         return False
+
+    # ---- the doorway: a room for the hour, once on a first launch and whenever asked -------------------------------
+
+    def consider_doorway(self, snapshot):
+        """A first launch (the controller says the doorway is pending) opens it once the window and the rooms are up."""
+        state = ((snapshot.get('arrival') or {}).get('doorway') or {}).get('state')
+        if state == 'pending' and self.doorway is None and not self.doorway_offered and not self.offline and self.get_mapped():
+            self.open_doorway(first_run=True)
+
+    def open_doorway(self, first_run=False):
+        """Open the doorway for this hour; False when the rooms are not loaded yet. A first run records that it was
+        shown and how it ended; asking again from Rooms leaves that record as it was."""
+        import next_doorway
+        import room_arrival
+        if self.doorway is not None:
+            return True
+        proposal = room_arrival.propose()
+        entry = next((e for e in self.rooms.entries if e.get('kind') == 'room' and e.get('id') == proposal['room']), None)
+        if entry is None:
+            return False
+
+        def decide(outcome):
+            self.doorway = None
+            if first_run:
+                self.command('arrival.resolve', {'outcome': outcome}, quiet=True)
+
+        self.doorway = next_doorway.Doorway(proposal, entry, lambda: self.rooms.enter(entry), decide, self.set_artwork)
+        self.doorway_offered = True      # asked for or offered: the first-run one never pops straight after
+        if first_run:
+            self.command('arrival.seen', {}, quiet=True)
+        self.doorway.present(self)
+        return True
 
     def due(self, section, changed, *local):
         """Whether a playing-room surface must draw: a snapshot key it reads changed (``changed`` None: all), or
@@ -1663,11 +1751,20 @@ class NextWindow(Adw.ApplicationWindow):
         self.scene._visibility(minimized=bool(surface.get_state() & hidden))
         self.hours.set_hidden(bool(surface.get_state() & hidden))
 
+    def toggle_pop_out(self):
+        """Ctrl+Shift+P: the video when one plays, else the vista."""
+        if self.watching.playing() or self.watching.shown or not self.vista.playing():
+            self.watching.toggle_placement()
+        else:
+            self.vista.toggle_placement()
+
     def on_close(self, *_):
         if self.mini_window is not None and not self.closed:
             self.set_visible(False)  # the mini player keeps the session in view; closing it ends the app
             return True
         self.closed = True
+        self.watching.close()
+        self.vista.close()
         self.mini_player.close()
         for source in (self.poll_source, self.volume_timer, self.idle_timer):
             if source:
@@ -1711,6 +1808,14 @@ def launch_arguments(arguments):
 class NextApp(Adw.Application):
     def __init__(self):
         choose_renderer()
+        try:
+            # Before GStreamer loads its libav plugin: the process then shares mpv's own FFmpeg.
+            import embedded_video
+            if embedded_video.enabled():
+                import libmpv
+                libmpv.load()
+        except Exception:
+            pass
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.window = None
 

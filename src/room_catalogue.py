@@ -81,6 +81,8 @@ def _room_item(recipe, view_ids, sources, views, last):
                 motion=view.get('motion', '') if view else '',
                 audio_tone=view.get('audio_tone', '') if view else '',
                 accent=view.get('accent', '') if view else '',
+                view_imported=bool(view and view.get('imported')),
+                release_description=view.get('release_description') if view and view.get('imported') else None,
                 poster_path=_poster(view), available=source is not None,
                 last_entered=last == recipe['id'])
     return item

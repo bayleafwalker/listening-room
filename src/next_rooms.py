@@ -194,6 +194,15 @@ class RoomsPage:
         surprise.set_child(inner)
         surprise.connect('clicked', lambda *_: self.surprise())
         self.surprise_button = surprise
+        find = Gtk.Button(valign=Gtk.Align.START, tooltip_text='A room chosen for the hour and the season')
+        find.add_css_class('rooms-ghost')
+        inner = Gtk.Box(spacing=6)
+        inner.append(Gtk.Image(icon_name='weather-clear-night-symbolic'))
+        inner.append(Gtk.Label(label='Find me a room'))
+        find.set_child(inner)
+        find.connect('clicked', lambda *_: self.window.open_doorway() or self.window.toast('The rooms are still loading; try again in a moment'))
+        self.find_button = find
+        bar.append(find)
         bar.append(surprise)
         return bar
 
@@ -501,7 +510,7 @@ class RoomsPage:
                 return
             window.toast('Entered ' + entry['name'], 'Back to ' + back['name'], lambda: self.go_back(back))
         done = (lambda _result: window.inspect_then(entered)) if back else None
-        window.start('enter', rooms.enter_args(entry, scene_on), entry['name'], entry.get('poster'), done=done)
+        return window.start('enter', rooms.enter_args(entry, scene_on), entry['name'], entry.get('poster'), done=done)
 
     def go_back(self, back):
         self.window.start('enter', back['args'], back['name'], back.get('poster'))

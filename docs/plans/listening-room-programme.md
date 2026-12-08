@@ -79,6 +79,11 @@ station streams (below) add a composed mix that leaves the desktop.
 
 Status: released in 2.7.0 (2026-11-24; outcome O12-PRESENTER, probe o12pr). P2â€“P4 are scheduled in `listening-room-roadmap.md`.
 
+Note (O16R, `listening-room-arrival.md`): the presenter's language request now also carries the hour and
+season in words (night, dawn, morning, day, evening, dusk; winter to autumn, from `room_hours`, no coordinates),
+so a late-night link does not talk about the afternoon. It is context only: a segment is still prepared only for
+an item with captured metadata, and hour context that cannot be worked out never blocks or fails a segment.
+
 - Existing stations and rooms stay silent between tracks. A station with the presenter
   on follows a budget: segments every few tracks at most, each with a maximum length.
   The budget is visible and adjustable. "Less talking" lowers it, and Music only turns
@@ -101,6 +106,12 @@ Status: released in 2.7.0 (2026-11-24; outcome O12-PRESENTER, probe o12pr). P2â€
   the speech layer.
 
 ### P2: station streams
+
+Status: O18S ships this phase on the O18M service ([listening-room-stations.md](listening-room-stations.md)):
+`play` on a `station:` target or the desktop's "Continue on phone" starts a station headless, and
+`/stream/<id>/full.mp3` and `/stream/<id>/music.mp3` carry one programme as MP3 to listener tokens on the LAN and
+WireGuard. Not in a stream: atmosphere and room sound. Deployment on appservice is the integration owner's change,
+and the car and other phones are P3.
 
 - An explicit action starts a station headless on appservice, beside Jellyfin. It
   publishes a mixed stream in two variants, full and music only, to the owner's
@@ -126,6 +137,12 @@ Status: released in 2.7.0 (2026-11-24; outcome O12-PRESENTER, probe o12pr). P2â€
   native player). This makes no Android Auto claim.
 
 ### P4: MCP
+
+Status: O18M ships the first half, on the LAN: the `listening-mcp` service, its stdio bridge and the desktop link
+([listening-room-mcp.md](listening-room-mcp.md); deployment on appservice is the integration owner's change). The
+public route is O19O ([listening-room-public-mcp.md](listening-room-public-mcp.md)): its service code has shipped,
+a second listener with OAuth through Authentik introspection, and it is exposed nowhere until the operator confirms
+the exposure. A `station:` target is a station stream since O18S (P2 above).
 
 - **On the LAN first.** The service runs on appservice and is reachable over the LAN
   and WireGuard, with a token for each client. Claude Code and Claude Desktop connect

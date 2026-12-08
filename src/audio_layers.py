@@ -325,6 +325,37 @@ def start_local(preset_id, volume=None, timeout=12, cancel_event=None, window_op
     return _start_audio(item['url'], volume, timeout, cancel_event, local=item)
 
 
+def follow_presentation(cancel_event=None):
+    """The Headphones preference changed. When a local sound bed is playing the file of the other presentation,
+    replace it with the file of the one now chosen: the new player takes over from the old one as any start does
+    (the old one plays until the new one is ready), with the bed's own level, mute, pause and window openness
+    unchanged. Returns whether a bed was moved."""
+    try:
+        saved = json.loads(_source_path().read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(saved, dict) or saved.get('kind') != 'local':
+        return False
+    live = state()
+    if not live:
+        return False
+    try:
+        item = atmosphere_catalogue.source(saved.get('source_id'), cancel_event)
+    except ValueError as error:
+        raise LayerError(str(error)) from error
+    if str(item.get('url')) == saved.get('url'):
+        return False
+    paused = live.get('status') == 'Paused'
+    level = _settings()['volume']
+    # a paused bed is started silent, paused, and only then given its level back: it is never audible
+    start_local(saved.get('source_id'), volume=0 if paused else level, cancel_event=cancel_event,
+                window_open=saved.get('window_open'))
+    if paused:
+        control('pause')
+        control('volume', level)
+    return True
+
+
 def _start_audio(url, volume, timeout, cancel_event, local=None, direct=None):
     global _play_generation
     if cancel_event is not None and cancel_event.is_set():

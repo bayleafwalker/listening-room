@@ -276,10 +276,12 @@ def playback_url(item):
         return url
     import atmosphere_catalogue
     try:
-        local = atmosphere_catalogue.source(item.get('source_id') or item.get('id'))
+        identity = item.get('source_id') or item.get('id')
+        local = atmosphere_catalogue.source(identity)
         expected = Path(local['url'])
-        if isinstance(url, str) and Path(url).is_absolute() and Path(url) == expected:
-            return str(expected)
+        if isinstance(url, str) and Path(url).is_absolute() and Path(url) in (
+                expected, *(Path(atmosphere_catalogue.find(identity, other)['url']) for other in ('speakers', 'headphones'))):
+            return str(Path(url))   # either presentation: the Headphones preference may have changed since the item was made
     except (OSError, TypeError, ValueError):
         pass
     raise HubError('Choose an HTTP stream or an installed offline sound')

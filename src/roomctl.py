@@ -154,25 +154,39 @@ def score_report():
     """Which room scores are made (cached) on this computer; listing never renders one."""
     import room_score
     directory = room_score.cache_directory()
-    made = sorted(path.name for path in directory.glob('*-v%d.*' % room_score.VERSION)) if directory.is_dir() else []
+    made = sorted(path.name for path in directory.glob('*-v%d*.*' % room_score.VERSION)) if directory.is_dir() else []
     return {'version': room_score.VERSION, 'cache': str(directory), 'made': made}
+
+
+def arrival_report(known):
+    """The doorway's state and the chimes from the session, with the proposal worked out here (clock and time zone only)."""
+    import room_arrival
+    known = known if isinstance(known, dict) else {}
+    doorway = dict(known.get('doorway') or {})
+    doorway.setdefault('state', 'pending')
+    doorway['proposal'] = room_arrival.propose()
+    chimes = dict(known.get('chimes') or {})
+    chimes.setdefault('enabled', True)
+    chimes.setdefault('log', [])
+    return {'doorway': doorway, 'chimes': chimes}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog='''Transport: toggle, pause and play act on the whole room, as the window's Play/Pause, MPRIS and the media keys do (pause is quiet; play resumes exactly what room pause paused, or every paused layer, or enters the room again).
 music and ambience take pause, play, toggle, stop or next and act on that layer alone; a layer paused on its own stays paused when the room resumes.
-Video: video shows the room's watched video (JSON, null when none); video URL watches a public YouTube video with sound in its own window (the room pauses); video stop closes it. The room transport pauses and resumes the video with the room, and leave stops it.
+Video: video shows the room's watched video (JSON, null when none); video URL watches a public YouTube video with sound in the main window (the room pauses); video stop closes it; video pop-out and video bring-back move it between its own window and the main window (with no video playing they move the room's vista when it shows in the window). The room transport pauses and resumes the video with the room, and leave stops it.
 cancel stops a room that is still connecting; the room before it stays as it was.
 Metadata: metadata-list shows a bounded preview; metadata-jobs reports progress.
 metadata-enrich accepts {"reference": {"provider": "jellyfin", "type": "Audio", "id": "TRACK_ID"}}.
 metadata-cancel accepts {"job_id": "JOB_ID"}; metadata-revoke accepts {"origin": "ORIGIN", "item_id": "TRACK_ID"}.
 metadata-review accepts those IDs plus classification (instrumental, vocal, spoken, unknown), reviewer, and acknowledged=true after listening to the whole exact recording. Enrich and review run as jobs. metadata-match and metadata-analyze take the same reference; match accepts method=musicbrainz or acoustid; metadata-confirm-identity takes job_id and provider_id.
 metadata-export writes all provenance pages as one JSON document to stdout. metadata-import takes a JSON file path; imported reviews and audio hashes are never trusted. Both allow up to 10,000 records and 32 MiB.''', formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('action', choices=['inspect','status','enter','return','quiet','resume','toggle','pause','play','music','ambience','leave','stop','save','menu','popover','remote-commands','link','volume','stations','tune','replay','station-save','station-update','play-next','video','cancel','metadata-list','metadata-jobs','metadata-enrich','metadata-match','metadata-analyze','metadata-confirm-identity','metadata-cancel','metadata-review','metadata-revoke','metadata-export','metadata-import','scene-import','scene-list','scene-remove'])
+    parser.add_argument('action', choices=['inspect','status','enter','return','quiet','resume','toggle','pause','play','music','ambience','leave','stop','save','menu','popover','remote-commands','link','volume','stations','tune','replay','station-save','station-update','play-next','video','cancel','metadata-list','metadata-jobs','metadata-enrich','metadata-match','metadata-analyze','metadata-confirm-identity','metadata-cancel','metadata-review','metadata-revoke','metadata-export','metadata-import','scene-import','scene-list','scene-remove','chime'])
     parser.add_argument('value', nargs='?', help='ID or JSON object for the chosen action; metadata-review requires origin, item_id, classification, reviewer, and acknowledged=true')
     parser.add_argument('--follow', action='store_true', help='with status: print a new line whenever the status changes')
     parser.add_argument('--master', help='with scene-import: the WorldWindow master FFV1 Matroska file')
-    parser.add_argument('--room', help='with scene-import: use the scene as this built-in room\'s view')
+    parser.add_argument('--room', help='with scene-import: use the scene as this built-in room\'s view; with chime: the room whose key the chime is in')
+    parser.add_argument('--out', help='with chime: the WAV file to write')
     parser.add_argument('--new-room', dest='new_room', help='with scene-import: add a local room with this name')
     parser.add_argument('--source', help='with scene-import --new-room: the local room\'s existing source id')
     args = parser.parse_args()
@@ -197,6 +211,15 @@ metadata-export writes all provenance pages as one JSON document to stdout. meta
             return 0
         if args.action == 'remote-commands':
             print(json.dumps(remote_commands(), indent=2)); return 0
+        if args.action == 'chime':
+            import room_chime
+            if args.value not in room_chime.KINDS:
+                raise ValueError('chime takes arrival or closing')
+            if not args.out:
+                raise ValueError('chime needs --out FILE.wav')
+            samples, rate = room_chime.render(args.value, args.room)
+            room_chime.write_wav(args.out, samples, rate)
+            return 0
         if args.action.startswith('scene-'):
             import scene_import
             if args.action == 'scene-import':
@@ -252,6 +275,7 @@ metadata-export writes all provenance pages as one JSON document to stdout. meta
                           scenes=scene_import.list_scenes())
             report['room_hours'] = room_hours.inspect()       # worked out here: clock and time zone only
             report['room_scores'] = score_report()
+            report['arrival'] = arrival_report(report.get('arrival'))
             print(json.dumps(report, ensure_ascii=False))
             return 0
         params = {'room_id': args.value} if args.action == 'enter' else {'name': args.value} if args.action == 'save' else {'minutes': float(args.value)} if args.action == 'quiet' and args.value else {}
@@ -268,11 +292,14 @@ LAYER_ACTIONS = ('pause', 'play', 'toggle', 'stop', 'next')
 
 def video_arguments(value=None):
     """`video` shows the room's video (JSON, null when none), `video URL` watches a public YouTube video
-    with sound, `video stop` closes it. Pause and play are the room's transport (toggle, pause, play)."""
+    with sound, `video stop` closes it, `video pop-out` and `video bring-back` move it between its own window and
+    the main window. Pause and play are the room's transport (toggle, pause, play)."""
     if value is None:
         return 'inspect', {}
     if value == 'stop':
         return 'video', {'action': 'stop'}
+    if value in ('pop-out', 'bring-back'):
+        return 'video', {'action': 'placement', 'placement': 'popped' if value == 'pop-out' else 'window'}
     import player_core
     try:   # refused here, before anything is queued: the controller would only report it later
         url = player_core.youtube_video_url(value) if len(value) <= 2048 else None
