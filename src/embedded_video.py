@@ -237,6 +237,9 @@ class EmbeddedPlayer(GObject.Object):
         if texture is not None and not self._closing and self.visible:
             self.paintable.show(texture)
             self.shown += 1
+        elif texture is not None:
+            with self._lock:
+                self.replaced += 1      # drawn, then hidden or closed before it could show: a dropped frame
         return False
 
     # ---- GTK thread --------------------------------------------------------------------------
@@ -322,6 +325,8 @@ class EmbeddedPlayer(GObject.Object):
                     continue
                 if name == 'frame-drop-count':
                     self._dropped = int(value or 0)
+                    if self._dropped < self._drop_base:
+                        self._drop_base = 0     # mpv started counting again (a new file): count from zero
                     continue
                 if name == 'time-pos':
                     self._clock = (value, time.monotonic()) if value is not None else None
@@ -429,6 +434,8 @@ class EmbeddedPlayer(GObject.Object):
         return position + (time.monotonic() - seen if not self.state.get('pause') else 0.)
 
     def command(self, *args):
+        if self._closing:
+            return
         try:
             self.mpv.command_async(*args)
         except libmpv.Error:
@@ -441,6 +448,8 @@ class EmbeddedPlayer(GObject.Object):
         self.command('seek', '%.3f' % max(0., seconds), 'absolute')
 
     def set_volume(self, value):
+        if self._closing:
+            return
         try:
             self.mpv.set_async('volume', '%.1f' % float(value))
         except libmpv.Error:

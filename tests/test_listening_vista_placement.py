@@ -120,6 +120,22 @@ class VistaPlacement(unittest.TestCase):
         self.assertEqual(self.controller.settings['video_placement'], 'window')
         self.assertEqual(self.controller.video['placement'], 'window')
 
+    def test_a_vista_window_closed_under_watch_pops_out_again_when_watch_ends(self):
+        # The vista is popped, Watch starts with the setting at popped, the listener closes the vista's window:
+        # the session records the vista back in the window, so Watch's end is a real change (popped again).
+        self.backend.vista = {'status': 'Playing', 'embedded': True, 'view': 'window'}
+        with mock.patch.object(self.controller, '_place_popped_vista'):    # no Hyprland here
+            self.place('popped')
+            self.assertEqual(self.backend.vista['view'], 'popped')
+            self.watch()
+            self.controller.place_vista_only('window')      # Vista.popped_closed under Watch (target vista)
+            self.assertEqual(self.backend.vista_moves[-1], 'window')
+            self.assertEqual(self.controller.settings['video_placement'], 'popped', 'the remembered placement stays')
+            self.assertEqual(self.controller.video['placement'], 'popped', 'the video did not move')
+            self.controller.stop_video()
+        self.assertEqual(self.backend.vista_moves[-1], 'popped')
+        self.assertEqual(self.backend.vista['view'], 'popped')
+
     def test_settings_take_the_values_flat_too(self):
         import session_service
         service = session_service.Service(self.controller)
