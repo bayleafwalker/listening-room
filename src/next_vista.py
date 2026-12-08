@@ -225,9 +225,13 @@ class Vista:
         if self.popped is None:
             return False
         self.apply('window')
-        # Under Watch the placement action moves the video: the vista just comes back here then.
-        if self.playing() and not self.window.watching.playing():
-            self.window.command('video', {'action': 'placement', 'placement': 'window'}, urgent=True)
+        if self.playing():
+            # The session's request must match where the vista is, or its next request (the same value as
+            # before) would be no change to the player. Under Watch only the vista's own placement is recorded.
+            arguments = {'action': 'placement', 'placement': 'window'}
+            if self.window.watching.playing():
+                arguments['target'] = 'vista'
+            self.window.command('video', arguments, urgent=True)
         return False
 
     def _close_popped(self):

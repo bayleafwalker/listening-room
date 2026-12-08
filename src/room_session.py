@@ -1990,6 +1990,25 @@ class Controller:
         self._changed()
         return {'message': 'Stopped watching', 'resume_offer': offer, 'errors': {'video': error} if error else {}}
 
+    def place_vista_only(self, value):
+        """The window moved the vista on its own (its popped window was closed under Watch): record where it is,
+        so the player's request matches it and the next move (when Watch ends, or Pop out) is a real change.
+        The remembered placement and the video stay as they are."""
+        if value not in VIDEO_PLACEMENTS:
+            raise SessionError('Choose a vista placement: window or popped')
+        mover = getattr(self.backend, 'set_vista_placement', None)
+        if mover is not None:
+            try:
+                mover(value)
+            except (OSError, ValueError, hub.HubError) as error:
+                raise SessionError(str(error)) from None
+        picture = (self.live or {}).get('picture')
+        if isinstance(picture, dict) and picture.get('embedded'):
+            picture['view'] = value
+        self._changed()
+        return {'message': 'Vista back in the window' if value == 'window' else 'Vista popped out',
+                'placement': value, 'moved': 'vista'}
+
     def place_video(self, value):
         """Move the playing video between the main window and its own window ('toggle' flips it). The stream is
         not reopened: the window moves the same picture. The choice is remembered as ``video_placement``."""
@@ -3153,13 +3172,16 @@ class Controller:
 
     # Start opens a window (seconds): it is queued. Stop, and anything else, answers at once.
     @action('video', immediate=lambda args: args.get('action') != 'start',
-            args={'action': 'text', 'url': 'text', 'name': 'text', 'placement': 'text', 'position': 'number'})
+            args={'action': 'text', 'url': 'text', 'name': 'text', 'placement': 'text', 'position': 'number',
+                  'target': 'text'})
     def _act_video(self, args):
         if args.get('action') == 'start':
             return self.start_video(args)
         if args.get('action') == 'stop':
             return self.stop_video()
         if args.get('action') == 'placement':
+            if args.get('target') == 'vista':
+                return self.place_vista_only(args.get('placement'))
             return self.place_video(args.get('placement'))
         if args.get('action') == 'seek':
             return self.seek_video(args.get('position'))

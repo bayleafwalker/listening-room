@@ -247,6 +247,20 @@ class Vista(unittest.TestCase):
         self.assertIsNone(ambience.state('ambience'))
         self.assertTrue(pump(lambda: self.player.scene is None))
 
+    def test_the_request_after_a_local_move_is_a_real_change(self):
+        # Writing the request's current value raises no event: after the window moved on its own (its popped window
+        # closed) the session records 'window', so the next 'popped' reaches the window.
+        self.start(str(self.clip))
+        ambience.place_video('popped', 'ambience')
+        self.assertTrue(pump(lambda: self.placements[-1:] == ['popped']))
+        self.player.move('popped')
+        self.player.move('window')                          # the popped window was closed
+        ambience.place_video('window', 'ambience')          # what Vista.popped_closed tells the session
+        pump(lambda: False, .3)
+        ambience.place_video('popped', 'ambience')          # Watch ended with the setting at popped
+        self.assertTrue(pump(lambda: self.placements[-1:] == ['popped'] and len(self.placements) == 2),
+                        self.placements)
+
     def test_a_vista_from_a_link_plays_in_the_window_player(self):
         link = {'id': 'pasted-link', 'name': 'Harbour', 'url': self.clip.as_uri()}     # a link: not Now's scene
         with mock.patch.object(ambience, 'source', return_value=link):
