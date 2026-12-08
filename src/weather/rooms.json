@@ -1,5 +1,5 @@
 {
- "_about": "Open air and coarse depth for the built-in paintings, in painting units (0..1 across, 0..1 down). scripts/weather-masks.py derives the maps; see its docstring. Rooms not listed have no open air: Velvet circuit is a windowless lounge (its glass doors are frosted), and Midnight library's and Night drive's windows already show rain.",
+ "_about": "Open air and coarse depth for the built-in paintings, in painting units (0..1 across, 0..1 down). scripts/weather-masks.py derives the maps; see its docstring. Rooms not listed have no open air: Velvet circuit is a windowless lounge (its glass doors are frosted), and Midnight library's window already shows rain.",
  "after-hours": {
   "open": [
    [
@@ -293,19 +293,6 @@
      ]
     ],
     "width": 0.026
-   },
-   {
-    "points": [
-     [
-      0.711,
-      0.58
-     ],
-     [
-      0.711,
-      0.74
-     ]
-    ],
-    "width": 0.023
    }
   ],
   "depth": {
@@ -744,6 +731,125 @@
     [
      1,
      0.2
+    ]
+   ]
+  }
+ },
+ "night-drive": {
+  "open": [
+   [
+    [
+     0.626,
+     0.0
+    ],
+    [
+     1.0,
+     0.0
+    ],
+    [
+     1.0,
+     0.57
+    ],
+    [
+     0.445,
+     0.57
+    ],
+    [
+     0.445,
+     0.548
+    ],
+    [
+     0.383,
+     0.548
+    ],
+    [
+     0.383,
+     0.163
+    ],
+    [
+     0.598,
+     0.081
+    ]
+   ],
+   [
+    [
+     0.335,
+     0.218
+    ],
+    [
+     0.335,
+     0.495
+    ],
+    [
+     0.259,
+     0.495
+    ],
+    [
+     0.259,
+     0.345
+    ],
+    [
+     0.267,
+     0.338
+    ]
+   ]
+  ],
+  "solid": [
+   [
+    [
+     0.958,
+     0.32
+    ],
+    [
+     1.0,
+     0.32
+    ],
+    [
+     1.0,
+     0.6
+    ],
+    [
+     0.958,
+     0.6
+    ]
+   ]
+  ],
+  "bars": [
+   {
+    "points": [
+     [
+      0.905,
+      0.28
+     ],
+     [
+      0.905,
+      0.57
+     ]
+    ],
+    "width": 0.006
+   }
+  ],
+  "depth": {
+   "rows": [
+    [
+     0,
+     1.0
+    ],
+    [
+     0.4,
+     1.0
+    ],
+    [
+     0.45,
+     0.92
+    ],
+    [
+     0.52,
+     0.85
+    ],
+    [
+     0.575,
+     0.75
     ]
    ]
   }

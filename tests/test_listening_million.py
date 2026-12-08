@@ -256,7 +256,7 @@ class WeatherTests(unittest.TestCase):
     def test_no_weather_where_the_scene_already_shows_rain(self):
         import room_weather
         import visual_scenes
-        for room in ('room-midnight-library', 'room-night-drive'):
+        for room in ('room-midnight-library',):
             self.assertIn('rain', [effect['kind'] for effect in visual_scenes.SCENES[room]['effects']])
             self.assertEqual(room_hours.sky_regions(room), [], room)
             # Their windows get no authored open air at all.

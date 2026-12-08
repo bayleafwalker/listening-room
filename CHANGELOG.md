@@ -17,6 +17,8 @@ All notable changes are recorded here. The format follows
   release's maps (`src/bundled_scenes/long-chant-ritual/{sky,envelope,depth}.png`), so its weather falls
   only in its open sky. A scene without a sky map uses its authored fallback or has no weather (never its
   whole envelope); release maps are worked at 1920 px wide however large they ship.
+- Night drive gets weather in its open sky, hills and road (it is a roadside stop after rain, with no rain
+  falling); Midnight library, whose window shows rain, and windowless Velvet circuit stay without.
 - The weather's particle ceiling is set by a frame budget (4 ms of the window's thread per frame at
   3440×1440, 20 frames a second) instead of 60. The hour layer's status reports the particles simulated
   and drawn and where the maps came from. The frame clock starts as soon as the hour brings weather, not

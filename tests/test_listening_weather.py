@@ -21,8 +21,8 @@ from PIL import Image  # noqa: E402
 import room_hours  # noqa: E402
 import room_weather  # noqa: E402
 
-ROOMS = ('room-after-hours', 'room-atomic-lounge', 'room-finnish-discoveries', 'room-northern-quiet',
-         'room-wizard-valley', 'scene-long-chant-ritual')
+ROOMS = ('room-after-hours', 'room-atomic-lounge', 'room-finnish-discoveries', 'room-night-drive',
+         'room-northern-quiet', 'room-wizard-valley', 'scene-long-chant-ritual')
 
 
 def plain_maps(depth=None, light=None, name='plain'):
@@ -45,7 +45,7 @@ class MapsTests(unittest.TestCase):
             self.assertIsNotNone(maps, view)
             self.assertTrue(.02 < float((maps.open > 0).mean()) < .8, view)
             self.assertIsNotNone(maps.light, view)
-        for view in ('room-velvet-circuit', 'room-midnight-library', 'room-night-drive', 'moonlit-lake', None):
+        for view in ('room-velvet-circuit', 'room-midnight-library', 'moonlit-lake', None):
             self.assertIsNone(room_weather.maps_for(view), view)
 
     def test_layer_masks_never_reach_past_the_open_air(self):
