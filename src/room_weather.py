@@ -32,6 +32,7 @@ import json
 import math
 import os
 from pathlib import Path
+import threading
 
 
 class _LazyNumpy:
@@ -73,9 +74,6 @@ MIN_SHOWN = {'snow': 150, 'leaves': 70, 'petals': 70}
 SIMULATED_LIMIT = 3        # particles behind masks cost about 0.5 us of arithmetic each; at most 3x the ceiling
 EXPOSURE_S = 1 / 20                # motion blur: a streak covers one frame of travel
 FIREFLY_MAX_HZ = 0.8
-# A particle that comes into view below the top of the open air (from behind a mullion, a branch, the frame's
-# side) fades in over this long instead of appearing at once (criterion 5), read from ENTRY_SAMPLES points of
-# its path over that time.
 GUST_FADE_S = 1.0          # a particle the gusts bring or take fades in or out over this long
 GUST_WINDOW_S = 2.0        # read back this far (twice the fade, so a fade under way is seen from its start)
 GUST_SAMPLES = 40
@@ -147,7 +145,8 @@ class Maps:
         return self._cached[key]
 
     def layer_mask(self, index):
-        """open x visible(layer depth), its edge pulled 1 px inside the open map and softened (never wider)."""
+        """open x visible(layer depth), its edge pulled 1 px inside the open map and softened (never wider):
+        uint8, 255 fully open (a quarter of a float mask's memory, kept for every layer of every cached view)."""
         return self._memo(('mask', index), lambda: self._layer_mask(index))
 
     def _layer_mask(self, index):
@@ -161,7 +160,7 @@ class Maps:
         for dy in range(3):              # 3x3 erosion: one pixel inside every edge
             for dx in range(3):
                 np.minimum(mask, edged[dy:dy + h, dx:dx + w], out=mask)
-        return np.asarray(Image.fromarray(mask).filter(ImageFilter.BoxBlur(1)), dtype=np.float32) / 255.0
+        return np.asarray(Image.fromarray(mask).filter(ImageFilter.BoxBlur(1)), dtype=np.uint8)
 
     def mask_of(self, index):
         """The first layer whose mask is the same as this one's, so layers that share a mask are drawn through
@@ -334,20 +333,25 @@ def scene_maps(directory, name='', painting=None):
 
 
 _MAPS = {}
+_MAPS_LOCK = threading.Lock()      # the window builds weather on a worker thread while its own thread reads
+MAPS_KEPT = 4
 
 
 def maps_for(view_id):
     """The weather maps for a view id ('room-after-hours', 'scene-long-chant-ritual'), or None. Found maps
     are kept; None is not, so a scene imported while the app runs gets its weather."""
     view_id = view_id or ''
-    if view_id not in _MAPS:
-        maps = _find_maps(view_id)
-        if maps is None:
-            return None
-        if len(_MAPS) >= 8:
-            _MAPS.pop(next(iter(_MAPS)))
-        _MAPS[view_id] = maps
-    return _MAPS[view_id]
+    with _MAPS_LOCK:
+        found = _MAPS.get(view_id)
+    if found is not None:
+        return found
+    maps = _find_maps(view_id)          # outside the lock: it reads and derives maps for a while
+    if maps is None:
+        return None
+    with _MAPS_LOCK:
+        while len(_MAPS) >= MAPS_KEPT:
+            del _MAPS[next(iter(_MAPS))]
+        return _MAPS.setdefault(view_id, maps)
 
 
 def _find_maps(view_id):
@@ -765,7 +769,7 @@ def render_layer(weather, t, size, box=None, light=None):
             region = layer[y0 + sy0:y0 + sy1, x0 + sx0:x0 + sx1]
             region *= (1 - patch[..., 3:4])
             region += patch
-        mask = Image.fromarray(np.round(weather.maps.layer_mask(index) * 255).astype(np.uint8))
+        mask = Image.fromarray(weather.maps.layer_mask(index))
         full = np.zeros((h, w), np.float32)
         left, top = int(round(bx)), int(round(by))
         mw, mh = max(1, int(round(bw))), max(1, int(round(bh)))

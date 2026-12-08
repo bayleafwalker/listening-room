@@ -12,6 +12,7 @@ import functools
 import math
 import os
 from pathlib import Path
+import threading
 
 import room_weather
 
@@ -290,6 +291,7 @@ def _view_id(room_id):
 
 
 _WEATHER = {}
+_WEATHER_LOCK = threading.Lock()   # built on the window's worker thread, read on its own
 
 
 def weather_for(view_id, kind):
@@ -299,12 +301,15 @@ def weather_for(view_id, kind):
     if maps is None:
         return None
     key = (view_id, kind, id(maps))
-    if key not in _WEATHER:
-        if len(_WEATHER) >= 8:
-            _WEATHER.pop(next(iter(_WEATHER)))
-        weather = room_weather.Weather(maps, kind)
-        _WEATHER[key] = weather if weather.count else None
-    return _WEATHER[key]
+    with _WEATHER_LOCK:
+        if key in _WEATHER:
+            return _WEATHER[key]
+    weather = room_weather.Weather(maps, kind)
+    weather = weather if weather.count else None
+    with _WEATHER_LOCK:
+        while len(_WEATHER) >= 4 * room_weather.MAPS_KEPT:
+            del _WEATHER[next(iter(_WEATHER))]
+        return _WEATHER.setdefault(key, weather)
 
 
 def cover_rect(image_w, image_h, widget_w, widget_h, focal=(.5, .42)):

@@ -4,10 +4,12 @@ The outcome's acceptance oracles are test_listening_o20w_oracles.py; these pin t
 reproducible maps, depth layers, shared wind, sway, tumbling, local light, entries and gusts,
 release maps, and the frame budget.
 """
+import io
 import math
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -59,8 +61,8 @@ class MapsTests(unittest.TestCase):
         row, col = int(.38 * maps.height), int(.6 * maps.width)
         self.assertGreater(maps.open[row, col], 0)
         self.assertEqual(maps.layer_mask(0)[row, col], 0)
-        self.assertGreater(maps.layer_mask(2)[row, col], .9)
-        self.assertGreater(maps.layer_mask(0)[int(.1 * maps.height), col], .9)      # the sky is farther still
+        self.assertGreater(maps.layer_mask(2)[row, col], 230)
+        self.assertGreater(maps.layer_mask(0)[int(.1 * maps.height), col], 230)      # the sky is farther still
 
     def test_painting_box_places_a_painting_as_the_render_and_import_do(self):
         self.assertEqual(room_weather.painting_box(1440, 810, 1672 / 941), (0.0, 0.0, 1440.0, 810.0))
@@ -238,6 +240,94 @@ class BudgetTests(unittest.TestCase):
                 for t in np.linspace(0, 90, 19):
                     drawn = sum(len(items) for _, items in weather.records(t, (0, 0, 3440, 1440)))
                     self.assertLessEqual(drawn, room_weather.ceiling(kind), (view, kind, t))
+
+
+class WindowLayerTests(unittest.TestCase):
+    """The hour layer's bookkeeping (next_hours.HoursLayer) without a window: its worker, its answers, its timer."""
+
+    def layer(self, view_id='room-after-hours'):
+        import next_hours
+        layer = next_hours.HoursLayer.__new__(next_hours.HoursLayer)
+        layer.__dict__.update(view_id=view_id, building=None, built=(None, None, 0.0), refreshed=0, drawn=0,
+                              enabled=True, motion=True, due=0.0, clock=0)
+        layer.refresh = lambda: setattr(layer, 'refreshed', layer.refreshed + 1)
+        layer.queue_draw = lambda: None
+        return next_hours, layer
+
+    def build_now(self, next_hours, layer, view_id):
+        """Runs _build's worker and its idle answer at once, on this thread."""
+        class Now:
+            def __init__(self, target, **_):
+                self.target = target
+
+            def start(self):
+                self.target()
+        with patch.object(next_hours.threading, 'Thread', Now), \
+                patch.object(next_hours.GLib, 'idle_add', lambda fn, *args: fn(*args)):
+            layer._build(view_id)
+
+    def test_a_failing_build_still_answers_and_frees_the_view(self):
+        next_hours, layer = self.layer()
+        with patch.object(room_hours, 'weather_for', side_effect=RuntimeError('boom')), \
+                patch('sys.stderr', new=io.StringIO()) as err:
+            self.build_now(next_hours, layer, 'room-after-hours')
+        self.assertIsNone(layer.building)
+        self.assertEqual(layer.built[:2], ('room-after-hours', None))
+        self.assertEqual(layer.refreshed, 1)
+        self.assertIn('boom', err.getvalue())
+
+    def test_an_answer_for_a_view_left_since_is_dropped(self):
+        next_hours, layer = self.layer('room-northern-quiet')
+        layer.building = 'room-after-hours'
+        next_hours.HoursLayer._built(layer, 'room-after-hours', {'snow': object()})
+        self.assertIsNone(layer.building)
+        self.assertEqual(layer.built, (None, None, 0.0))
+        self.assertEqual(layer.refreshed, 0)
+
+    def test_a_view_without_maps_is_asked_again_after_a_while(self):
+        import next_hours
+        layer = next_hours.HoursLayer.__new__(next_hours.HoursLayer)
+        layer.__dict__.update(view_id='scene-not-yet-imported', building=None, enabled=True, motion=True, drawn=0,
+                              built=('scene-not-yet-imported', None, time.monotonic()))
+        asked = []
+        layer._build = asked.append
+        layer._schedule = lambda: None
+        layer.refresh()
+        self.assertEqual(asked, [])                                   # answered just now: no weather, no retry
+        layer.built = ('scene-not-yet-imported', None, time.monotonic() - next_hours.RETRY_S)
+        layer.refresh()
+        self.assertEqual(asked, ['scene-not-yet-imported'])
+        layer.motion = False                                          # nothing would be drawn: nothing is built
+        layer.refresh()
+        self.assertEqual(asked, ['scene-not-yet-imported'])
+
+    def test_the_frame_timer_keeps_its_schedule(self):
+        next_hours, layer = self.layer()
+        timers = []
+        with patch.object(next_hours.GLib, 'timeout_add', lambda ms, fn, arg: timers.append(ms) or 7):
+            now = time.monotonic()
+            layer.due = now                     # on time: the next frame is one frame on
+            next_hours.HoursLayer._tick(layer)
+            layer.due = now - .015              # 15 ms late: the next comes 15 ms sooner
+            next_hours.HoursLayer._tick(layer)
+            layer.due = now - .5                # far behind: half a frame on, never a burst
+            next_hours.HoursLayer._tick(layer)
+        frame = next_hours.FRAME_MS
+        self.assertAlmostEqual(timers[0], frame, delta=3)
+        self.assertAlmostEqual(timers[1], frame - 15, delta=3)
+        self.assertAlmostEqual(timers[2], frame / 2, delta=3)
+        self.assertEqual(layer.clock, 7)
+
+    def test_layers_with_the_same_mask_share_one(self):
+        maps = plain_maps()                                          # one depth everywhere: every mask the same
+        self.assertEqual([maps.mask_of(i) for i in range(len(room_weather.LAYERS))], [0, 0, 0, 0])
+        rows = np.repeat(np.linspace(.9, .05, 8)[:, None], 8, axis=1).astype(np.float32)   # far at the top
+        maps = plain_maps(depth=rows, name='graded')
+        same = [maps.mask_of(i) for i in range(len(room_weather.LAYERS))]
+        self.assertEqual(same[0], 0)
+        self.assertEqual(len(set(same)), len(room_weather.LAYERS))
+        for i, j in enumerate(same):
+            np.testing.assert_array_equal(maps.layer_mask(i), maps.layer_mask(j))
 
 
 if __name__ == '__main__':

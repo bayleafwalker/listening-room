@@ -10,8 +10,10 @@ recomputed at most once a minute. A view's weather (every kind, for any season) 
 thread when the view changes, and drawn once it is ready.
 """
 from collections import OrderedDict
+import sys
 import threading
 import time
+import traceback
 
 import gi
 gi.require_version('Gtk', '4.0')
@@ -23,6 +25,7 @@ from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk
 import room_hours
 import room_weather
 
+RETRY_S = 60           # a view without weather maps (a scene still being imported) is asked again this often
 FRAME_MS = 50          # 20 frames a second; streaks carry the motion between frames (room_weather.EXPOSURE_S)
 _SPRITES = OrderedDict()   # sprite key -> Gdk.Texture, least recently used first
 SPRITE_CACHE = 4096        # 32x32 RGBA each: 16 MB at most
@@ -48,7 +51,7 @@ def _mask(maps, index):
     if found is None or found[0] is not maps:
         if len(_MASKS) > 16:
             _MASKS.clear()
-        mask = (maps.layer_mask(index) * 255 + .5).astype('uint8')
+        mask = maps.layer_mask(index)
         texture = Gdk.MemoryTexture.new(maps.width, maps.height, Gdk.MemoryFormat.A8, GLib.Bytes.new(mask.tobytes()), maps.width)
         found = _MASKS[(id(maps), index)] = (maps, texture)
     return found[1]
@@ -82,7 +85,7 @@ class HoursLayer(Gtk.Widget):
         self.computed = 0.0
         self.kind = None
         self.weather = None                 # room_weather.Weather in this view's open air, or None
-        self.built = (None, None)           # (view id, {kind: Weather or None}) once built off the GTK thread
+        self.built = (None, None, 0.0)      # (view id, {kind: Weather} or None without maps, when) once built
         self.building = None                # the view id being built
         self.drawn = 0                      # particles drawn in the last frame
         self.started = time.monotonic()
@@ -110,14 +113,15 @@ class HoursLayer(Gtk.Widget):
         self.state = room_hours.state(now)
         self.computed = time.monotonic()
         self.kind = room_hours.weather(self.state['season'], self.state['phase'])
-        view, kinds = self.built
+        view, kinds, when = self.built
         if not self.view_id or not self.kind:
             self.weather = None
-        elif view == self.view_id:
-            self.weather = kinds.get(self.kind)
+        elif view == self.view_id and (kinds is not None or time.monotonic() - when < RETRY_S):
+            self.weather = (kinds or {}).get(self.kind)
         else:
             self.weather = None
-            self._build(self.view_id)
+            if self.enabled and self.motion:        # nothing to draw otherwise: build when it is wanted
+                self._build(self.view_id)
         if self.weather is None:
             self.drawn = 0
         self._schedule()            # the hour may have brought weather (or taken it): start or stop the clock
@@ -129,16 +133,25 @@ class HoursLayer(Gtk.Widget):
         self.building = view_id
 
         def work():
-            kinds = {kind: room_hours.weather_for(view_id, kind) for kind in room_weather.KINDS}
+            # Always answers, so a failure never leaves the view waiting: None is "no weather here (yet)".
+            try:
+                if room_weather.maps_for(view_id) is None:
+                    kinds = None
+                else:
+                    kinds = {kind: room_hours.weather_for(view_id, kind) for kind in room_weather.KINDS}
+            except Exception:   # noqa: BLE001 - weather is decoration; never fail the window for it
+                print('listening-room: weather for %s failed\n%s' % (view_id, traceback.format_exc()), file=sys.stderr)
+                kinds = None
             GLib.idle_add(HoursLayer._built, self, view_id, kinds)
         threading.Thread(target=work, name='weather-%s' % view_id, daemon=True).start()
 
     @staticmethod
     def _built(layer, view_id, kinds):
+        """A worker's answer, on the GTK thread; one for a view the layer has left since is dropped."""
         if layer.building == view_id:
             layer.building = None
         if view_id == layer.view_id:
-            layer.built = (view_id, kinds)
+            layer.built = (view_id, kinds, time.monotonic())
             layer.refresh()
         return False
 
