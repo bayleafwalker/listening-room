@@ -15,6 +15,23 @@ All notable changes are recorded here. The format follows
   tokens are refused on the LAN listener. Requests are rate-limited (`429` with `Retry-After`), and client secrets
   are read only from the environment. The listener is off unless you start it, and nothing publishes it for you.
 
+### Changed
+- Watch plays the video in the main window: Now shows it above the room's title with Play/Pause, a seek
+  bar, Volume, Stop and Pop out. Pop out (Ctrl+Shift+P) moves the same playback into its own window
+  without restarting it or interrupting its sound; Bring back, the same key, or closing that window puts
+  it back in the main window, still playing. The placement is remembered between videos and launches
+  (Preferences > Scene and motion > Video placement). Nothing is drawn while the video is not on screen
+  (another page, a hidden window); its sound plays on.
+- A room's vista shows in the main window too, never in a separate "Vista" player window unless you pop
+  it out. A local vista is Now's own scene (decoded once); a vista from a link plays in the window's own
+  player above the room's title. Both have the same controls and Pop out / Bring back (Ctrl+Shift+P when
+  no video plays). Watch and the vista share one placement, Preferences > Scene and motion > Video
+  placement; while Watch runs only the video moves, and the vista takes the placement when Watch ends. The scene placement (Workspace 9, Here, On top, Small) now places the popped-out vista window.
+- With no video playing, `listening-roomctl video pop-out` and `video bring-back` move the vista; the
+  picture layer reports `view` (`window` or `popped`), `embedded` and `source` (`scene` or `player`).
+- `listening-roomctl video pop-out` and `video bring-back` move the playing video; `inspect` reports its
+  `placement` (`window` or `popped`), `position`, `rendering`, `frames` and the last move's cost.
+
 ## [2.12.0] - 2026-12-06
 
 ### Added

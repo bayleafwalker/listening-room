@@ -98,6 +98,8 @@
               p.gobject-introspection
               p.wrapGAppsHook4
             ];
+            # Watch plays in the window through libmpv (embedded_video), as in the package.
+            LISTENING_LIBMPV = "${p.mpv.unwrapped or p.mpv}/lib/libmpv.so.2";
             # The package's own GStreamer plugins: the suites and acceptance play scene
             # loops like the installed window (the setup hook sets GST_PLUGIN_SYSTEM_PATH_1_0).
             buildInputs = [

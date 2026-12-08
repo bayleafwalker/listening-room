@@ -169,6 +169,9 @@ def output_choices(outputs, preferred):
     return labels, names, names.index(preferred) if preferred in names else 0
 
 
+VIDEO_PLACEMENT_WORDS = {'window': 'In this window', 'popped': 'Popped out'}
+
+
 def placement_words():
     return [label for _key, label in next_model.PLACEMENTS]
 
@@ -902,14 +905,21 @@ class PreferencesDialog(Adw.PreferencesDialog):
         scene = Adw.PreferencesGroup(title='New rooms', description=(
             'Defaults for the scene each room opens with. A room change keeps this session’s own choices.'))
         self.placement_row = Adw.ComboRow(title='Default placement', model=Gtk.StringList.new(placement_words()))
-        if not next_model.hyprland():
-            self.placement_row.set_subtitle(next_model.NO_HYPRLAND)
+        self.placement_row.set_subtitle(next_model.NO_HYPRLAND if not next_model.hyprland()
+                                        else 'Where a popped-out vista window opens.')
         self.placement_row.connect('notify::selected', self.placement_chosen)
         scene.add(self.placement_row)
         self.display_row = Adw.ComboRow(title='Preferred display', model=Gtk.StringList.new(['Current display']))
         self.display_row.connect('notify::selected', self.display_chosen)
         scene.add(self.display_row)
         page.add(scene)
+        video = Adw.PreferencesGroup(title='Video')
+        self.video_row = Adw.ComboRow(title='Video placement', model=Gtk.StringList.new(list(VIDEO_PLACEMENT_WORDS.values())),
+                                      subtitle='Where Watch and a room’s vista play: in this window, or popped out into '
+                                               'their own window. Pop out and Bring back (Ctrl+Shift+P) change it.')
+        self.video_row.connect('notify::selected', self.video_placement_chosen)
+        video.add(self.video_row)
+        page.add(video)
         motion = Adw.PreferencesGroup(title='Motion')
         self.moving_switch = Adw.SwitchRow(title='Moving picture',
                                           subtitle='Play the reviewed scene loop instead of still art.')
@@ -967,6 +977,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.updating = True
         try:
             self.placement_row.set_selected(placement_index(settings.get('placement', '9')))
+            keys = list(VIDEO_PLACEMENT_WORDS)
+            current = settings.get('video_placement', 'window')
+            self.video_row.set_selected(keys.index(current) if current in keys else 0)
             self.moving_switch.set_active(not settings.get('still', False))
             self.reduced_switch.set_active(bool(settings.get('reduced_motion')))
             self.living_switch.set_active(bool(settings.get('living_light', True)))
@@ -1006,6 +1019,16 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.display_row.set_sensitive(len(names) > 1)
         self.display_row.set_subtitle('' if len(names) > 1 else 'No extra displays found; the current one is used.')
         self.updating = False
+
+    def video_placement_chosen(self, *_):
+        if self.updating:
+            return
+        keys = list(VIDEO_PLACEMENT_WORDS)
+        chosen = keys[self.video_row.get_selected()] if self.video_row.get_selected() < len(keys) else 'window'
+        previous = self.settings().get('video_placement', 'window')
+        if chosen != previous:
+            self.apply_settings({'video_placement': chosen}, 'Video and vistas play ' + VIDEO_PLACEMENT_WORDS[chosen].lower(),
+                                {'video_placement': previous})
 
     def placement_chosen(self, *_):
         if self.updating:

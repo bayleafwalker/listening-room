@@ -174,7 +174,7 @@ def arrival_report(known):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog='''Transport: toggle, pause and play act on the whole room, as the window's Play/Pause, MPRIS and the media keys do (pause is quiet; play resumes exactly what room pause paused, or every paused layer, or enters the room again).
 music and ambience take pause, play, toggle, stop or next and act on that layer alone; a layer paused on its own stays paused when the room resumes.
-Video: video shows the room's watched video (JSON, null when none); video URL watches a public YouTube video with sound in its own window (the room pauses); video stop closes it. The room transport pauses and resumes the video with the room, and leave stops it.
+Video: video shows the room's watched video (JSON, null when none); video URL watches a public YouTube video with sound in the main window (the room pauses); video stop closes it; video pop-out and video bring-back move it between its own window and the main window (with no video playing they move the room's vista when it shows in the window). The room transport pauses and resumes the video with the room, and leave stops it.
 cancel stops a room that is still connecting; the room before it stays as it was.
 Metadata: metadata-list shows a bounded preview; metadata-jobs reports progress.
 metadata-enrich accepts {"reference": {"provider": "jellyfin", "type": "Audio", "id": "TRACK_ID"}}.
@@ -292,11 +292,14 @@ LAYER_ACTIONS = ('pause', 'play', 'toggle', 'stop', 'next')
 
 def video_arguments(value=None):
     """`video` shows the room's video (JSON, null when none), `video URL` watches a public YouTube video
-    with sound, `video stop` closes it. Pause and play are the room's transport (toggle, pause, play)."""
+    with sound, `video stop` closes it, `video pop-out` and `video bring-back` move it between its own window and
+    the main window. Pause and play are the room's transport (toggle, pause, play)."""
     if value is None:
         return 'inspect', {}
     if value == 'stop':
         return 'video', {'action': 'stop'}
+    if value in ('pop-out', 'bring-back'):
+        return 'video', {'action': 'placement', 'placement': 'popped' if value == 'pop-out' else 'window'}
     import player_core
     try:   # refused here, before anything is queued: the controller would only report it later
         url = player_core.youtube_video_url(value) if len(value) <= 2048 else None
