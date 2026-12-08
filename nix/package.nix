@@ -42,6 +42,7 @@ let
     ps.pycairo
     ps.pillow
     ps.pyyaml
+    ps.numpy # the spatial presentation of the sound beds (render_atmospheres.py)
   ]);
   python = python3.withPackages (ps: [
     ps.pygobject3
@@ -52,6 +53,7 @@ let
     ps.onnxruntime
     ps.librosa
     ps.soundfile
+    ps.segno # the QR code of "Continue on phone"
   ]);
   # Programs the launchers may start; every entry point gets the same PATH.
   runtimePath = lib.makeBinPath [
@@ -76,6 +78,7 @@ let
       --add-flags "$out/share/listening-hub/${script}" \
       --set LISTENING_HUB_CATALOG "$out/share/listening-hub/catalogue.json" \
       --set LISTENING_HUB_ASSETS "$out/share/listening-hub/assets" \
+      --set LISTENING_LIBMPV "${mpv.unwrapped or mpv}/lib/libmpv.so.2" \
       --set LISTENING_VOICE_MODEL "$out/share/listening-hub/models/voice-instrumental.onnx" \
       --set LISTENING_EMBED_MODEL "$out/share/listening-hub/models/msd-musicnn.onnx" \
       --prefix PATH : "$out/bin:${runtimePath}"
@@ -119,7 +122,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "listening-hub";
-  version = "2.11.0";
+  version = "2.12.0";
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -132,9 +135,11 @@ stdenvNoCC.mkDerivation {
       ../docs/plans/listening-room-accessibility.md   # the O16A oracles read it (the system's screen reader key)
       ../docs/plans/listening-room-mcp.md         # the O18M documentation oracles read the plan, the programme's P4
       ../docs/plans/listening-room-programme.md   # note and the flake's listening-mcp output
+      ../docs/plans/listening-room-public-mcp.md  # the O19O plan oracle reads it
       ../flake.nix
       ../docs/plans/listening-room-arrival.md     # the O16R oracles read its own plan and the programme's P1 note
       ../docs/plans/listening-room-history.md     # the O19H oracles check that their plan travels with them
+      ../docs/plans/listening-room-stations.md    # the O18S oracles read the plan (the interface they call)
     ];
   };
   nativeBuildInputs = [
@@ -180,6 +185,7 @@ stdenvNoCC.mkDerivation {
     export XDG_DATA_DIRS="${gsettings-desktop-schemas}/share/gsettings-schemas/${gsettings-desktop-schemas.name}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
     # Every tests/test_*.py runs unless tests/suites-manual.txt names it; the window suites and
     # station EOF below need their own environment and run after.
+    export LISTENING_LIBMPV="${mpv.unwrapped or mpv}/lib/libmpv.so.2"
     python3 tests/run_suites.py --except test_listening_window_smoke.py test_listening_o10_control.py test_listening_station_eof.py
     # The sandbox has no /etc/dbus-1, so the private bus gets its config explicitly; the test sees
     # it is already isolated (LISTENING_PROBE_ISOLATED) and does not re-execute itself.

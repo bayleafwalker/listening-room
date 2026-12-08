@@ -1,7 +1,8 @@
-"""The MCP service's state directory: hashed tokens, and the stations and rooms composed on the service.
+"""The MCP service's state directory: hashed tokens, the identities enrolled for the public route, and the
+stations and rooms composed on the service.
 
 Every file is JSON, written whole to a temporary file and renamed, under an exclusive lock on `.lock`, so the
-`token` commands (run beside a live service) and the service's own writes never interleave. Readers take no lock:
+`token` and `identity` commands (run beside a live service) and the service's own writes never interleave. Readers take no lock:
 a rename is atomic. The service reads the token store on every request, so a revocation applies to the next one.
 
 Only a SHA-256 of each token is kept. `add_token` returns the token once; nothing here writes or prints it.
@@ -28,6 +29,7 @@ import station_engine
 GRANTS = ('read', 'compose', 'perform', 'configure')
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
 TARGET = re.compile(r'(desktop:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|station:[A-Za-z0-9][A-Za-z0-9._-]{0,99})')
+STATION = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}')
 ITEM_ID = re.compile(r'svc-(station|room)-[0-9a-f]{16}')
 ROOM_TEMPLATES = {recipe['id']: recipe for recipe in room_catalogue.RECIPES}
 
@@ -95,25 +97,37 @@ class Store:
 
     # ------------------------------------------------------------------------------------------- tokens
 
-    def add_token(self, name, grants=(), targets=(), desktop=None):
-        """Issue a token for `name`, replacing any earlier one of that name. Returns (token, public record)."""
+    @staticmethod
+    def _authority(grants, targets):
+        """The grants and perform targets of a client token or an identity, checked and in a fixed order."""
+        unknown = sorted(set(grants) - set(GRANTS))
+        if unknown:
+            raise StoreError('unknown grant %s; choose from %s' % (', '.join(unknown), ', '.join(GRANTS)))
+        bad = [target for target in targets if not TARGET.fullmatch(target)]
+        if bad:
+            raise StoreError('a target is desktop:<session> or station:<id>, not %r' % bad[0])
+        return {'grants': [g for g in GRANTS if g in grants], 'targets': sorted(set(targets))}
+
+    def add_token(self, name, grants=(), targets=(), desktop=None, listener=None):
+        """Issue a token for `name`, replacing any earlier one of that name. Returns (token, public record).
+        `listener` is the list of station ids a listener token may play; an empty list is every station."""
         if not isinstance(name, str) or not NAME.fullmatch(name):
             raise StoreError('a token name is 1-64 letters, digits, dots, dashes or underscores')
-        if desktop is not None:
+        if listener is not None:
+            if grants or targets or desktop is not None:
+                raise StoreError('a listener token plays station streams and carries no grants, targets or session')
+            bad = [station for station in listener if not isinstance(station, str) or not STATION.fullmatch(station)]
+            if bad:
+                raise StoreError('a station id is 1-100 letters, digits, dots, dashes or underscores, not %r' % bad[0])
+            record = {'name': name, 'kind': 'listener', 'stations': sorted(set(listener))}
+        elif desktop is not None:
             if grants or targets:
                 raise StoreError('a desktop token carries no grants or targets')
             if not NAME.fullmatch(desktop):
                 raise StoreError('a desktop session name is 1-64 letters, digits, dots, dashes or underscores')
             record = {'name': name, 'kind': 'desktop', 'session': desktop}
         else:
-            unknown = sorted(set(grants) - set(GRANTS))
-            if unknown:
-                raise StoreError('unknown grant %s; choose from %s' % (', '.join(unknown), ', '.join(GRANTS)))
-            bad = [target for target in targets if not TARGET.fullmatch(target)]
-            if bad:
-                raise StoreError('a target is desktop:<session> or station:<id>, not %r' % bad[0])
-            record = {'name': name, 'kind': 'client', 'grants': [g for g in GRANTS if g in grants],
-                      'targets': sorted(set(targets))}
+            record = dict(self._authority(grants, targets), name=name, kind='client')
         token = secrets.token_urlsafe(32)
         record['created'] = int(time.time())
         with self._write('tokens.json', {}) as tokens:
@@ -124,14 +138,49 @@ class Store:
         with self._write('tokens.json', {}) as tokens:
             if name not in tokens:
                 raise StoreError('no token named %r' % name)
-            tokens[name]['revoked'] = int(time.time())
+            tokens[name]['revoked'] = tokens[name].get('revoked') or int(time.time())
+
+    @staticmethod
+    def handoff_name(session):
+        """The name of a session's handoff token: handoff-<session>, or for a session too long for a token name its
+        first characters and a hash of the whole, so two sessions never share one."""
+        name = 'handoff-' + session
+        return name if NAME.fullmatch(name) else 'handoff-%s-%s' % (session[:39], digest(session)[:16])
+
+    def handoff_token(self, session, station):
+        """Issue the listener token of `session`'s handoff, for `station` alone. It replaces that session's earlier
+        handoff token and nothing else: a token of that name which is not this session's handoff token (an
+        operator's client, desktop or listener token) is left as it is, and StoreError says so."""
+        name, token = self.handoff_name(session), secrets.token_urlsafe(32)
+        record = {'name': name, 'kind': 'listener', 'stations': [station], 'handoff': session,
+                  'created': int(time.time())}
+        with self._write('tokens.json', {}) as tokens:
+            if name in tokens and not self._handoff(tokens[name], session):
+                raise StoreError('a token named %s exists and is not this session\'s handoff token; revoke or '
+                                 'rename it' % name)
+            tokens[name] = dict(record, sha256=digest(token), revoked=None)
+        return token, record
+
+    def revoke_handoff(self, session, issued=None):
+        """Revoke `session`'s handoff token, if it has one. Never touches a token that is not one. With `issued`
+        (the digest of one token) only that token: not the one a later handoff of the session put in its place."""
+        name = self.handoff_name(session)
+        with self._write('tokens.json', {}) as tokens:
+            if self._handoff(tokens.get(name), session) and not tokens[name].get('revoked') \
+                    and issued in (None, tokens[name].get('sha256')):
+                tokens[name]['revoked'] = int(time.time())
+
+    @staticmethod
+    def _handoff(record, session):
+        return isinstance(record, dict) and record.get('kind') == 'listener' and record.get('handoff') == session
 
     def list_tokens(self):
         return [{key: value for key, value in record.items() if key != 'sha256'}
                 for _, record in sorted(self._load('tokens.json', {}).items())]
 
     def token(self, value, kind):
-        """The live record of a token of `kind` ('client' or 'desktop'), or None. Read from disk every time."""
+        """The live record of a token of `kind` ('client', 'desktop' or 'listener'), or None. Read from disk every
+        time."""
         if not value:
             return None
         wanted = digest(value)
@@ -143,18 +192,65 @@ class Store:
             return None
         return found
 
+    def known_token(self, value):
+        """True when `value` is or was a token of this store, of either kind, revoked or not."""
+        wanted = digest(value)
+        return any(isinstance(record, dict) and hmac.compare_digest(str(record.get('sha256', '')), wanted)
+                   for record in self._load('tokens.json', {}).values())
+
     def live(self, sha256):
         """True while the token with this digest is still issued and not revoked (a link stays only that long)."""
         return any(isinstance(record, dict) and record.get('sha256') == sha256 and not record.get('revoked')
                    for record in self._load('tokens.json', {}).values())
 
+    # ------------------------------------------------------------------------------------------- identities
+
+    def add_identity(self, name, resource, subject, grants=(), targets=()):
+        """Enrol the OAuth subject `subject` of the public resource `resource` under `name`, replacing any earlier
+        identity of that name. No credential is involved: the authorization server vouches for the subject."""
+        if not isinstance(name, str) or not NAME.fullmatch(name):
+            raise StoreError('an identity name is 1-64 letters, digits, dots, dashes or underscores')
+        if not isinstance(resource, str) or not NAME.fullmatch(resource):
+            raise StoreError('a resource is named as in the public configuration: 1-64 letters, digits, dots, '
+                             'dashes or underscores')
+        if not isinstance(subject, str) or not 0 < len(subject) <= 255 or not subject.isprintable():
+            raise StoreError('a subject is the token\'s sub: 1-255 printable characters')
+        record = dict(self._authority(grants, targets), name=name, resource=resource, subject=subject,
+                      created=int(time.time()), revoked=None)
+        with self._write('identities.json', {}) as identities:
+            for other in identities.values():
+                if isinstance(other, dict) and other.get('name') != name and not other.get('revoked') \
+                        and (other.get('resource'), other.get('subject')) == (resource, subject):
+                    raise StoreError('identity %r already holds that subject on %s; revoke it first'
+                                     % (other.get('name'), resource))
+            identities[name] = record
+        return record
+
+    def revoke_identity(self, name):
+        with self._write('identities.json', {}) as identities:
+            if name not in identities:
+                raise StoreError('no identity named %r' % name)
+            record = identities[name] if isinstance(identities[name], dict) else {'name': name}
+            identities[name] = dict(record, revoked=int(time.time()))
+
+    def list_identities(self):
+        return [record for _, record in sorted(self._load('identities.json', {}).items())]
+
+    def identity(self, resource, subject):
+        """The live identity of `subject` on `resource`, or None. Read from disk every time. More than one live
+        match (a file edited by hand) is no match."""
+        found = [record for record in self._load('identities.json', {}).values()
+                 if isinstance(record, dict) and not record.get('revoked')
+                 and record.get('resource') == resource and record.get('subject') == subject]
+        return found[0] if len(found) == 1 else None
+
     # ------------------------------------------------------------------------------------------- stations and rooms
 
     @staticmethod
-    def _station(identity, name, sources):
+    def _station(identity, name, sources, presenter=None, end_policy=None):
         """A normalized station in the shared vocabulary (remote_sources): what the desktop will accept."""
         try:
-            return remote_sources.station(identity, name, sources)
+            return remote_sources.station(identity, name, sources, presenter, end_policy)
         except (ValueError, TypeError) as error:
             raise StoreError(str(error)) from None
 
@@ -162,6 +258,7 @@ class Store:
     def describe_station(station):
         sources = [dict(source, may_leave=station_engine.may_leave(source)) for source in station['sources']]
         return {'id': station['id'], 'name': station['name'], 'sources': sources,
+                'presenter': station['presenter'], 'end_policy': station['end_policy'],
                 'play_here': play_here('station', station['id'])}
 
     def stations(self):
@@ -176,20 +273,22 @@ class Store:
     def station(self, identity):
         return next((s for s in self.stations() if s['id'] == identity), None)
 
-    def create_station(self, name, sources):
-        station = self._station('svc-station-' + secrets.token_hex(8), name, sources)
+    def create_station(self, name, sources, presenter=None, end_policy=None):
+        station = self._station('svc-station-' + secrets.token_hex(8), name, sources, presenter, end_policy)
         with self._write('stations.json', []) as stations:
             stations.append(station)
         return station
 
-    def update_station(self, identity, name=None, sources=None):
+    def update_station(self, identity, name=None, sources=None, presenter=None, end_policy=None):
         with self._write('stations.json', []) as stations:
             index = next((i for i, s in enumerate(stations) if isinstance(s, dict) and s.get('id') == identity), None)
             if index is None:
                 raise StoreError('no station %r' % identity)
             old = stations[index]
             station = self._station(identity, old.get('name') if name is None else name,
-                                    old.get('sources') if sources is None else sources)
+                                    old.get('sources') if sources is None else sources,
+                                    old.get('presenter') if presenter is None else presenter,
+                                    old.get('end_policy') if end_policy is None else end_policy)
             stations[index] = station
         return station
 

@@ -25,9 +25,29 @@ def asset_directory():
     return Path(os.environ.get('LISTENING_HUB_ASSETS', Path(__file__).parent / 'assets')) / 'atmospheres'
 
 
-def presets():
+def spatial_profile():
+    """'headphones' when the Headphones preference is on, else 'speakers' (also when it cannot be read): the
+    presentation of the next bed or score. Read each time a sound starts, so a change applies to the next one."""
+    try:
+        import audio_devices
+        return audio_devices.spatial_profile()
+    except Exception:   # noqa: BLE001 - an unreadable preference means the conservative presentation
+        return 'speakers'
+
+
+def bed_path(identity, spatial=None):
+    """The asset file of a bed in a presentation: speakers in atmospheres/, headphones in atmospheres/headphones/
+    (the speaker file when a build has no headphone one)."""
+    spatial = spatial or spatial_profile()
+    base = asset_directory()
+    if spatial == 'headphones' and (base / 'headphones' / (identity + '.wav')).is_file():
+        return base / 'headphones' / (identity + '.wav')
+    return base / (identity + '.wav')
+
+
+def presets(spatial=None):
     return [dict(item, kind='local', source_id=item['id'],
-                 url=str(asset_directory() / (item['id'] + '.wav')),
+                 url=str(bed_path(item['id'], spatial)),
                  available=(asset_directory() / (item['id'] + '.wav')).is_file(),
                  license='CC0-1.0', provenance='Original procedural synthesis; no sampled recordings')
             for item in SOUNDS]
@@ -40,7 +60,9 @@ def scores():
     import room_catalogue
     import room_score
     items = room_score.presets([(recipe['id'], recipe['name']) for recipe in room_catalogue.RECIPES])
-    return [dict(item, url=str(room_score.path_for(item['id'].removeprefix(room_score.SOURCE_PREFIX)))) for item in items]
+    spatial = spatial_profile()
+    return [dict(item, url=str(room_score.path_for(item['id'].removeprefix(room_score.SOURCE_PREFIX), spatial)))
+            for item in items]
 
 
 def _room_name(room_id):
@@ -60,27 +82,50 @@ def _room_name(room_id):
     return words[:1].upper() + words[1:] if words else 'This room'
 
 
-def find(identity):
+def find(identity, spatial=None):
     """A preset or room score by id, without rendering anything. Any room has a score."""
-    item = next((item for item in presets() if item['id'] == identity), None)
+    spatial = spatial or spatial_profile()
+    item = next((item for item in presets(spatial) if item['id'] == identity), None)
     if item is None and isinstance(identity, str) and identity.startswith('score-'):
         import room_score
         try:
             room = room_score.room_identity(identity.removeprefix('score-'))
         except ValueError:
             return None
-        item = dict(room_score.presets([(room, _room_name(room))])[0], url=str(room_score.path_for(room)))
+        item = dict(room_score.presets([(room, _room_name(room))])[0], url=str(room_score.path_for(room, spatial)))
     return item
 
 
-def source(identity, cancel_event=None):
+class _Follows:
+    """A cancel event that is also set when the Headphones preference no longer says `spatial`: a score being
+    made for a presentation nobody wants any more stops within a tenth of a second."""
+
+    def __init__(self, cancel_event, spatial):
+        self.cancel_event, self.spatial = cancel_event, spatial
+
+    def is_set(self):
+        return bool(self.cancel_event is not None and self.cancel_event.is_set()) or spatial_profile() != self.spatial
+
+
+def source(identity, cancel_event=None, spatial=None):
+    """The playable file of a bed or score in the presentation (the preference, unless one is given). A score is
+    made on first use; if the preference changes meanwhile, that render is cancelled and the other one is made."""
     if isinstance(identity, str) and identity.startswith('score-'):
         import room_score
-        item = find(identity)
-        if item is None:
-            raise ValueError('Choose a room for its score')
-        return dict(item, url=str(room_score.ensure(identity.removeprefix('score-'), cancel_event)))
-    item = next((item for item in presets() if item['id'] == identity), None)
+        while True:
+            wanted = spatial or spatial_profile()
+            item = find(identity, wanted)
+            if item is None:
+                raise ValueError('Choose a room for its score')
+            try:
+                return dict(item, url=str(room_score.ensure(
+                    identity.removeprefix('score-'), cancel_event if spatial else _Follows(cancel_event, wanted),
+                    spatial=wanted)))
+            except ValueError:
+                if spatial or (cancel_event is not None and cancel_event.is_set()) or spatial_profile() == wanted:
+                    raise
+    spatial = spatial or spatial_profile()
+    item = next((item for item in presets(spatial) if item['id'] == identity), None)
     if item is None:
         raise ValueError('Choose an atmosphere from the offline collection')
     if not item['available']:
