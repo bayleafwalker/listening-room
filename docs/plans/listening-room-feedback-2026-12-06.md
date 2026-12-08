@@ -107,7 +107,7 @@ place to revise, here, with the evidence.
 One test per criterion (`O20W*` classes; the probe checks `W*` repeat them on the window):
 
 1. `test_1_*`: mask on Long chant (four seasons, 958 px and 1915 px), Northern quiet and After hours; rain windows
-   (Midnight library, Night drive) show no particle pixel at all.
+   (Midnight library, Night drive) show no particle pixel at all. (Night drive: revised 2026-12-08, fourth entry.)
 2. `test_2_*`: three or more layers by tracked-flake size terciles; near/far size >= 1.6, speed >= 1.4, opacity
    >= 1.15, rank correlation size-speed >= 0.4 and size-opacity >= 0.3, near blurred more than far (softer edge or
    elongation); Long chant's flakes follow `depth.png` where it varies under the weather.
@@ -290,6 +290,64 @@ presence floor and two more rulings. Each revision has its original failure and 
    - The window probe still runs depth, sway, rows and pop-in on all three rooms and tumbling in both seasons
      (`W2`, `W3a`-`W3d`, `W5a`), so the release's acceptance gate covers what left the build. What the build alone
      no longer catches: a depth, sway or pop-in regression only in a painted room, and tumbling.
+
+#### 2026-12-08 (fourth entry), acceptance author: After hours' phantom post, Night drive, the roster, the sheet's labels
+
+Judged on feat/o20w 2b32f26 (which has test/o20w 60a3d43). Two of these are my own errors; neither revision loosens a
+bound to make the implementation pass (2b32f26 passed both originals).
+
+1. After hours reference, the post at x 0.70-0.722. Original binding: `'solid'` held `rect(0.70, 0.60, 0.722, 0.74)`,
+   and the two left rails ended at x 0.72. The painting has no post there: mean luminance in the rail gaps
+   (y 0.61-0.635, 0.657-0.677, 0.70-0.735) is 71-136 across x 0.70-0.722, against 21-29 at the real posts, x 0.742
+   and 0.778. I drew a fourth evenly spaced post that is not painted; the left rail's posts are at 0.184, 0.35 and
+   0.516, then the corner post. Revised: the phantom post is removed (that strip is city between the rails, open
+   air) and the two left rails are solid to x 0.74, where the painting carries them. The implementer had closed
+   the strip in `src/weather/rooms.json` (the last After hours bar, x 0.711, width 0.023) to match my drawing; that
+   bar should be removed. The oracles pass with or without it, so nothing here forces it.
+2. Night drive. Original binding: `RAIN_ROOMS = ('room-midnight-library', 'room-night-drive')`, and
+   `test_1_rain_windows_get_none` required no particle pixel there; the first entry's list says "rain windows
+   (Midnight library, Night drive)". Wrong for Night drive: `visual_scenes` gives it a `glint` effect and the
+   description "A quiet roadside stop after rain" (Midnight library has the `rain` effect), and the painting is an
+   exterior with no rain falling, more than half of it dusk sky, hills and road. On main it had no weather only
+   because it was in neither table. Criterion 1 puts weather where the painting shows open air; criterion 7's
+   exemption is for a window that already shows rain; the escalation clause is for a room with no defensible open
+   air, which this is not. The implementation followed my list (`rooms.json` says its "windows already show
+   rain"), so the operator's sheet shows an open sky with nothing in it under a label that says snow. Revised:
+   Night drive leaves `RAIN_ROOMS` and gets a reference (`air`, `solid`, `sky`) drawn from the painting under a 2 %
+   grid: the roof's fascia and eave, the pillar and its base, the bins, the truck, the building, the benches and
+   the wet ground are solid. New: `test_1_night_drive_weather_stays_in_its_open_air` (four seasons), Night drive in
+   `test_7_the_weather_is_there_to_see_across_the_open_air`, probe `W1d` and `W1p night-drive` (night, day).
+   The implementer's `test_listening_million.py` `test_no_weather_where_the_scene_already_shows_rain` lists Night
+   drive beside Midnight library; it keeps Midnight library and drops Night drive.
+   If the operator would rather keep Night drive bare, that is a product decision to record here, and these
+   checks then move to `NO_WEATHER` with that reason.
+3. The roster. Nothing checked that every room with open air shows its weather; three rooms were judged and
+   the rest were not looked at. New `oracle_shows` and
+   `test_1_every_room_shows_its_snow_in_open_sky_or_is_listed_without_weather`: each of the eight rooms and Long
+   chant is either in `NO_WEATHER` with its reason (Midnight library: rain window; Velvet circuit: windowless) and
+   draws nothing, or shows winter snow in its unmistakable sky by day and at night: visible pixels (24/255) cover
+   at least 0.05 % of that sky per frame (the first entry's floor, at the visible difference) and at least five
+   visible flakes have their centre in it in the median frame. Sky boxes added for Atomic lounge, Finnish
+   discoveries and Wizard valley (no `air` drawing; their masks are still not judged). Controls: 150 visible
+   flakes accepted; 150 at 7 % opacity and no flakes rejected.
+4. The contact sheet's label named the season's weather even where the room drew none. It now says "none drawn in
+   this room" when the frame equals the frame without weather.
+5. The night columns and Long chant on the winter sheet, looked at for the coordinator: no revision. Measured on
+   2b32f26 at 1200 px, winter, night / day, median over four frames: visible flakes After hours 290 / 304, Northern
+   quiet 242 / 263, Atomic lounge 258 / 262, Finnish discoveries 203 / 230, Wizard valley 264 / 304, Long chant
+   134 / 186; median peak difference 26-43 / 45-60 of 255; flake luminance over the plate under it +0.10 to +0.15
+   / +0.16 to +0.21, the same ratio to the plate by day and at night (After hours 0.77 / 0.83, Northern quiet
+   0.28 / 0.28). The night grade dims flakes and painting alike, which is criterion 4. The sheet's cells are
+   560 px and its flakes 6-10 px in area: after the sheet's JPEG and a reduction to 35 %, the visible flakes left
+   per cell are 20 / 81 (After hours), 36 / 105 (Northern quiet), 4 / 22 (Long chant); at 25 %, 3 / 22, 2 / 22,
+   0 / 6. So the night looks empty at reduced size and is not at full size. Long chant is the faintest (night
+   median peak 26, 23 at the sheet's width) and its snow is the band the release's `sky.png` allows, the top
+   quarter of a 560 x 240 cell; the third entry's open point (a wider release map, O20K) stands.
+
+On 2b32f26 with this entry: `test_listening_o20w_oracles.py` fails in three tests, all Night drive
+(`test_1_night_drive_weather_stays_in_its_open_air`, 4 subtests; the roster, 2; `test_7_the_weather_is_there...`,
+2: no particle pixel at all). Everything else passes, After hours with the redrawn reference and the other
+six roster rooms by day and at night included.
 
 #### Superseded 2.9.0 million checks (revised, not deleted)
 

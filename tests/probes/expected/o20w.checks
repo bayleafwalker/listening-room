@@ -43,5 +43,8 @@ W7c one frame of weather at 3440x1440 builds within room_hours.FRAME_BUDGET_MS (
 W7d the frame clock keeps at least 17 frames a second with weather on
 W7g Moving picture off stills the weather, as on main: no motion, no frame clock
 W7e a window that already shows rain gets no weather (Midnight library)
+W1d weather stays in night-drive's open air (winter, day)
+W1p night-drive: snow is there to see across the open air (winter, night)
+W1p night-drive: snow is there to see across the open air (winter, day)
 W7f reduced motion stills the weather: no motion, no frame clock
 W8 the contact sheet of every room, season, day and night is written

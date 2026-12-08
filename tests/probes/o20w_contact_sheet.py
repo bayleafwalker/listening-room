@@ -40,6 +40,10 @@ def cell(room, season, phase, width, t):
     plate = oracles.fit_width(oracles.painting(room), width)
     weather = room_hours.weather(season, phase)
     frame = room_hours.compose(plate, phase, season, room_id=room, t=t)
+    # O20W revision 2026-12-08: the label said the season's weather even where the room drew none (Night drive read
+    # "snow" over a frame without a flake). It now says what the frame holds.
+    if weather and frame.tobytes() == room_hours.compose(plate, phase, None, room_id=room, t=t).tobytes():
+        weather = 'none drawn in this room (the season has %s)' % weather
     return label(frame, '%s | %s %s | %s' % (room.removeprefix('room-').removeprefix('scene-'), season, phase,
                                             weather or 'no weather'))
 

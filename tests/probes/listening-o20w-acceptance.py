@@ -236,6 +236,15 @@ def run(env):
     rain = LayerRig('room-midnight-library', window, layer)
     ok, detail = oracles.oracle_nothing(rain, 'winter', 'night')
     check('W7e a window that already shows rain gets no weather (Midnight library)', ok, detail)
+    # O20W revision 2026-12-08: Night drive is open sky after rain, not a rain window; its snow is judged like the rest.
+    layer = enter('night-drive')
+    settings(still=True)
+    drive = LayerRig('room-night-drive', window, layer)
+    ok, detail = oracles.oracle_mask(drive, 'winter', 'day', oracles.sample_times(6))
+    check('W1d weather stays in night-drive\'s open air (winter, day)', ok, detail)
+    for phase in ('night', 'day'):
+        ok, detail = oracles.oracle_presence(drive, 'winter', phase)
+        check('W1p night-drive: snow is there to see across the open air (winter, %s)' % phase, ok, detail)
     layer = enter('after-hours')
     settings(reduced_motion=True, still=False)
     env.pump(1.0)
