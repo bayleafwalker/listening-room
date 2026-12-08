@@ -25,7 +25,9 @@ All notable changes are recorded here. The format follows
 - `create_station` and `update_station` take an optional `presenter` and `end_policy`. On the service the
   presenter is set by `PRESENTER_LLM_URL` and `PRESENTER_VOICE_URL`; without them both variants carry music only.
 - `listening-mcp serve` gains `--public-url BASE` (the base of handoff links) and `--idle-stop SECONDS` (a station
-  with no listener stops; default 900). The service image now contains ffmpeg (headless).
+  with no listener stops; default 900). The service image now contains ffmpeg (headless). Without `--public-url` a handoff is
+  answered only for a request that came over loopback to a loopback name; any other gets 503, so a link with its
+  token is never built on a proxy's `Host`.
 
 ## [2.11.0] - 2026-12-06
 

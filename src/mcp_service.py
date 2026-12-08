@@ -630,6 +630,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return address
         return _address(hops[0]) if hops else peer
 
+    def local(self, host):
+        """Whether this request came straight over loopback and names the service by a loopback name."""
+        peer = _address(self.client_address[0])
+        try:
+            name = urllib.parse.urlsplit('//' + host).hostname or ''
+        except ValueError:
+            return False
+        forwarded = any(key.lower() == 'forwarded' or key.lower().startswith('x-forwarded-') for key in self.headers.keys())
+        return peer is not None and peer.is_loopback and not forwarded and protocol.loopback(name)
+
     def reachable(self):
         if any(name.lower().startswith('cf-') for name in self.headers.keys()) or \
                 'cloudflare' in (self.headers.get('CDN-Loop') or '').lower():
@@ -849,14 +859,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise ValueError('position is seconds into the item')
         except (ValueError, TypeError, UnicodeDecodeError, RecursionError) as error:
             return self.reply(400, {'error': str(error) or 'not a handoff'})
-        # Without --public-url the links would be http:// on the request's Host: fine on loopback, never elsewhere
-        # (the token would travel in clear, or the name would be one the phone cannot reach).
+        # Without --public-url the links would be http:// on the request's Host: fine for a request that came over
+        # loopback to a loopback name, never otherwise (the token would travel in clear, or the name would be one
+        # the phone cannot reach). The request decides, not the bind: a service on 127.0.0.1 behind a reverse proxy
+        # is asked over loopback too, but for the proxy's name.
         base = self.server.public_url
         if not base:
-            if not self.server.loopback:
+            host = self.headers.get('Host') or '%s:%d' % self.server.server_address[:2]
+            if not self.local(host):
                 return self.reply(503, {'error': 'the service was started without --public-url, so it cannot name '
                                                  'the address a phone would open'})
-            base = 'http://' + (self.headers.get('Host') or '%s:%d' % self.server.server_address[:2])
+            base = 'http://' + host
         self.server.end_handoff(session)
         try:
             stream, starts = self.server.stations.start(key, station, item['id'] if item else None, float(position),
@@ -867,10 +880,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             token, _ = self.server.store.handoff_token(session, key)
         except StoreError as error:
-            # Stopped without the hook's revocation, which would be this same refused write.
-            stream.on_stop = None
+            log.warning('station:%s: no listener token: %s', key, error)
             self.server.stations.stop(key, 'its listener token could not be issued')
-            return self.reply(409, {'error': 'station:%s is unavailable: %s' % (key, error), 'skipped': stream.skipped})
+            return self.reply(409, {'error': 'station:%s is unavailable: its listener token could not be issued '
+                                             '(the service log says why)' % key, 'skipped': stream.skipped})
+        stream.issued = mcp_store.digest(token)
+        if stream.stopped.is_set():             # it stopped before its hook could know this token
+            self.server.station_stopped(stream)
+            return self.reply(409, {'error': 'station:%s is unavailable: %s' % (key, stream.reason),
+                                    'skipped': stream.skipped})
         suffix = '?' + urllib.parse.urlencode({'token': token})
         self.reply(200, {'station': key, 'name': stream.name,
                          'links': {variant: base + path + suffix for variant, path in stream.streams().items()},
@@ -972,10 +990,12 @@ class Server(http.server.ThreadingHTTPServer):
         threading.Thread(target=self.reap, name='deadlines', daemon=True).start()
 
     def station_stopped(self, stream):
-        """A handoff's link dies with its station, however the station stopped (idle, replaced, deleted)."""
-        if stream.key.startswith('handoff-'):
+        """A handoff's link dies with its station, however the station stopped (idle, replaced, deleted). Only the
+        token issued for that stream: a hook that runs late leaves the token of the session's next handoff alone."""
+        issued = getattr(stream, 'issued', None)
+        if stream.key.startswith('handoff-') and issued:
             try:
-                self.store.revoke_handoff(stream.key[len('handoff-'):])
+                self.store.revoke_handoff(stream.key[len('handoff-'):], issued)
             except StoreError:
                 pass
 
@@ -1159,8 +1179,8 @@ def main(argv=None):
         print('listening-mcp: %s' % error, file=sys.stderr)
         return 1
     if not server.public_url and not server.loopback:
-        log.warning('no --public-url: "Continue on phone" is refused until the service knows the https:// name a '
-                    'phone opens')
+        log.warning('no --public-url: "Continue on phone" is refused, except for a request over loopback, until '
+                    'the service knows the https:// name a phone opens')
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     log.info('serving MCP on %s (state %s, allow %s)', args.listen, Path(args.state),
              ', '.join(args.allow) or 'loopback only')

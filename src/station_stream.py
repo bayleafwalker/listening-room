@@ -149,7 +149,10 @@ class Library:
             request = self._request('/Audio/' + item_id(identity) + '/stream', {'static': 'true'})
             with http_fetch.open_url(request, timeout, direct=True) as response, open(path, 'wb') as output:
                 total, length = 0, response.headers.get('Content-Length')
-                while chunk := response.read(256 * 1024):
+                # read1 returns what one receive brought, so a library that drips bytes cannot hold the fetch
+                # past `cancelled` (a whole-buffer read would wait for all of it, each receive inside `timeout`).
+                read = getattr(response, 'read1', response.read)
+                while chunk := read(256 * 1024):
                     total += len(chunk)
                     if total > MAX_TRACK_BYTES or cancelled():
                         return False
@@ -296,6 +299,7 @@ class Listener:
                     # The first delivery is the newest frames only: a listener whose connection was slow to set
                     # up still joins at the current position, not at the moment it asked.
                     newest = self.chunks.pop()
+                    self.dropped += len(self.chunks)
                     self.chunks.clear()
                     self.chunks.append(newest)
                 self.started = True
@@ -390,7 +394,7 @@ class Stream:
             if handed is not None and track.get('id') == handed['id']:
                 handed = None
                 entry['seek'] = max(0., position) + time.monotonic() - requested
-                duration = self._duration(entry['path'], track)
+                duration = self._duration(entry['path'], track, max(1., deadline - time.monotonic()))
                 if duration is not None and entry['seek'] >= duration:
                     entry['path'].unlink(missing_ok=True)
                     continue
@@ -555,12 +559,13 @@ class Stream:
         return {'item': track, 'path': path, 'seek': 0., 'decoder': None, 'slot': None, 'closed': False,
                 'number': self.fetched, 'cancel': threading.Event()}
 
-    def _duration(self, path, track):
+    def _duration(self, path, track, timeout=20):
         probe = ffmpeg('ffprobe')
         if probe:
             try:
                 result = subprocess.run([probe, '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0',
-                                         str(path)], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+                                         str(path)], capture_output=True, text=True, timeout=min(20, timeout),
+                                        stdin=subprocess.DEVNULL)
                 return float(result.stdout.strip())
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
@@ -793,6 +798,7 @@ class Stations:
         self.lock = threading.Lock()
         self.streams = {}
         self.starting = {}              # key -> Event set when that start has finished, either way
+        self.cancelled = {}             # key -> why a stop asked the start in progress not to go on air
         self.ended = {}                 # key -> why the last stream of that key ended
 
     def get(self, key):
@@ -814,9 +820,9 @@ class Stations:
         that can be shown.
 
         The key is reserved under the lock for the seconds a start takes, so two requests never build one station
-        twice and a start in progress counts toward MAX_STREAMS."""
+        twice and a start in progress counts toward MAX_STREAMS. A stop that arrives during the start is carried
+        out when the start ends: the station does not go on air, and the start raises StreamError."""
         requested = time.monotonic() if requested is None else requested
-        deadline = time.monotonic() + START_SECONDS
         while True:
             with self.lock:
                 current, pending = self._get(key), self.starting.get(key)
@@ -831,14 +837,21 @@ class Stations:
                     done = self.starting[key] = threading.Event()
                     break
             pending.wait(START_SECONDS + 5)       # that start ends first; then reuse its stream or replace it
+        deadline = time.monotonic() + START_SECONDS     # counted from here: a wait behind another start is not its own
         stream = None
         leaving, skipped = split_sources(station)
         try:
             stream = self._build(key, station, leaving, skipped, deadline)
             starts = stream.start(item, position, requested, deadline)
             with self.lock:
-                older, self.streams[key] = self.streams.get(key), stream
-                self.ended.pop(key, None)
+                stopped = self.cancelled.pop(key, None)
+                if stopped is None:
+                    older, self.streams[key] = self.streams.get(key), stream
+                    self.ended.pop(key, None)
+            if stopped is not None:
+                stream.on_stop = None           # it never went on air for anyone: there is nothing to tell
+                stream.stop(stopped)
+                raise StreamError('it was stopped while it started (%s)' % stopped)
         except StreamError as error:
             error.skipped = skipped
             raise
@@ -852,6 +865,7 @@ class Stations:
         finally:
             with self.lock:
                 del self.starting[key]
+                self.cancelled.pop(key, None)
             done.set()
         if older is not None:
             older.stop('replaced by a new start')
@@ -880,12 +894,16 @@ class Stations:
                       self.idle_seconds, self.on_stop)
 
     def stop(self, key, reason='stopped'):
-        stream = self.get(key)
-        if stream is None:
-            return False
-        stream.stop(reason)
-        self.get(key)
-        return True
+        """Stop the stream of `key`, and keep a start in progress from going on air. True when there was either."""
+        with self.lock:
+            stream = self._get(key)
+            pending = key in self.starting
+            if pending:
+                self.cancelled[key] = reason
+        if stream is not None:
+            stream.stop(reason)
+            self.get(key)
+        return stream is not None or pending
 
     def close(self):
         with self.lock:

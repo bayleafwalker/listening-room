@@ -4,6 +4,7 @@ The independent acceptance oracles are the acceptance author's; these cover the 
 framing, a listener that falls behind, the source split (Decision 4), presenter slots of equal length, and the real
 service end to end against a fake Jellyfin that serves generated audio (ffmpeg makes the fixtures).
 """
+import email.message
 import http.client
 import http.server
 import json
@@ -17,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.parse
 
@@ -93,8 +95,8 @@ class Units(unittest.TestCase):
             listener.push(b'%03d' % number + bytes(997), 5000)
         data = listener.read(0)
         self.assertLessEqual(len(data), 5000)
-        self.assertEqual(data[-1000:-997], b'099', 'the newest frames are what a resumed listener hears')
-        self.assertEqual(listener.dropped, 95)
+        self.assertEqual(data[:3], b'099', 'the newest frames are what a listener hears first')
+        self.assertEqual(listener.dropped, 99, 'what the first delivery leaves out counts as dropped too')
         self.assertEqual(listener.read(0), b'')
         listener.close()
         self.assertIsNone(listener.read(0))
@@ -168,6 +170,32 @@ class Units(unittest.TestCase):
             store.handoff_token(two, 'handoff-' + two)
             store.revoke_handoff(two)
             self.assertIsNotNone(store.token(kept, 'listener'))
+
+    def test_a_late_stop_hook_leaves_the_next_handoff_token_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = mcp_store.Store(Path(directory) / 'state')
+            first, _ = store.handoff_token('study', 'handoff-study')
+            second, _ = store.handoff_token('study', 'handoff-study')
+            store.revoke_handoff('study', mcp_store.digest(first))      # the first station's hook, running late
+            self.assertIsNotNone(store.token(second, 'listener'))
+            store.revoke_handoff('study', mcp_store.digest(second))
+            self.assertIsNone(store.token(second, 'listener'))
+
+    def test_links_without_a_public_url_only_for_a_request_over_loopback_to_a_loopback_name(self):
+        def local(peer, host, **headers):
+            message = email.message.Message()
+            for name, value in headers.items():
+                message[name.replace('_', '-')] = value
+            request = types.SimpleNamespace(client_address=(peer, 4000), headers=message)
+            return mcp_service.Handler.local(request, host)
+        self.assertTrue(local('127.0.0.1', '127.0.0.1:8765'))
+        self.assertTrue(local('::1', '[::1]:8765'))
+        self.assertTrue(local('127.0.0.1', 'localhost'))
+        self.assertFalse(local('127.0.0.1', 'listening.example.test'), 'a reverse proxy on this machine')
+        self.assertFalse(local('127.0.0.1', '127.0.0.1:8765', X_Forwarded_For='192.0.2.7'))
+        self.assertFalse(local('192.0.2.7', '127.0.0.1:8765'))
+        self.assertFalse(local('127.0.0.1', '192.0.2.1:8765'))
+        self.assertFalse(local('127.0.0.1', 'bad host:x'))
 
     def test_a_response_cut_short_is_no_track_and_no_crash(self):
         answers = [b'HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n' + b'x' * 100,
@@ -667,6 +695,46 @@ class Programme(unittest.TestCase):
         self.assertEqual(self.fetches.count(self.fetches[0]), 1, 'the first track was fetched once')
         self.assertEqual(sorted(starts is None for _, starts in results), [False, True, True])
         self.assertFalse(self.stations.starting)
+
+    def test_a_stop_during_a_start_keeps_the_station_off_air(self):
+        self.slow_library()
+        outcome = []
+
+        def play():
+            try:
+                outcome.append(self.stations.start('s', self.station(end_policy='repeat')))
+            except station_stream.StreamError as error:
+                outcome.append(error)
+        thread = threading.Thread(target=play)
+        thread.start()
+        self.assertTrue(wait_until(lambda: 's' in self.stations.starting, 3))
+        self.assertTrue(self.stations.stop('s', 'the handoff ended'), 'a stop during the start is a stop')
+        thread.join(20)
+        self.assertIsInstance(outcome[0], station_stream.StreamError, outcome)
+        self.assertIn('stopped while it started', str(outcome[0]))
+        self.assertIsNone(self.stations.get('s'))
+        self.assertFalse(self.stations.starting or self.stations.cancelled)
+        self.assertFalse(self.stations.stop('s'), 'and nothing is left to stop')
+
+    def test_a_start_that_waited_behind_another_has_its_own_time(self):
+        self.slow_library(1.5)
+        self.addCleanup(setattr, station_stream, 'START_SECONDS', station_stream.START_SECONDS)
+        station_stream.START_SECONDS = 2.5
+        outcomes = []
+
+        def play():
+            try:
+                outcomes.append(self.stations.start('s', self.station(end_policy='repeat'))[0])
+            except station_stream.StreamError as error:
+                outcomes.append(error)
+        threads = [threading.Thread(target=play) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+            time.sleep(.2)
+        for thread in threads:
+            thread.join(20)
+        self.assertTrue(all(isinstance(outcome, station_stream.Stream) for outcome in outcomes), outcomes)
+        self.assertIs(self.stations.get('s'), outcomes[1], 'the later start replaced the earlier')
 
     def test_a_start_in_progress_counts_toward_the_limit(self):
         self.slow_library()

@@ -156,11 +156,13 @@ class Store:
             tokens[name] = dict(record, sha256=digest(token), revoked=None)
         return token, record
 
-    def revoke_handoff(self, session):
-        """Revoke `session`'s handoff token, if it has one. Never touches a token that is not one."""
+    def revoke_handoff(self, session, issued=None):
+        """Revoke `session`'s handoff token, if it has one. Never touches a token that is not one. With `issued`
+        (the digest of one token) only that token: not the one a later handoff of the session put in its place."""
         name = self.handoff_name(session)
         with self._write('tokens.json', {}) as tokens:
-            if self._handoff(tokens.get(name), session) and not tokens[name].get('revoked'):
+            if self._handoff(tokens.get(name), session) and not tokens[name].get('revoked') \
+                    and issued in (None, tokens[name].get('sha256')):
                 tokens[name]['revoked'] = int(time.time())
 
     @staticmethod
