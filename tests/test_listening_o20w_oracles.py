@@ -84,7 +84,13 @@ TRACK_SECONDS = 12
 LONG_CHANT = 'scene-long-chant-ritual'
 CHANT_DIR = SRC / 'bundled_scenes' / 'long-chant-ritual'
 PAINTED = ('room-northern-quiet', 'room-after-hours')
-RAIN_ROOMS = ('room-midnight-library', 'room-night-drive')
+# O20W revision 2026-12-08: Night drive was listed here ('room-midnight-library', 'room-night-drive') and bound to
+# no weather at all. That was this author's error: its painting is a roadside stop after rain, under open sky, with
+# no rain falling and no rain effect in visual_scenes (Midnight library has one). It now has a reference mask below.
+RAIN_ROOMS = ('room-midnight-library',)
+# Every room is on one of two lists: no weather, with the reason, or snow to see in its unmistakable sky.
+NO_WEATHER = {'room-midnight-library': 'its window already shows rain (criterion 7)',
+              'room-velvet-circuit': 'a windowless lounge: no open air in the painting'}
 
 
 # -- reference masks, drawn by hand from the paintings ----------------------------------------------------------
@@ -130,12 +136,32 @@ REFERENCE = {
         'air': [[(0.215, 0.0), (1.0, 0.0), (1.0, 0.632), (0.72, 0.572), (0.215, 0.572)],
                 rect(0.168, 0.36, 0.215, 0.572), rect(0.17, 0.605, 0.72, 0.74),
                 [(0.72, 0.605), (1.0, 0.665), (1.0, 0.84), (0.72, 0.755)]],
-        'solid': [rect(0.17, 0.636, 0.72, 0.656), rect(0.17, 0.678, 0.72, 0.698), rect(0.172, 0.60, 0.196, 0.74),
-                  rect(0.338, 0.60, 0.362, 0.74), rect(0.505, 0.60, 0.527, 0.74), rect(0.70, 0.60, 0.722, 0.74),
+        # O20W revision 2026-12-08: the first drawing had a post at x 0.70-0.722 (rect(0.70, 0.60, 0.722, 0.74)) that
+        # the painting does not show; the left rail's posts are at x 0.184, 0.35 and 0.516, and the next is the corner
+        # post at 0.744. That strip is city seen between the rails: open air. The two left rails run on to the corner
+        # post (they were drawn to x 0.72, the phantom post's edge), so they are solid to x 0.74.
+        'solid': [rect(0.17, 0.636, 0.74, 0.656), rect(0.17, 0.678, 0.74, 0.698), rect(0.172, 0.60, 0.196, 0.74),
+                  rect(0.338, 0.60, 0.362, 0.74), rect(0.505, 0.60, 0.527, 0.74),
                   rect(0.74, 0.60, 0.766, 0.78), rect(0.765, 0.60, 0.79, 0.80), rect(0.825, 0.62, 0.85, 0.84),
                   rect(0.92, 0.65, 0.945, 0.84)],
         'sky': [rect(0.30, 0.0, 0.90, 0.28)],
     },
+    'room-night-drive': {
+        # O20W revision 2026-12-08 (new). The dusk sky, the hills and the road right of the shelter's roof, down to the
+        # far edge of the forecourt (y 0.575), and the sky seen under the eave between the far post and the main
+        # pillar, down to the planter. The roof (its fascia runs from the tip at x 0.594, y 0.074 to the pillar at
+        # y 0.157; the eave from the pillar at y 0.21 to x 0.262, y 0.335), the pillar (x 0.338-0.379) with its base,
+        # the bins, the truck (from x 0.96), the building, the benches and the wet ground are solid.
+        'air': [[(0.62, 0.0), (1.0, 0.0), (1.0, 0.575), (0.379, 0.575), (0.379, 0.157), (0.594, 0.074)],
+                [(0.338, 0.21), (0.338, 0.50), (0.256, 0.50), (0.256, 0.345), (0.262, 0.335)]],
+        'solid': [rect(0.333, 0.555, 0.386, 0.60), rect(0.383, 0.555, 0.437, 0.60), rect(0.96, 0.33, 1.0, 0.60)],
+        'sky': [rect(0.64, 0.02, 0.95, 0.30), rect(0.42, 0.18, 0.60, 0.30)],
+    },
+    # O20W revision 2026-12-08: the unmistakable sky of the other rooms with open air, for the roster check only
+    # (no 'air' drawing: their masks are not judged here, only that the weather is there to see).
+    'room-atomic-lounge': {'sky': [rect(0.62, 0.24, 0.80, 0.36), rect(0.48, 0.27, 0.57, 0.37)]},
+    'room-finnish-discoveries': {'sky': [rect(0.80, 0.20, 0.98, 0.42)]},
+    'room-wizard-valley': {'sky': [rect(0.35, 0.08, 0.80, 0.25)]},
 }
 
 
@@ -782,6 +808,27 @@ def oracle_presence(rig, season, phase, times=None):
                                               float(np.median(faint))))
 
 
+def oracle_shows(rig, season, phase, times=None):
+    """Criteria 1 and 8 (O20W revision 2026-12-08): a room with open air shows its weather in its unmistakable sky.
+    Counted where the weather moves a channel by VISIBLE_PEAK/255 or more: the mean share of the sky covered per
+    frame is at least 0.05 % (the first entry's floor, at the visible difference instead of 8/255), and at least
+    five visible flakes have their centre in that sky in the median frame."""
+    times = times or sample_times(8)
+    sky = int(rig.sky.sum())
+    covered, counts = 0, []
+    for t in times:
+        on, off = rig.render(season, phase, t)
+        covered += int(((difference(on, off) >= VISIBLE_PEAK) & rig.sky).sum())
+        d = detect(on, off)
+        inside = rig.sky[np.clip(d['y'].astype(int), 0, rig.height - 1), np.clip(d['x'].astype(int), 0, rig.width - 1)]
+        counts.append(int((inside & (d['peak'] >= VISIBLE_PEAK)).sum()))
+    share = covered / max(1, sky) / len(times)
+    median = float(np.median(counts))
+    return bool(sky > 0 and share >= 0.0005 and median >= 5), (
+        'visible weather (>= %d/255) covers %.4f of the unmistakable sky per frame (needs 0.0005); visible flakes in '
+        'it per frame: median %.0f (needs 5)' % (VISIBLE_PEAK, share, median))
+
+
 def oracle_follows_map(rig, season, phase, sky_map, times=None):
     """Criterion 6: the weather stays inside the release's own sky map."""
     allowed = dilate(np.asarray(Image.fromarray(sky_map).resize(rig.size, Image.BILINEAR)) > 127,
@@ -891,6 +938,12 @@ class OracleControls(unittest.TestCase):
         self.assertFalse(corner[0], corner[1])                      # all in one quarter of the open air
         none = oracle_presence(SyntheticRig(lambda t: []), 'winter', 'day')
         self.assertFalse(none[0], none[1])
+        # O20W revision 2026-12-08: the roster oracle on the same fields (the whole synthetic plate is its sky).
+        shown = oracle_shows(field(150), 'winter', 'day')
+        self.assertTrue(shown[0], shown[1])
+        for rig in (field(150, alpha=0.07), SyntheticRig(lambda t: [])):
+            hidden = oracle_shows(rig, 'winter', 'day')
+            self.assertFalse(hidden[0], hidden[1])                  # too faint to see, or not there
 
     def test_rig_cache_keys_are_never_reused(self):
         """The measurement cache is keyed by rig. A key from id() is reused when a freed rig's address is, and a
@@ -906,7 +959,11 @@ class OracleControls(unittest.TestCase):
         for room, kinds in REFERENCE.items():
             air = reference_mask(room, 'air', 400, 200)
             sky = reference_mask(room, 'sky', 400, 200)
-            self.assertTrue(sky.any() and air.any(), room)
+            self.assertTrue(sky.any(), room)
+            if 'air' not in kinds:          # 2026-12-08: a roster-only entry has its unmistakable sky and no drawing
+                self.assertLess(sky.mean(), 0.2, room)
+                continue
+            self.assertTrue(air.any(), room)
             self.assertFalse((sky & ~air).any(), room + ': the unmistakable sky is open air')
             self.assertLess(air.mean(), 0.75, room + ': the mask excludes the solid parts')
 
@@ -956,6 +1013,25 @@ class O20WWeatherTests(unittest.TestCase):
             for season, phase in (('winter', 'night'), ('autumn', 'day'), ('spring', 'day'), ('summer', 'night')):
                 with self.subTest(room=room, season=season):
                     verdict(self, oracle_nothing(rig, season, phase))
+
+    def test_1_night_drive_weather_stays_in_its_open_air(self):      # O20W revision 2026-12-08
+        rig = PillowRig('room-night-drive', 960)
+        for season, phase in (('winter', 'day'), ('winter', 'night'), ('autumn', 'day'), ('summer', 'night')):
+            with self.subTest(season=season, phase=phase):
+                verdict(self, oracle_mask(rig, season, phase, sample_times(8)))
+
+    def test_1_every_room_shows_its_snow_in_open_sky_or_is_listed_without_weather(self):   # O20W revision 2026-12-08
+        import visual_scenes
+        rooms = [room for room in visual_scenes.SCENES if room.startswith('room-')] + [LONG_CHANT]
+        for room in rooms:
+            rig = PillowRig(room, 960)
+            for phase in ('day', 'night'):
+                with self.subTest(room=room, phase=phase):
+                    if room in NO_WEATHER:
+                        verdict(self, oracle_nothing(rig, 'winter', phase))
+                    else:
+                        self.assertTrue(rig.sky.any(), '%s has no unmistakable sky drawn and is not in NO_WEATHER' % room)
+                        verdict(self, oracle_shows(rig, 'winter', phase))
 
     def test_1_compose_is_a_pure_function_of_its_arguments(self):
         """OC1: composing other rooms and sizes in between must not change what a room's frame looks like."""
@@ -1061,7 +1137,7 @@ class O20WWeatherTests(unittest.TestCase):
                 verdict(self, oracle_follows_map(self.chant, season, phase, sky))
 
     def test_7_the_weather_is_there_to_see_across_the_open_air(self):
-        rigs = [self.chant] + [PillowRig(room) for room in PAINTED]
+        rigs = [self.chant] + [PillowRig(room) for room in PAINTED + ('room-night-drive',)]   # Night drive: 2026-12-08
         for rig in rigs:
             for phase in ('day', 'night'):
                 with self.subTest(room=rig.room, phase=phase):
