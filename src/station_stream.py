@@ -64,11 +64,10 @@ RETRY_SECONDS = 2                            # after a track that cannot be fetc
 ITEM_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')      # a Jellyfin item id; never a path
 STATION_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}')
 LIBRARY_REASON = 'it may not leave this machine: only the owner\'s library reaches a station stream (Decision 4)'
-# The bed of a presenter slot: a quiet low rumble that breathes slowly, the same in both variants (fixed seed). It is
-# kept under 200 Hz so that it stays out of the way of the speech, and so that nothing in it reads as a pitch: noise
-# that reaches a few hundred hertz has moments where one narrow band stands out like a note.
-BED = ('anoisesrc=color=brown:seed=7:amplitude=.5:sample_rate=%d,highpass=f=70,lowpass=f=180,lowpass=f=180,'
-       'lowpass=f=180,volume=1.8,tremolo=f=.12:d=.4,aformat=sample_fmts=s16:channel_layouts=stereo' % RATE)
+# The bed of a presenter slot: quiet low-passed noise that breathes slowly, the same in both variants (fixed seed).
+# It reaches 500 Hz so that a phone's speaker carries it, and stays below the range that makes speech clear.
+BED = ('anoisesrc=color=brown:seed=7:amplitude=.5:sample_rate=%d,highpass=f=70,lowpass=f=500,'
+       'tremolo=f=.12:d=.4,aformat=sample_fmts=s16:channel_layouts=stereo' % RATE)
 
 log = logging.getLogger('listening-mcp.station')
 
