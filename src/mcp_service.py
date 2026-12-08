@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Listening Room's MCP service: read the library, compose stations and rooms, and play on a desktop session.
+"""Listening Room's MCP service: read the library, compose stations and rooms, play on a desktop session, and run
+station streams.
 
     mcp_service.py serve --listen HOST:PORT --state DIR [--allow CIDR]... [--trusted-proxy CIDR]... [--allow-origin O]...
+                         [--public-url BASE] [--idle-stop SECONDS]
                          [--public-listen HOST:PORT --public-config FILE]
-    mcp_service.py token add NAME --state DIR (--grants LIST [--target T]... | --desktop SESSION)
+    mcp_service.py token add NAME --state DIR (--grants LIST [--target T]... | --desktop SESSION |
+                                               --listener [--station ID]...)
     mcp_service.py token revoke NAME --state DIR
     mcp_service.py token list --state DIR
     mcp_service.py identity add NAME --state DIR --resource RESOURCE --subject SUB --grants LIST [--target T]...
@@ -22,10 +25,20 @@ GET /desktop/link (a WebSocket). The order of checks on every request is the poi
   4. a tool call: the token must carry the tool's grant (TOOLS below), and a perform target must be named in the
      token; only then are the arguments read.
 
+Station streams (station_stream.py, docs/plans/listening-room-stations.md) are started by `play` on a `station:<id>`
+target, or by a desktop session's POST /desktop/handoff ("Continue on phone"). GET /stream/<id>/full.mp3 and
+/stream/<id>/music.mp3 are the live MP3 streams. The same order of checks applies: reach (403), then a listener
+token (401; 403 when it is scoped to another station), then the station (404 when it is not on air). A listener token
+is a third kind: it plays streams and nothing else. Because a phone's player cannot send a header, the stream routes
+alone also read it from `?token=`; only a listener token is accepted there, and a query string is never logged.
+
 `--public-listen` adds a second listener for claude.ai and ChatGPT (PublicHandler below, mcp_public.py and
 docs/plans/listening-room-public-mcp.md). It shares the state and the desktop links with the first and no
 credential: it serves only the configured resources and their RFC 9728 metadata, and accepts only an OAuth access
 token that the authorization server confirms on every request, of a subject enrolled with `identity add`.
+Station streams and the handoff are the LAN listener's alone: the public listener has no /stream/ and no
+/desktop/handoff (404), refuses a listener token as it does every LAN token, and answers a `station:` target as
+unavailable.
 
 Jellyfin comes from JELLYFIN_URL, JELLYFIN_TOKEN and JELLYFIN_USER_ID. No answer or log line contains a token.
 """
@@ -36,6 +49,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import ssl
@@ -49,6 +63,8 @@ import link_protocol as protocol
 import mcp_public
 import mcp_store
 from mcp_store import GRANTS, StoreError
+import station_stream
+from station_stream import StreamError
 
 VERSION = '2.12.0'
 PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26')
@@ -62,6 +78,9 @@ MAX_CONNECTIONS = 1024        # concurrent connections, desktop links included; 
 DESKTOP_TIMEOUT = 8           # a connected desktop that does not answer is unavailable after this (plan: 10 s)
 HELLO_TIMEOUT = 10
 STATUS_KEYS = ('available', 'room', 'room_id', 'playing', 'music', 'atmosphere', 'title', 'station')
+PAUSE_SECONDS = 600           # a listener that reads nothing for this long (a paused player) is disconnected
+LIVE_SECONDS = 2              # how often a listener's token is checked again while it streams
+STREAM_PATH = re.compile(r'/stream/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/(full|music)\.mp3')
 
 log = logging.getLogger('listening-mcp')
 
@@ -209,8 +228,6 @@ def _target(context, arguments):
 
 
 def _desktop(context, target):
-    if target.startswith('station:'):
-        raise ToolError('%s is unavailable: station streams are not provided yet (O18S)' % target)
     link = context.links.get(target.split(':', 1)[1])
     if not link or not link.status.get('available', False):
         raise ToolError('%s is unavailable: the desktop is off, its link is not connected or its session is not '
@@ -271,10 +288,76 @@ def search_library(context, arguments):
     return {'items': items}
 
 
+def _station_key(target):
+    return target.split(':', 1)[1] if target.startswith('station:') else None
+
+
+LAN_ONLY = 'station streams are run from the service\'s LAN address, not from this one'
+
+
+def _unavailable(target, error):
+    return ToolError('%s is unavailable: %s' % (target, error))
+
+
+def station_status(context, target):
+    """A station stream's state for session_status. Starts nothing."""
+    key = _station_key(target)
+    if context.stations is None:
+        return {'target': target, 'available': False, 'reason': LAN_ONLY}
+    stream = context.stations.get(key)
+    if stream is not None:
+        return {'target': target, 'available': True, 'status': stream.status(), 'streams': stream.streams(),
+                'skipped': stream.skipped}
+    if not context.store.station(key) and key not in context.stations.ended:
+        return {'target': target, 'available': False, 'reason': 'no saved station has this id'}
+    ended = context.stations.ended.get(key)
+    return {'target': target, 'available': False,
+            'reason': 'the station is not on air; play starts it' + (' (it last ended: %s)' % ended if ended else '')}
+
+
+def station_play(context, target, station_id, room_id):
+    key = _station_key(target)
+    if context.stations is None:
+        raise _unavailable(target, LAN_ONLY)
+    if room_id is not None or station_id not in (None, key):
+        raise ToolError('%s plays its own station only: leave station_id out or give %s, and no room_id' % (target, key))
+    stream = context.stations.get(key)
+    if stream is None:
+        station = context.store.station(key)
+        if not station:
+            raise _unavailable(target, 'no saved station has this id')
+        try:
+            # reuse: a second play while the first is still starting waits for it and gets the same stream
+            stream, _ = context.stations.start(key, station, reuse=True)
+        except StreamError as error:
+            raise _unavailable(target, error) from None
+    return {'target': target, 'done': 'play', 'status': stream.status(), 'streams': stream.streams(),
+            'skipped': stream.skipped,
+            'listen': 'Each path is a live MP3 stream on this service for a listener token '
+                      '(listening-mcp token add NAME --listener --station %s).' % key}
+
+
+def station_transport(context, target, action):
+    key = _station_key(target)
+    if context.stations is None:
+        raise _unavailable(target, LAN_ONLY)
+    if action in ('pause', 'resume'):
+        raise ToolError('a station stream has no %s: pause on the listening device, which stops only that '
+                        'listener\'s output and rejoins live; stop takes the station off air' % action)
+    stream = context.stations.get(key)
+    if stream is None:
+        raise _unavailable(target, 'it is not on air')
+    if action == 'stop':
+        context.stations.stop(key, 'stopped by %s' % context.entry.get('name', 'a client'))
+        return {'target': target, 'done': 'stop', 'status': {'playing': False}}
+    stream.skip()
+    return {'target': target, 'done': 'next', 'status': stream.status()}
+
+
 def session_status(context, arguments):
     target = _target(context, arguments)
     if target.startswith('station:'):
-        return {'target': target, 'available': False, 'reason': 'station streams are not provided yet (O18S)'}
+        return station_status(context, target)
     link = context.links.get(target.split(':', 1)[1])
     if not link:
         return {'target': target, 'available': False, 'reason': 'the desktop is off or its link is not connected'}
@@ -283,7 +366,8 @@ def session_status(context, arguments):
 
 
 def create_station(context, arguments):
-    station = context.store.create_station(_text(arguments, 'name'), arguments.get('sources'))
+    station = context.store.create_station(_text(arguments, 'name'), arguments.get('sources'),
+                                           arguments.get('presenter'), arguments.get('end_policy'))
     return context.store.describe_station(station)
 
 
@@ -295,7 +379,8 @@ def create_room(context, arguments):
 
 def update_station(context, arguments):
     station = context.store.update_station(_text(arguments, 'id', limit=100), _text(arguments, 'name', required=False),
-                                           arguments.get('sources'))
+                                           arguments.get('sources'), arguments.get('presenter'),
+                                           arguments.get('end_policy'))
     return context.store.describe_station(station)
 
 
@@ -309,6 +394,8 @@ def play(context, arguments):
     target = _target(context, arguments)
     station_id = _text(arguments, 'station_id', required=False, limit=100)
     room_id = _text(arguments, 'room_id', required=False, limit=100)
+    if target.startswith('station:'):
+        return station_play(context, target, station_id, room_id)
     if (station_id is None) == (room_id is None):
         raise ToolError('give station_id or room_id')
     definition = context.store.play_definition(station_id, room_id)
@@ -320,11 +407,19 @@ def transport(context, arguments):
     action = arguments.get('action')
     if action not in protocol.TRANSPORT_ACTIONS:
         raise ToolError('action is one of ' + ', '.join(protocol.TRANSPORT_ACTIONS))
+    if target.startswith('station:'):
+        return station_transport(context, target, action)
     return _perform(context, _desktop(context, target), 'transport', {'action': action})
 
 
-TARGET_PROPERTY = {'type': 'string', 'description': 'desktop:<session> (or station:<id>, unavailable until station '
-                                                    'streams exist); the token must name it'}
+TARGET_PROPERTY = {'type': 'string', 'description': 'desktop:<session>, or station:<id> for the station stream of a '
+                                                    'saved station; the token must name it'}
+STATION_OPTIONS = {
+    'presenter': {'type': 'object', 'description': 'the presenter between tracks (heard in a station stream\'s full '
+                                                   'variant): {enabled, budget: {every_tracks 2-20, max_seconds 5-90}}',
+                  'properties': {'enabled': {'type': 'boolean'}, 'budget': {'type': 'object'}}},
+    'end_policy': {'type': 'string', 'enum': ['stop', 'repeat'],
+                   'description': 'after the last track: stop (the default) or repeat'}}
 TOOLS = {tool.name: tool for tool in (
     Tool('list_stations', 'read', 'The stations saved on the service, each with its sources and a Play here link.',
          {}, (), list_stations),
@@ -332,25 +427,34 @@ TOOLS = {tool.name: tool for tool in (
          {}, (), list_rooms),
     Tool('search_library', 'read', 'Search the music library (Jellyfin) for albums, playlists and tracks. Each item '
          'carries a ready station source.', {'query': {'type': 'string'}}, ('query',), search_library),
-    Tool('session_status', 'read', 'Whether a desktop session is connected and what it plays. Starts nothing.',
+    Tool('session_status', 'read', 'Whether a desktop session is connected and what it plays. For a station:<id> '
+         'target: whether its stream is on air, the track and position its listeners hear, how many listen, the '
+         'stream paths, the sources it skipped and why, and the measured offset between its two variants (the same '
+         'programme, not in sync on two devices). Starts nothing.',
          {'target': TARGET_PROPERTY}, ('target',), session_status),
     Tool('create_station', 'compose', 'Save a new station. Sources use the app\'s ids: library with a Jellyfin '
          'reference (from search_library), youtube-video or twitch-channel with a url. Each source reports '
-         'may_leave (only library sources may reach a stream others hear). Plays nothing.',
-         {'name': {'type': 'string'}, 'sources': {'type': 'array', 'items': {'type': 'object'}}},
+         'may_leave (only library sources may reach a stream others hear). Optional presenter and end_policy. '
+         'Plays nothing.',
+         {'name': {'type': 'string'}, 'sources': {'type': 'array', 'items': {'type': 'object'}}, **STATION_OPTIONS},
          ('name', 'sources'), create_station),
     Tool('create_room', 'compose', 'Save a new room from a built-in room (room_id from list_rooms), optionally with '
          'a saved station as its music. Plays nothing.',
          {'name': {'type': 'string'}, 'room_id': {'type': 'string'}, 'station_id': {'type': 'string'}},
          ('name', 'room_id'), create_room),
-    Tool('play', 'perform', 'Play a saved station or room on a granted desktop session.',
+    Tool('play', 'perform', 'Play a saved station or room on a granted desktop session. On a granted station:<id> '
+         'target, put that saved station on air as a station stream on the service (full and music-only variants '
+         'for authenticated listeners); only library sources leave the machine, the rest are skipped with a reason.',
          {'target': TARGET_PROPERTY, 'station_id': {'type': 'string'}, 'room_id': {'type': 'string'}},
          ('target',), play),
-    Tool('transport', 'perform', 'Pause, resume, skip to the next track or stop on a granted desktop session.',
+    Tool('transport', 'perform', 'Pause, resume, skip to the next track or stop on a granted desktop session. A '
+         'station stream takes next and stop.',
          {'target': TARGET_PROPERTY, 'action': {'type': 'string', 'enum': list(protocol.TRANSPORT_ACTIONS)}},
          ('target', 'action'), transport),
-    Tool('update_station', 'configure', 'Rename a saved station or replace its sources.',
-         {'id': {'type': 'string'}, 'name': {'type': 'string'}, 'sources': {'type': 'array', 'items': {'type': 'object'}}},
+    Tool('update_station', 'configure', 'Rename a saved station, replace its sources, or set its presenter and '
+         'end policy. A station already on air keeps what it started with.',
+         {'id': {'type': 'string'}, 'name': {'type': 'string'}, 'sources': {'type': 'array', 'items': {'type': 'object'}},
+          **STATION_OPTIONS},
          ('id',), update_station),
     Tool('delete_station', 'configure', 'Remove a saved station.', {'id': {'type': 'string'}}, ('id',), delete_station),
 )}
@@ -358,10 +462,11 @@ assert all(tool.grant in GRANTS for tool in TOOLS.values())
 
 
 class Context:
-    """One authenticated request: `entry` carries its grants and targets, `tools` is the catalogue it may see."""
+    """One authenticated request: `entry` carries its grants and targets, `tools` is the catalogue it may see,
+    `stations` the station streams it may run (None on the public listener, which runs none)."""
 
-    def __init__(self, store, links, entry, tools=TOOLS):
-        self.store, self.links, self.entry, self.tools = store, links, entry, tools
+    def __init__(self, store, links, entry, tools=TOOLS, stations=None):
+        self.store, self.links, self.entry, self.tools, self.stations = store, links, entry, tools, stations
 
 
 # ================================================================================================ JSON-RPC
@@ -410,7 +515,8 @@ def handle_rpc(raw, context):
                   'capabilities': {'tools': {'listChanged': False}},
                   'serverInfo': {'name': 'listening-room', 'title': 'Listening Room', 'version': VERSION},
                   'instructions': 'Read the library and compose stations and rooms (Play here links start nothing); '
-                                  'play only on desktop sessions this token names. Each tool states its grant.'}
+                                  'play only on the desktop sessions and station streams this token names. Each '
+                                  'tool states its grant.'}
     elif method == 'ping':
         result = {}
     elif method == 'tools/list':
@@ -456,7 +562,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     timeout = REQUEST_TIMEOUT       # every read and write before the link upgrade
 
     def log_message(self, form, *args):
-        log.info('%s %s', self.address_string(), form % args)
+        # Never a query string: a malformed request line reaches here whole, and a stream URL carries a token.
+        log.info('%s %s', self.address_string(), re.sub(r'\?\S*', '?…', form % args))
 
     def log_request(self, code='-', size='-'):
         # The path only: no header (the token lives there) and no query string.
@@ -547,6 +654,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return address
         return _address(hops[0]) if hops else peer
 
+    def local(self, host):
+        """Whether this request came straight over loopback and names the service by a loopback name."""
+        peer = _address(self.client_address[0])
+        try:
+            name = urllib.parse.urlsplit('//' + host).hostname or ''
+        except ValueError:
+            return False
+        forwarded = any(key.lower() == 'forwarded' or key.lower().startswith('x-forwarded-') for key in self.headers.keys())
+        return peer is not None and peer.is_loopback and not forwarded and protocol.loopback(name)
+
     def reachable(self):
         if any(name.lower().startswith('cf-') for name in self.headers.keys()) or \
                 'cloudflare' in (self.headers.get('CDN-Loop') or '').lower():
@@ -563,10 +680,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return False
         return True
 
-    def authenticated(self, kind):
-        """The live token record of `kind`, or None after answering 401."""
+    def authenticated(self, kind, query=None):
+        """The live token record of `kind`, or None after answering 401. The token is the bearer header's; the
+        stream routes alone also pass their query string, for players that cannot send a header."""
         value = self.headers.get('Authorization') or ''
         scheme, _, token = value.partition(' ')
+        if not value and query:
+            scheme, token = 'bearer', (urllib.parse.parse_qs(query).get('token') or [''])[0]
         try:
             entry = self.server.store.token(token, kind) if scheme.lower() == 'bearer' and token and ' ' not in token else None
         except StoreError:
@@ -590,17 +710,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return True
 
     def do_POST(self):
-        path = self.path.split('?', 1)[0]
+        path, started = self.path.split('?', 1)[0], time.monotonic()
         if not self.framed():
             return
-        if path != '/mcp':
+        if path not in ('/mcp', '/desktop/handoff'):
             return self.refuse(404, 'not found')
-        entry = self.gate('client')
-        if entry is not None:
-            self.rpc(Context(self.server.store, self.server.links, entry))
+        entry = self.gate('client' if path == '/mcp' else 'desktop')
+        if entry is None:
+            return
+        if path == '/mcp':
+            return self.rpc(Context(self.server.store, self.server.links, entry, stations=self.server.stations))
+        raw = self.posted()
+        if raw is not None:
+            self.handoff(entry, raw, started)
 
     def rpc(self, context):
         """Read and answer the JSON-RPC body of a request that is already authenticated."""
+        raw = self.posted()
+        if raw is not None:
+            self.reply(*handle_rpc(raw, context))
+
+    def posted(self):
+        """The body of a POST that is already authenticated, or None after refusing it."""
         version = self.headers.get('MCP-Protocol-Version')
         if version is not None and version not in PROTOCOL_VERSIONS:
             return self.refuse(400, 'unsupported MCP-Protocol-Version')
@@ -615,8 +746,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             return
         self.arrived()
-        status, answer = handle_rpc(raw, context)
-        self.reply(status, answer)
+        return raw
 
     def do_GET(self):
         path, _, query = self.path.partition('?')
@@ -636,11 +766,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.refuse(405, 'POST JSON-RPC to /mcp; this service opens no event stream', [('Allow', 'POST')])
         elif path == '/healthz':
             self.reply(200, {'ok': True})
+        elif path.startswith('/stream/'):
+            self.stream(path, query)
         else:
             self.refuse(404, 'not found')
 
+    def do_HEAD(self):
+        # Players probe a stream with HEAD before they open it.
+        path, _, query = self.path.partition('?')
+        if not self.framed():
+            return
+        self.arrived()
+        if path.startswith('/stream/'):
+            self.stream(path, query, head=True)
+        else:
+            self.send_response(405)
+            self.send_header('Allow', 'GET, POST')
+            self.send_header('Content-Length', '0')
+            self.send_header('Connection', 'close')
+            self.close_connection = True
+            self.end_headers()
+
     def do_DELETE(self):
-        if self.framed() and self.gate('client') is not None:
+        if not self.framed():
+            return
+        if self.command == 'DELETE' and self.path.split('?', 1)[0] == '/desktop/handoff':
+            entry = self.gate('desktop')
+            if entry is not None and (self.headers.get('Content-Length') or '0').strip() != '0':
+                self.refuse(400, 'DELETE /desktop/handoff takes no body')      # and closes: no body is left unread
+            elif entry is not None:
+                self.arrived()
+                stopped = self.server.end_handoff(entry['session'])
+                self.reply(200, {'station': handoff_key(entry['session']), 'stopped': stopped})
+            return
+        if self.gate('client') is not None:
             self.refuse(405, 'this service keeps no MCP sessions', [('Allow', 'POST')])
 
     do_PUT = do_PATCH = do_DELETE
@@ -655,6 +814,120 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(200, self.server.store.play_definition(station, room))
         except StoreError as error:
             self.reply(404, {'error': str(error)})
+
+    # ------------------------------------------------------------------------------------- station streams
+
+    def stream(self, path, query, head=False):
+        """A listener on one variant. Reach, then a listener token, then its scope; only after those does the answer
+        depend on whether the station is on air, so a refusal says nothing about the station."""
+        if not self.reachable():
+            return
+        entry = self.authenticated('listener', query)
+        if entry is None:
+            return
+        match = STREAM_PATH.fullmatch(path)
+        stations = entry.get('stations') or []
+        if match and stations and match.group(1) not in stations:
+            return self.refuse(403, 'this listener token is for another station')
+        stream = self.server.stations.get(match.group(1)) if match else None
+        if stream is None:
+            return self.refuse(404, 'no station stream is on air here')
+        listener = None
+        if not head:
+            try:
+                listener = stream.join(match.group(2), entry.get('name', 'listener'))
+            except StreamError as error:
+                return self.refuse(404 if stream.stopped.is_set() else 503, str(error))
+        # No Content-Length and no end: the body is MP3 frames from now until the station stops.
+        self.send_response(200)
+        for name, value in (('Content-Type', 'audio/mpeg'), ('Cache-Control', 'no-store'), ('Connection', 'close'),
+                            ('X-Accel-Buffering', 'no'), ('X-Content-Type-Options', 'nosniff')):
+            self.send_header(name, value)
+        self.close_connection = True
+        self.end_headers()
+        if head:
+            return
+        log.info('station:%s %s: %s joined from %s', stream.key, listener.variant, listener.name, self.address_string())
+        checked = time.monotonic()
+        try:
+            self.wfile.flush()
+            self.connection.settimeout(PAUSE_SECONDS)
+            while True:
+                data = listener.read(LIVE_SECONDS)
+                if data is None:
+                    break
+                if time.monotonic() - checked >= LIVE_SECONDS:
+                    checked = time.monotonic()
+                    if not self.server.store.live(entry['sha256']):     # revoked: the stream ends within seconds
+                        break
+                if data:
+                    self.wfile.write(data)
+        except (OSError, StoreError):
+            pass
+        finally:
+            stream.leave(listener)
+            log.info('station:%s %s: %s left', stream.key, listener.variant, listener.name)
+
+    def handoff(self, entry, raw, requested):
+        """"Continue on phone": put the station a desktop session sends on air as handoff-<session>, at the item
+        and position it had reached, and answer with two links that carry a fresh listener token for that station
+        alone. One handoff per session: it replaces the earlier station and link. Starts no sound anywhere."""
+        session = entry['session']
+        key = handoff_key(session)
+        try:
+            message = json.loads(raw.decode('utf-8'), object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+            if not isinstance(message, dict) or not isinstance(message.get('station'), dict):
+                raise ValueError('send {"station": {name, sources}, "item": {provider, id}, "position": seconds}')
+            definition, item, position = message['station'], message.get('item'), message.get('position', 0)
+            if set(definition) - {'id', 'name', 'sources', 'presenter', 'end_policy'}:
+                raise ValueError('a handoff station carries name, sources, presenter and end_policy only')
+            sources = definition.get('sources')
+            if not isinstance(sources, list) or any(not isinstance(source, dict) or 'resolver' in source
+                                                    for source in sources):
+                raise ValueError('sources is a list of library or link sources')
+            station = dict(mcp_store.remote_sources.station(key, definition.get('name'), sources,
+                                                            definition.get('presenter'), definition.get('end_policy')))
+            if item is not None and (not isinstance(item, dict) or item.get('provider') != 'jellyfin'
+                                     or not isinstance(item.get('id'), str)):
+                raise ValueError('item is {"provider": "jellyfin", "id": "..."}')
+            if isinstance(position, bool) or not isinstance(position, (int, float)) or not 0 <= position < 1e6:
+                raise ValueError('position is seconds into the item')
+        except (ValueError, TypeError, UnicodeDecodeError, RecursionError) as error:
+            return self.reply(400, {'error': str(error) or 'not a handoff'})
+        # Without --public-url the links would be http:// on the request's Host: fine for a request that came over
+        # loopback to a loopback name, never otherwise (the token would travel in clear, or the name would be one
+        # the phone cannot reach). The request decides, not the bind: a service on 127.0.0.1 behind a reverse proxy
+        # is asked over loopback too, but for the proxy's name.
+        base = self.server.public_url
+        if not base:
+            host = self.headers.get('Host') or '%s:%d' % self.server.server_address[:2]
+            if not self.local(host):
+                return self.reply(503, {'error': 'the service was started without --public-url, so it cannot name '
+                                                 'the address a phone would open'})
+            base = 'http://' + host
+        self.server.end_handoff(session)
+        try:
+            stream, starts = self.server.stations.start(key, station, item['id'] if item else None, float(position),
+                                                        requested)
+        except StreamError as error:
+            return self.reply(409, {'error': 'station:%s is unavailable: %s' % (key, error),
+                                    'skipped': getattr(error, 'skipped', [])})
+        try:
+            token, _ = self.server.store.handoff_token(session, key)
+        except StoreError as error:
+            log.warning('station:%s: no listener token: %s', key, error)
+            self.server.stations.stop(key, 'its listener token could not be issued')
+            return self.reply(409, {'error': 'station:%s is unavailable: its listener token could not be issued '
+                                             '(the service log says why)' % key, 'skipped': stream.skipped})
+        stream.issued = mcp_store.digest(token)
+        if stream.stopped.is_set():             # it stopped before its hook could know this token
+            self.server.station_stopped(stream)
+            return self.reply(409, {'error': 'station:%s is unavailable: %s' % (key, stream.reason),
+                                    'skipped': stream.skipped})
+        suffix = '?' + urllib.parse.urlencode({'token': token})
+        self.reply(200, {'station': key, 'name': stream.name,
+                         'links': {variant: base + path + suffix for variant, path in stream.streams().items()},
+                         'starts': starts, 'skipped': stream.skipped, 'same_programme': True})
 
     # ------------------------------------------------------------------------------------- the desktop link
 
@@ -713,6 +986,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 link.send(protocol.PING, b'')
             except OSError:
                 link.close()
+
+
+def handoff_key(session):
+    return 'handoff-' + session
 
 
 class PublicHandler(Handler):
@@ -849,13 +1126,18 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def __init__(self, address, store, allow, trusted, origins, public=None, links=None):
-        """The LAN listener, or with `public` (and the LAN listener's `links`) the public one."""
+    def __init__(self, address, store, allow, trusted, origins, public=None, links=None,
+                 idle_stop=station_stream.IDLE_SECONDS, public_url=''):
+        """The LAN listener, or with `public` (and the LAN listener's `links`) the public one. Only the LAN listener
+        runs station streams."""
         host, port = address
         self.address_family = socket.AF_INET6 if ':' in host else socket.AF_INET
         self.store, self.allow, self.trusted, self.origins = store, allow, trusted, set(origins)
         self.links = links if links is not None else Links(store)
         self.public, self.first_logged = public, False
+        self.public_url = public_url.rstrip('/')
+        self.loopback = protocol.loopback(host)
+        self.stations = None if public else station_stream.Stations(idle_seconds=idle_stop, on_stop=self.station_stopped)
         if public:
             self.catalogues = {resource.name: {name: tool for name, tool in TOOLS.items() if tool.grant in resource.grants}
                                for resource in public.resources.values()}
@@ -863,6 +1145,26 @@ class Server(http.server.ThreadingHTTPServer):
         self.deadlines, self.deadlines_lock = {}, threading.Lock()
         super().__init__((host, port), PublicHandler if public else Handler)
         threading.Thread(target=self.reap, name='deadlines', daemon=True).start()
+
+    def station_stopped(self, stream):
+        """A handoff's link dies with its station, however the station stopped (idle, replaced, deleted). Only the
+        token issued for that stream: a hook that runs late leaves the token of the session's next handoff alone."""
+        issued = getattr(stream, 'issued', None)
+        if stream.key.startswith('handoff-') and issued:
+            try:
+                self.store.revoke_handoff(stream.key[len('handoff-'):], issued)
+            except StoreError:
+                pass
+
+    def end_handoff(self, session):
+        """Stop this session's handoff station and kill its link. True when one was on air."""
+        key = handoff_key(session)
+        stopped = self.stations.stop(key, 'the handoff ended')
+        try:
+            self.store.revoke_handoff(session)
+        except StoreError:
+            pass
+        return stopped
 
     def watch(self, connection, seconds):
         with self.deadlines_lock:
@@ -991,6 +1293,10 @@ def main(argv=None):
     serve.add_argument('--allow', action='append', default=[], help='client CIDR (repeat); default loopback only')
     serve.add_argument('--trusted-proxy', action='append', default=[], help='proxy CIDR whose X-Forwarded-For counts')
     serve.add_argument('--allow-origin', action='append', default=[], help='an Origin header value to accept')
+    serve.add_argument('--public-url', default='', metavar='BASE',
+                       help='the base of the links a handoff returns (the https:// LAN name); default http://Host')
+    serve.add_argument('--idle-stop', type=float, default=station_stream.IDLE_SECONDS, metavar='SECONDS',
+                       help='a station stream with no listener stops after this long (default 900)')
     serve.add_argument('--public-listen', metavar='HOST:PORT', help='a second listener for claude.ai and ChatGPT: '
                        'OAuth access tokens only, and only the resources of --public-config')
     serve.add_argument('--public-config', metavar='FILE', help='the public resources (JSON, no secret in it)')
@@ -1002,7 +1308,11 @@ def main(argv=None):
     kind = add.add_mutually_exclusive_group(required=True)
     kind.add_argument('--grants', help='a client token: comma-separated from ' + ','.join(GRANTS) + ' (may be empty)')
     kind.add_argument('--desktop', metavar='SESSION', help='a desktop token for this session')
+    kind.add_argument('--listener', action='store_true',
+                      help='a listener token: it plays station streams (GET /stream/...) and nothing else')
     add.add_argument('--target', action='append', default=[], help='desktop:<session> or station:<id> (repeat)')
+    add.add_argument('--station', action='append', default=[], metavar='ID',
+                     help='with --listener: a station this token may play (repeat); none means every station')
     for name in ('revoke', 'list'):
         sub = token_commands.add_parser(name)
         if name == 'revoke':
@@ -1048,7 +1358,8 @@ def main(argv=None):
                     log.warning('identity %s is enrolled on %r, which the public configuration does not name',
                                 record.get('name'), record.get('resource'))
         trusted = _networks(args.trusted_proxy, '--trusted-proxy')
-        server = Server(_listen(args.listen), store, _networks(args.allow, '--allow'), trusted, args.allow_origin)
+        server = Server(_listen(args.listen), store, _networks(args.allow, '--allow'), trusted, args.allow_origin,
+                        idle_stop=max(1., args.idle_stop), public_url=args.public_url)
         if public:
             outside = Server(_listen(args.public_listen, '--public-listen'), store, [], trusted, args.allow_origin,
                              public, server.links)
@@ -1061,6 +1372,9 @@ def main(argv=None):
     except StoreError as error:
         print('listening-mcp: %s' % error, file=sys.stderr)
         return 1
+    if not server.public_url and not server.loopback:
+        log.warning('no --public-url: "Continue on phone" is refused, except for a request over loopback, until '
+                    'the service knows the https:// name a phone opens')
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     log.info('serving MCP on %s (state %s, allow %s)', args.listen, Path(args.state),
              ', '.join(args.allow) or 'loopback only')
@@ -1071,6 +1385,8 @@ def main(argv=None):
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        server.stations.close()
     return 0
 
 
@@ -1079,7 +1395,10 @@ def token_command(store, args):
         grants = [] if args.grants is None else [g.strip() for g in args.grants.split(',') if g.strip()]
         if args.desktop is not None and args.target:
             raise StoreError('a desktop token carries no targets')
-        token, record = store.add_token(args.name, grants, args.target, args.desktop)
+        if args.station and not args.listener:
+            raise StoreError('--station goes with --listener')
+        token, record = store.add_token(args.name, grants, args.target, args.desktop,
+                                        args.station if args.listener else None)
         print(json.dumps(dict(record, token=token)))
     elif args.action == 'revoke':
         store.revoke_token(args.name)

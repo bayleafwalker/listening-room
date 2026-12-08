@@ -53,6 +53,7 @@ let
     ps.onnxruntime
     ps.librosa
     ps.soundfile
+    ps.segno # the QR code of "Continue on phone"
   ]);
   # Programs the launchers may start; every entry point gets the same PATH.
   runtimePath = lib.makeBinPath [
@@ -137,6 +138,7 @@ stdenvNoCC.mkDerivation {
       ../docs/plans/listening-room-public-mcp.md  # the O19O plan oracle reads it
       ../flake.nix
       ../docs/plans/listening-room-arrival.md     # the O16R oracles read its own plan and the programme's P1 note
+      ../docs/plans/listening-room-stations.md    # the O18S oracles read the plan (the interface they call)
     ];
   };
   nativeBuildInputs = [

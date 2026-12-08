@@ -24,11 +24,13 @@ Author-set numbers (the plan leaves the measurement open; each is named where it
 """
 import base64
 import concurrent.futures
+import fcntl
 import hashlib
 import http.client
 import json
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import socket
@@ -81,10 +83,60 @@ def missing(path):
 
 # ------------------------------------------------------------------------------------------------- small helpers
 
+_PORTS, _PORTS_LOCK = {}, threading.Lock()
+_PORTS_DIRECTORY = Path('/tmp/listening-oracle-ports-%d' % os.getuid())
+
+
+def _port_pool():
+    """Ports the kernel never hands out by itself: a stretch below the local (ephemeral) port range."""
+    low = 32768
+    try:
+        low = int(Path('/proc/sys/net/ipv4/ip_local_port_range').read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    pool = list(range(max(1024, min(low, 32000) - 12000), min(low, 32000)))
+    random.Random().shuffle(pool)
+    return pool
+
+
 def free_port():
-    with socket.socket() as probe:
-        probe.bind(('127.0.0.1', 0))
-        return probe.getsockname()[1]
+    """A loopback port that nothing listens on and that no other caller gets: not another thread of this process, and
+    not another oracle process on this host. The port stays reserved until this process exits.
+
+    Revision 2026-12-08: the first version bound port 0, read the number and closed the socket. Nothing kept the
+    kernel from giving the same number to the next caller, or to any outgoing connection, before the service under
+    test had bound it; scenario threads that start together (O18S `run_scenarios`) and suites that run side by side
+    (O18S, O19O) then shared a port. Original failures: "Address already in use" in a service log, and
+    `initialize ... HTTP 401` when one rig's client reached another rig's service. Now the port comes from below the
+    ephemeral range (the kernel assigns none of those), a process-wide lock and table keep threads apart, and an
+    exclusive lock on a file named after the port keeps processes apart (the kernel drops it when the process dies).
+    Where the lock directory cannot be used (a sandbox without /tmp) the reservation holds within the process only."""
+    with _PORTS_LOCK:
+        for port in _port_pool():
+            if port in _PORTS:
+                continue
+            held = None
+            try:
+                _PORTS_DIRECTORY.mkdir(mode=0o700, exist_ok=True)
+                held = open(_PORTS_DIRECTORY / str(port), 'w')
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                held.close()
+                continue                    # another oracle process holds this port
+            except OSError:
+                if held:
+                    held.close()
+                held = None                 # no usable lock directory: reserved within this process only
+            with socket.socket() as probe:
+                try:
+                    probe.bind(('127.0.0.1', port))
+                except OSError:
+                    if held:
+                        held.close()
+                    continue                # something outside the oracles listens here
+            _PORTS[port] = held
+            return port
+    raise AssertionError('no free loopback port left for the oracle')
 
 
 def wait_until(predicate, timeout, step=.05):
@@ -830,6 +882,43 @@ def station_definition():
 
 
 # ================================================================================================= ORACLE self-tests
+
+class PortOracle(unittest.TestCase):
+    """Revision 2026-12-08: `free_port` reserves what it returns (see its note)."""
+
+    def test_threads_never_share_a_port(self):
+        with concurrent.futures.ThreadPoolExecutor(16) as pool:
+            ports = list(pool.map(lambda _: free_port(), range(160)))
+        self.assertEqual(len(set(ports)), len(ports))
+        low = int(Path('/proc/sys/net/ipv4/ip_local_port_range').read_text().split()[0])
+        self.assertLess(max(ports), low, 'the kernel assigns none of these to an outgoing connection')
+
+    def test_another_process_never_gets_a_reserved_port(self):
+        if not _PORTS[free_port()]:
+            self.skipTest('no lock directory here: ports are reserved within the process only')
+        mine = [free_port() for _ in range(3)]
+        # The other process is offered the reserved ports first and one free port last.
+        spare = [port for port in _port_pool() if port not in _PORTS][:8]
+        code = ('import sys; sys.path.insert(0, %r); import test_listening_o18m_oracles as m; '
+                'm._port_pool = lambda: %r; print(m.free_port())' % (str(Path(__file__).parent), mine + spare))
+        done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-800:])
+        self.assertIn(int(done.stdout.strip()), spare, 'it skipped %s, which this process holds' % mine)
+
+    def test_a_port_something_listens_on_is_not_returned(self):
+        with _PORTS_LOCK:
+            taken = next(port for port in _port_pool() if port not in _PORTS)
+        with socket.socket() as listener:
+            listener.bind(('127.0.0.1', taken))
+            listener.listen(1)
+            original = globals()['_port_pool']
+            spare = next(port for port in original() if port not in _PORTS and port != taken)
+            globals()['_port_pool'] = lambda: [taken, spare]
+            try:
+                self.assertEqual(free_port(), spare)
+            finally:
+                globals()['_port_pool'] = original
+
 
 class WebSocketOracle(unittest.TestCase):
     """The framing both fakes speak, checked against RFC 6455's own example and against each other."""
