@@ -140,7 +140,9 @@ and the car and other phones are P3.
 
 Status: O18M ships the first half, on the LAN: the `listening-mcp` service, its stdio bridge and the desktop link
 ([listening-room-mcp.md](listening-room-mcp.md); deployment on appservice is the integration owner's change). The
-public route is O19O. A `station:` target is a station stream since O18S (P2 above).
+public route is O19O ([listening-room-public-mcp.md](listening-room-public-mcp.md)): its service code has shipped,
+a second listener with OAuth through Authentik introspection, and it is exposed nowhere until the operator confirms
+the exposure. A `station:` target is a station stream since O18S (P2 above).
 
 - **On the LAN first.** The service runs on appservice and is reachable over the LAN
   and WireGuard, with a token for each client. Claude Code and Claude Desktop connect

@@ -27,6 +27,7 @@ from source_tree import use_source   # noqa: E402
 
 use_source(Path(__file__).resolve().parents[1] / 'src/listening_hub.py')
 
+import mcp_public   # noqa: E402
 import mcp_service   # noqa: E402
 import mcp_store   # noqa: E402
 import station_stream   # noqa: E402
@@ -253,6 +254,71 @@ class Units(unittest.TestCase):
 # ================================================================================================ end to end
 
 TRACKS = {'11111111111111111111111111111111': (440, 'one.flac'), '22222222222222222222222222222222': (880, 'two.mp3')}
+
+
+class PublicListener(unittest.TestCase):
+    """The public listener of O19O carries no station stream: no route, no listener token, no station target."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = mcp_store.Store(Path(self.tmp.name) / 'state')
+        closed = socket.socket()
+        closed.bind(('127.0.0.1', 0))
+        self.addCleanup(closed.close)           # bound and never listening: an introspection call would fail (503)
+        config = Path(self.tmp.name) / 'public.json'
+        config.write_text(json.dumps({'resources': [{
+            'name': 'alpha', 'resource': 'https://public.example.test/alpha/mcp',
+            'issuer': 'https://id.example.test/application/o/alpha/',
+            'introspection_endpoint': 'http://127.0.0.1:%d/introspect' % closed.getsockname()[1],
+            'client_id': 'client-alpha', 'client_secret_env': 'O18S_TEST_SECRET', 'grants': ['read', 'perform']}]}))
+        public = mcp_public.load(config, {'O18S_TEST_SECRET': 'not-a-secret'})
+        self.server = mcp_service.Server(('127.0.0.1', 0), self.store, [], [], [], public, mcp_service.Links(self.store))
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def ask(self, method, path, token=None, body=None):
+        connection = http.client.HTTPConnection('127.0.0.1', self.server.server_address[1], timeout=10)
+        self.addCleanup(connection.close)
+        headers = {'Authorization': 'Bearer ' + token} if token else {}
+        if body is not None:
+            headers['Content-Type'] = 'application/json'
+        connection.request(method, path, body, headers)
+        response = connection.getresponse()
+        return response.status, response.read()
+
+    def test_it_has_no_stream_and_no_handoff(self):
+        listener, _ = self.store.add_token('phone', listener=[])
+        desktop, _ = self.store.add_token('desk', desktop='alpha')
+        self.assertIsNone(self.server.stations)
+        for variant in station_stream.VARIANTS:
+            path = '/stream/handoff-alpha/%s.mp3' % variant
+            for method in ('GET', 'HEAD'):
+                self.assertEqual(self.ask(method, path + '?token=' + listener)[0], 404)
+                self.assertEqual(self.ask(method, path, listener)[0], 404)
+        for method in ('POST', 'DELETE'):
+            self.assertEqual(self.ask(method, '/desktop/handoff', desktop, '{}' if method == 'POST' else None)[0], 404)
+
+    def test_a_listener_token_is_refused_like_every_lan_token(self):
+        listener, _ = self.store.add_token('phone', listener=[])
+        handoff, _ = self.store.handoff_token('alpha', 'handoff-alpha')
+        for token in (listener, handoff):
+            self.assertTrue(self.store.known_token(token))
+            status, _ = self.ask('POST', '/alpha/mcp', token, '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}')
+            self.assertEqual(status, 401, 'refused here, and never sent to the authorization server (that is 503)')
+
+    def test_a_station_target_is_unavailable_there(self):
+        self.store.create_station('S', [LIBRARY])
+        context = mcp_service.Context(self.store, self.server.links, {'name': 'chat', 'grants': ['read', 'perform'],
+                                                                      'targets': ['station:s']})
+        self.assertIsNone(context.stations)
+        self.assertEqual(mcp_service.station_status(context, 'station:s')['available'], False)
+        for call in (lambda: mcp_service.station_play(context, 'station:s', None, None),
+                     lambda: mcp_service.station_transport(context, 'station:s', 'stop')):
+            with self.assertRaises(mcp_service.ToolError) as caught:
+                call()
+            self.assertIn('unavailable', str(caught.exception))
 
 
 class FakeJellyfin:

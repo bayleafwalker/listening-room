@@ -44,6 +44,104 @@ outcome, never by weakening a criterion.
 Escalate when: no embedding route works on GTK4/Wayland without a second decoder, or the
 placement change cannot avoid restarting the stream.
 
+### O20V acceptance revisions
+
+2026-12-06, acceptance author (`tests/test_listening_o20v_oracles.py`, `tests/probes/listening-o20v-acceptance.py`).
+No criterion is changed. Where a criterion needs a public surface that does not exist yet, the oracles assume only
+this contract (an implementer may add more; these are the lines the oracles read):
+
+- oracle contract: the session command `video` accepts `{'action': 'placement', 'placement': 'window' | 'popped' | 'toggle'}`
+  (answers at once, like stop). It is refused with a session error when no video plays or the value is unknown.
+- oracle contract: the session command `video` accepts `{'action': 'seek', 'position': SECONDS}` (absolute) while a video
+  plays; pause and play stay the room's `transport` actions.
+- oracle contract: the snapshot's `video` object (null when nothing plays) has `placement` (`window` | `popped`) from the
+  moment it appears, `position` (seconds, float), `rendering` (bool: frames are being drawn on a visible surface) and
+  `frames` = `{'shown': N, 'dropped': N}` (cumulative since the video started).
+- oracle contract: after a placement change `video.last_move` is `{'from', 'to', 'audio_gap_ms', 'position_shift_s',
+  'restarted'}` (the product's own measurement of the move; `restarted` is false when the stream was not reopened).
+- oracle contract: the setting `video_placement` (`window` default | `popped`) is in the snapshot's `settings`, accepted by
+  the `settings` command, changed by every placement change, kept between videos and launches, and the placement a new video
+  opens in. Preferences shows it in a row whose title or subtitle contains "Video" and "pop".
+- oracle contract: `listening-roomctl video pop-out` and `listening-roomctl video bring-back` send the placement action;
+  `listening-roomctl inspect` prints the snapshot's `video` (with `placement`).
+- oracle contract: in the window, the video's in-window controls are buttons or scales found in the main window's widget
+  tree by accessible label or tooltip: "Play" or "Pause", a seek scale (a `Gtk.Scale` named or labelled "Seek"), "Volume",
+  "Stop" and "Pop out" (labelled "Bring back" while popped); the keyboard shortcut is whatever row of `next_window.SHORTCUT_PAGES` mentions "Pop out" or "Bring back" (the probe reads its action from there).
+- oracle contract: a popped-out video lives in a toplevel of the application's own process whose title starts with
+  "Video"; closing that toplevel is the listener's close (the session sees `video` `placement` `window`). While embedded
+  there is no such toplevel and no other process opens a mapped X window for the video.
+- oracle contract: "no second decoder" is read as the number of processes holding the video file open (at most one); a
+  popped window or embedded surface may be the application's own process or one player process.
+- oracle contract: the probe's video is a local file served as a Watch URL through a patched `online_services.preview_link`
+  (kind `youtube`, url the file path) and the real `room_session.Backend.start_video`; a different fixture seam is
+  not needed.
+- oracle contract (revision 9, from the coordinator's rulings and the rework at ce5fb87): vistas and Watch share the one
+  `video_placement` setting; the snapshot's `layers.picture` has `view` (`window` | `popped`) and `embedded`; with no
+  video playing, the `video` placement action and the shortcut act on the vista; a vista from a link (the session's
+  `link` command with `destination: picture`) follows the same criteria through its own embedded player.
+- oracle contract (revision 7): a vista is the room's picture layer chosen with the existing `layer` command
+  (`{'layer': 'picture', 'action': 'select', 'preset_id': ...}`). It follows criteria 1-4 like Watch: chosen, it plays in
+  the main window and no process maps a window of its own; the same Pop out / Bring back control and shortcut move it to a
+  toplevel of the application's own process whose title starts with "Video" or "Vista" and back; closing that toplevel
+  brings it back; the placement is remembered for the next vista; one process holds its file.
+
+#### Probe revisions (2026-12-06, acceptance author, after the implementer's run on 645bda2: 47 passed, 14 failed)
+
+No threshold, tolerance or check was relaxed or dropped. Each revision names the original failure and why it was a
+probe defect; each new method was run against a deliberately broken variant of 645bda2 to show it still fails there.
+
+1. `holders()` (P0, A4, X0 for quit/sigint/sigterm; original: holders `[]` while the app played the file). The
+   `except OSError` wrapped a process's whole fd loop, so one fd closed between listing and `readlink` skipped the
+   process. Python 3.14's `Path.iterdir` lists eagerly and closes its own directory fd first, so the probe's own process,
+   which is the app's and now holds the file through libmpv, was always skipped. Now an error skips that fd only.
+   Finding more holders makes the "no holder" and "one decoder" checks stricter, not looser.
+2. Window actions (T2j, T2l, M2; original: placement still `popped`, "no such row"). `activate_action` got the bare
+   name (`video-pop`, `preferences`); GTK4 needs the group prefix, so nothing ran, and T2l passed only because the
+   placement never changed. The full name is used, T2j/T2l/M2 also require the activation to succeed, and a new T2i2
+   requires the table's accelerator to be installed for the action.
+3. Pictures (V1c, T2b, T2k, M1; original: magenta 0.502 in the "main window" while popped). The screenshot grabbed the X
+   screen at (0, 0); Xvfb has no window manager, so the popped Video window also maps at (0, 0) (probe evidence:
+   `('Video · Magenta test', 0, 0, 960, 600)` over `('Listening room', 0, 0, 1210, 810)`) and covered the main window. On
+   main the same artifact made V1c/T2k pass falsely. The main window's own widget tree is now rendered with its GSK
+   renderer; a new T2m requires the popped window's own render to show the picture.
+4. exit-quit (X1, X2; original: status None, child still alive). The child pumped the main context by hand for 90 s,
+   so `app.quit()` could not end it. It now runs `Gtk.Application.run` as `listening-room` does (as
+   listening-exit-paths does) and closes the application's windows; X1 also requires `RUN-RETURNED` and no `NO-EXIT`.
+5. Fresh readings (V1f, H1, H2; original: 28.33→30.87 on nominal 2 s; 825/858/858; 896/903/903). The snapshot is only
+   as new as the last controller refresh (0.25 s in pump) and its frame counter is the player's report (every 0.5 s),
+   so frames drawn before a hide were counted after it, and V1f used nominal times. Readings are now taken right after
+   a refresh with their own times, and the counter before a hide at a report edge (at most one 20 ms poll old).
+6. F2 (original: p99 114-241 ms at load 13-23; 47/64 ms quiet). The probe called `controller.refresh()` on the GTK
+   thread on every iteration for a quarter of each second: its own IPC load on the measured thread. Refresh now runs
+   off the GTK thread at 4 Hz, as the session daemon does. Before the HD fixture starts, the probe waits (at most 300 s)
+   for a 1-minute load of 8 or less (half the host's 16 CPUs), records the load, and labels a failing F2 INCONCLUSIVE on a busy host; it still fails (an overloaded run is
+   never a pass). New F2b judges the GTK thread's lateness minus its run-queue wait (`/proc/thread-self/schedstat`), the
+   part the product causes, with the same budgets.
+7. Vistas (coordinator ruling: criterion 1's "vistas played as video" is in scope). New VS0-VS7 with a cyan local vista
+   preset; the probe routes the picture layer to the real backend as it does video. The room's Now scene already opens
+   a local vista's file in the application's own process (a GStreamer scene loop that keeps its file for the life of
+   the process, by design), so after Stop (VS6) only a holder other than the application is a leftover player. Limit:
+   "one decoder" counts processes, so two decoders inside the application's process are not told apart.
+8. H1's page change is a 250 ms crossfade during which Now and its picture are on screen. Frames at the fixture's 30 fps
+   for the measured time until no Gtk.Stack in the window runs a transition are not counted as off screen; after that
+   the oracle (2 in-flight frames, then none) is unchanged.
+9. Vistas, second step (coordinator: one shared `video_placement`; rework ce5fb87). New VS1d, VS2c, VS3b (the snapshot's
+   `view` and the shared setting follow the vista), VS8 (the session's placement action moves the vista when no video
+   plays) and VL0-VL4 (a link vista, green, through the patched `preview_link` with the `picture` action: no window,
+   in the main window, one decoder, Pop out to its own window, close brings it back, Stop leaves nothing).
+10. Window renders (follow-up to 3): a render can come back all black, without even the window's own controls, when
+   the window has no render node between frames (seen 3 times in 5 runs: V1c, T2k). That is no reading, so the render
+   is retried after a frame for at most 1 s; a window that stays all black is judged as it is.
+11. X window titles (first run on ce5fb87: VS2b/VS7 reported the application's own "Vista · Cyan vista" toplevel as a
+   foreign player window). GTK writes WM_NAME in Latin-1 when it can, and the probe decoded it as UTF-8 ("Vista �
+   ..."), so it never matched the Gtk title. Titles are decoded as UTF-8, else Latin-1. A real player window (main's
+   and 645bda2's mpv "Vista · ..." window) has no Gtk toplevel of that title and is still reported.
+12. Vista fixtures (first run on ce5fb87: VL0 premise failed, "Picture unavailable"). The session resolves a link twice
+   (`open_link`, then `start_picture`, which requires a URL), so the patched `preview_link` answers the link with a
+   canonical link and that with the local green file. The cyan preset gains a grey still, as the catalogue's local
+   vistas have one, so "gone from the main window" while popped is judged against what Now shows in its place.
+
+
 ## O20W: weather in situ
 
 1. Weather falls only where the painting shows open air: per-room weather masks follow

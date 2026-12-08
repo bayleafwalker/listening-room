@@ -1,0 +1,23 @@
+# O16S acceptance (tests/probes/listening-o16s-acceptance.py), written by the independent acceptance author.
+# This is the TARGET: every check passes on the finished outcome. The probe plays the rain-glass bed through the product's real
+# path (audio_layers.start_local, real mpv with --ao=null) and measures the file mpv plays with the oracle suite's measures
+# (tests/test_listening_o16s_oracles.py). On main (no Headphones switch, mono beds): H1 and H2 fail and the probe returns after
+# it, so every later check is absent and reported missing; P0..T8 are therefore not "known failures" here but expected passes.
+# "P" is the probe's own premise. Author-set limits: 25 s for the bed to play, 10 s for a toggle to take effect, 1.5 s longest gap.
+H1 Preferences has a "Headphones" switch
+H2 it is off by default (no headphones detected in the probe sandbox: speakers)
+H3 the switch stays on after Preferences is closed and opened again
+P0 the bed plays in the product's real mpv and its file is known (probe premise)
+B1a switch off: the bed that plays is stereo
+B1b switch off: the played bed passes the speaker measures (conservative, mono compatible)
+B1c switch off: its loudness is within 1 dB of the 2.9.2 bed
+T1 the running bed moves to another file within 10 s of the switch
+T2 the toggle never silences the bed for more than 1.5 s
+T3 after the toggle the played bed is stereo
+T4 after the toggle the played bed passes the headphone measures (width, time cues, fold-down, seam)
+T5 headphone and speaker bed are within 1 dB in loudness (both against the 2.9.2 bed)
+T6 the toggle leaves the volume as it was
+T7 switching off moves the running bed back to a speaker file within 10 s
+T8 the bed after switching off passes the speaker measures
+B2 switch on: a bed started now is the headphone bed (passes the headphone measures)
+C the child ran its checks and exited without crashing (exit 0)

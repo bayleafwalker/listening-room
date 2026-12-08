@@ -47,6 +47,23 @@ Try again appears in a row's menu only when that layer failed. Starting anything
 with "Connecting to X…" and a spinner; if it fails, a plain-words card offers
 Try again or Back and the previous state is kept.
 
+**Watch.** Watch on a YouTube result plays the video with sound right in the
+window: Now shows it above the room's title, with Play/Pause, a seek bar, Volume,
+Stop and **Pop out**. Pop out (or Ctrl+Shift+P) moves the same playback into a
+window of its own without restarting it; **Bring back**, the same key, or closing
+that window puts it back in the main window, still playing. The choice is
+remembered for the next video (Preferences > Scene and motion > Video placement).
+The room pauses while you watch and offers Resume afterwards. Without the window
+running (`listening-roomctl video URL` alone), the video opens in a separate
+player window.
+
+A room's **vista** shows in the window the same way: a local vista is Now's own
+scene, and a vista from a pasted link plays above the room's title. Its controls
+(Play/Pause, Seek, Stop and **Pop out**) sit on Now; Pop out (Ctrl+Shift+P when no
+video plays) moves it into a "Vista · ‹name›" window, placed by the scene placement
+(Workspace 9, Here, On top, Small). It shares Watch's remembered placement
+(Preferences > Scene and motion > Video placement).
+
 While music plays on Now, **Living light** lets the room's lamps, neon, candles
 and firelight swell with the music's loudness and catch its onsets. It reads the
 music player's own level, so the room's sound bed and the presenter never drive
@@ -96,6 +113,16 @@ out and fades for a long time. Both are made on your computer in the room's key,
 and never louder than the room volume allows; they are silent at volume 0 or with the music muted, and they ring
 nothing for the room already on Now, a preview, a cancelled timer or Stop. `listening-roomctl chime arrival --out
 FILE.wav` writes one to a file.
+
+**Spatial sound.** The sound beds and room scores are stereo. Turn on **Headphones** (Preferences > Sound and
+output) and the events of a bed (droplets, crackles, clacks, cups and talkers) sit left and right with a level and
+a tiny time difference between the ears, and the whole scene drifts slowly, a whole number of times per loop;
+the scores spread their voices wider. With it off, the default and what an unknown output gets, the image stays
+almost mono (small level differences, no time cue), so loudspeakers in a room do not smear it; the speaker
+scores are exactly the scores of version 2.9, while the beds are now stereo files in both presentations. Either way the mono fold-down (a phone speaker, a
+mono bluetooth link) loses neither level nor events and has no comb filtering. Each presentation has its own
+file (scores are cached once per presentation), the switch takes effect on a running bed or score within a few
+seconds without stopping it, and nothing else about the session changes.
 
 **Preferences.** Connections, sound and output, scene and motion (including Living light and the Arrival chimes switch, on by default), phone and desktop, and recordings, in the same window.
 
@@ -355,6 +382,109 @@ plays only when you choose Play. Each station source reports `may_leave`: only
 library sources may later reach a stream others hear; YouTube and Twitch stay on
 your machine.
 
+### A public route for claude.ai and ChatGPT
+
+The service can also answer the hosted connectors of claude.ai and ChatGPT. It
+does this on a **second listener**, which you start explicitly and publish
+yourself (a tunnel or reverse proxy with TLS); nothing is public until you do:
+
+```sh
+LISTENING_OAUTH_SECRET_CLAUDE=… listening-mcp serve --listen 0.0.0.0:8080 --state DIR \
+  --public-listen 0.0.0.0:8081 --public-config /etc/listening-mcp/public.json --trusted-proxy 10.0.0.0/8
+```
+
+The two listeners share the stations, rooms and desktop links, and no
+credential. The public one serves only the resources in its configuration and
+their metadata documents: no `/mcp`, no desktop link, no health check. It
+refuses LAN tokens, and the LAN listener refuses access tokens.
+
+Sign-in is OAuth at your own authorization server (written for Authentik), with
+one pre-registered confidential client per connector. The configuration holds
+no secret:
+
+```json
+{
+  "resources": [
+    {
+      "name": "claude",
+      "resource": "https://listen.example.org/claude/mcp",
+      "issuer": "https://auth.example.org/application/o/listening-mcp-claude/",
+      "introspection_endpoint": "https://auth.example.org/application/o/introspect/",
+      "client_id": "listening-mcp-claude",
+      "client_secret_env": "LISTENING_OAUTH_SECRET_CLAUDE",
+      "scopes": ["openid"],
+      "grants": ["read", "compose"]
+    }
+  ],
+  "limits": {"failed_auth_per_minute": 10, "requests_per_minute": 120, "anonymous_per_minute": 60}
+}
+```
+
+- `resource` is the URL you enter in the connector; its path is what the
+  listener serves. Use one resource, and one provider at the authorization
+  server, per connector.
+- `client_secret_env` names the environment variable that holds the client's
+  secret. A `client_secret` in the file is refused, as are plain `http` (except
+  introspection on loopback), two resources on one path, and an unknown grant.
+- `audience` is what the token's `aud` must contain. It defaults to
+  `client_id`, which is what Authentik issues; set it to the resource URL for a
+  server that honours RFC 8707.
+- `bearer_shape` is `jwt` by default: a bearer that is not three dot-separated
+  base64url segments is refused without asking the server. Authentik's access
+  tokens are JWTs and its refresh tokens are not, so this keeps a refresh token
+  from working as a bearer. Set `any` only for a server with opaque access tokens.
+- `grants` is the resource's ceiling and defaults to `["read"]`. It may add
+  `compose` and `perform`. `configure` is never public: stations cannot be
+  renamed or deleted from a cloud chat. `perform` lets a chat start sound at
+  home, on the targets an identity names.
+- `limits` is optional; the values shown are the defaults. A request over a
+  budget gets `429` with `Retry-After`.
+
+Every request is checked with the authorization server (RFC 7662
+introspection, never cached): the token must be active, from that resource's
+issuer, for its audience and not expired. So a revocation there applies to the
+next request, and the public route is closed whenever the server does not
+answer within 10 s. The connectors find the server through
+`/.well-known/oauth-protected-resource/<path>` (RFC 9728) and the `401`
+challenge that points at it.
+
+**Identities.** A valid token is not enough. The account must be enrolled for
+that resource, and what it may do is the identity's grants within the
+resource's ceiling. No OAuth scope carries a grant.
+
+```sh
+listening-mcp identity add me-claude --state DIR --resource claude --subject SUB \
+  --grants read,compose,perform --target desktop:workstation
+listening-mcp identity list --state DIR
+listening-mcp identity revoke me-claude --state DIR
+```
+
+`SUB` is the `sub` of the account's tokens; an account that signs in before it
+is enrolled gets `403`, and the service's log names its subject. Such requests
+count against the address's failed budget, as refused tokens do. Adding a name
+again replaces it, and every change applies to the next request. With
+`--public-config FILE`, `identity add` refuses a resource the configuration
+does not name; the service also warns at start about identities on a resource
+it does not serve.
+
+**Connecting.** In both products add a custom connector with the resource URL,
+and enter the client id and secret of that connector's provider.
+
+- **claude.ai**: Settings > Connectors > Add custom connector, with the client
+  id and secret under the advanced settings. Register the redirect URI
+  `https://claude.ai/api/mcp/auth_callback` at the provider.
+- **ChatGPT**: add the connector in developer mode with a predefined OAuth
+  client, and register the redirect URI its page shows
+  (`https://chatgpt.com/connector_platform_oauth_redirect`).
+
+Behind a proxy, name it with `--trusted-proxy`: the client address is then the
+right-most `X-Forwarded-For` hop that is not a trusted proxy. On the public
+listener the address only keys the rate limits and the log (the first public
+request logs the address the service resolved, so you can check the proxy
+setting). It never grants anything, so restrict the connectors' source ranges at your edge. What the
+tools return (library titles, saved stations, what a desktop plays) leaves
+your home to the connector's provider.
+
 ## Requirements
 
 GTK4, libadwaita, PyGObject, mpv, ffmpeg and yt-dlp, with `playerctl`,
@@ -418,6 +548,7 @@ station plays music only and says so quietly.
 | Ctrl+F | Search (or just start typing) |
 | Ctrl+L, Ctrl+V | Add a link |
 | Ctrl+M | Mini player |
+| Ctrl+Shift+P | Pop out the playing video (or the vista), or bring it back into the window |
 | Ctrl+, | Preferences |
 | Up, Down | Room volume in Now and the mini player |
 | Esc | Close a sheet, then go back where you came from: Now returns to Rooms or Listen, Listen to Now or Rooms; leaves "choose an ambience" |

@@ -76,6 +76,8 @@ def _copy(value):
 
 # Protocol 2 adds the action registry, `version` in inspect and the `subscribe` stream.
 PROTOCOL_VERSION = 2
+# Where Watch plays: in the main window, or popped out into its own window (the `video_placement` setting).
+VIDEO_PLACEMENTS = ('window', 'popped')
 # An idle subscriber receives one line per this many seconds and nothing else.
 HEARTBEAT_SECONDS = 15
 MAX_SUBSCRIBERS = 64
@@ -514,7 +516,8 @@ class Backend:
             if not preset.get('still_url') or not Path(preset['still_url']).is_file():
                 raise SessionError('Still artwork is unavailable for this view')
             preset = dict(preset, url=preset['still_url'], name=preset['name'] + ' · still artwork')
-        kwargs = {'mode': 'ambience', 'placement': settings.get('placement', '9')}
+        kwargs = {'mode': 'ambience', 'placement': settings.get('placement', '9'),
+                  'video_placement': getattr(self, '_vista_view', getattr(self, '_video_placement', 'window'))}
         if 'cancel_event' in inspect.signature(ambience.start).parameters:
             kwargs['cancel_event'] = cancel
         if 'display' in inspect.signature(ambience.start).parameters and settings.get('display'):
@@ -523,6 +526,14 @@ class Backend:
         if settings.get('display'):
             ambience.place_on_display(settings['display'])
         return result
+
+    def set_vista_placement(self, where):
+        """The vista's placement (the shared one, except under Watch): the next opens there, one showing moves."""
+        self._vista_view = where
+        return ambience.place_video(where, 'ambience', strict=False)    # a standalone vista window stays put
+
+    def picture_state(self):
+        return ambience.state('ambience')
 
     def picture_control(self, action, value=None):
         if action == 'placement':
@@ -535,10 +546,21 @@ class Backend:
 
     # Watch: the video-with-sound window (ambience mode 'video'), a player beside the room, never a layer.
     def start_video(self, item, placement='here', display=None, cancel=None):
-        kwargs = {'mode': 'video', 'placement': placement, 'cancel_event': cancel}
+        kwargs = {'mode': 'video', 'placement': placement, 'cancel_event': cancel,
+                  'video_placement': getattr(self, '_video_placement', 'window')}
         if display:
             kwargs['display'] = display
         return ambience.start(item, **kwargs)
+
+    def set_video_placement(self, where):
+        """Where the window shows Watch: the next video opens there, and a playing one moves. A standalone
+        player window cannot move: refused, and nothing is recorded."""
+        result = ambience.place_video(where)
+        self._video_placement = where
+        return result
+
+    def seek_video(self, position):
+        ambience.control('seek', 'video', position)
 
     def stop_video(self):
         ambience.control('stop', 'video')
@@ -591,8 +613,8 @@ class Controller:
         # The scene opens where you are ("here"). Workspace 9 stays only when it was chosen explicitly:
         # older state stored the default without the placement_chosen mark, so that default is moved.
         self.settings = dict(placement='here', still=False, reduced_motion=False, living_light=True,
-                             pause_on_disconnect=True, duck_on_call=False, keep_controls=False, follow_hours=True,
-                             captions=None)   # captions: True, False, or None to follow the system's screen reader
+                             pause_on_disconnect=True, duck_on_call=False, headphones=False, keep_controls=False, follow_hours=True,
+                             captions=None, video_placement='window')   # captions: True, False, or None to follow the system's screen reader
         self.settings.update(stored.get('settings') or {} if isinstance(stored, dict) else {})
         # Arrival: the doorway's once-only record and the chimes switch live beside the other state, not in the
         # session file, so they outlast it (see room_arrival).
@@ -600,6 +622,8 @@ class Controller:
         self.chime_log = []
         self.chime_player = None     # the chime ringing now: {'unit', 'kind', 'until'}
         self.chime_timer = None      # an arrival chime waiting for the room's music to be heard
+        if isinstance(self.backend, Backend):
+            self.backend._video_placement = self.backend._vista_view = self.settings.get('video_placement', 'window')
         # Placement bookkeeping lives beside the settings, not in them (the snapshot shows settings).
         marks = stored.get('placement') if isinstance(stored, dict) and isinstance(stored.get('placement'), dict) else {}
         self.placement_chosen = bool(marks.get('chosen') or self.settings.pop('placement_chosen', False))
@@ -2081,10 +2105,20 @@ class Controller:
                 self.live[layer]['status'] = 'Paused'
             self.errors.update(errors)
             self.errors.pop('video', None)
+            placement = self.settings.get('video_placement', 'window')
+            if placement not in VIDEO_PLACEMENTS:
+                placement = 'window'
             video = self.video = {'status': 'Opening', 'name': name, 'url': url, 'started_at': started,
-                                  'room_paused': bool(self.resume_offer)}
+                                  'room_paused': bool(self.resume_offer), 'placement': placement,
+                                  'position': 0., 'rendering': False, 'frames': {'shown': 0, 'dropped': 0}}
             self.video_epoch += 1
         self._changed()
+        mover = getattr(self.backend, 'set_video_placement', None)
+        if mover is not None:
+            try:
+                mover(placement)    # where the window shows it once it loads (the remembered placement)
+            except (OSError, ValueError, hub.HubError):
+                pass
         try:
             self.backend.start_video({'id': 'youtube-watch', 'name': name, 'url': url},
                                      placement=self.settings.get('placement', 'here'),
@@ -2117,8 +2151,137 @@ class Controller:
             self.video = None
             self.video_epoch += 1
             offer = bool(self.resume_offer)
+        self._vista_follows()
         self._changed()
         return {'message': 'Stopped watching', 'resume_offer': offer, 'errors': {'video': error} if error else {}}
+
+    def place_vista_only(self, value):
+        """The window moved the vista on its own (its popped window was closed under Watch): record where it is,
+        so the player's request matches it and the next move (when Watch ends, or Pop out) is a real change.
+        The remembered placement and the video stay as they are."""
+        if value not in VIDEO_PLACEMENTS:
+            raise SessionError('Choose a vista placement: window or popped')
+        mover = getattr(self.backend, 'set_vista_placement', None)
+        if mover is not None:
+            try:
+                mover(value)
+            except (OSError, ValueError, hub.HubError) as error:
+                raise SessionError(str(error)) from None
+        picture = (self.live or {}).get('picture')
+        if isinstance(picture, dict) and picture.get('embedded'):
+            picture['view'] = value
+        self._changed()
+        return {'message': 'Vista back in the window' if value == 'window' else 'Vista popped out',
+                'placement': value, 'moved': 'vista'}
+
+    def place_video(self, value):
+        """Move the playing video between the main window and its own window ('toggle' flips it). The stream is
+        not reopened: the window moves the same picture. The choice is remembered as ``video_placement``."""
+        if value not in VIDEO_PLACEMENTS + ('toggle',):
+            raise SessionError('Choose a video placement: window, popped or toggle')
+        with self.lock:
+            video = self.video
+        if video is None:
+            # No video: the room's vista, when it shows in the window, moves instead (the same toggle).
+            reader = getattr(self.backend, 'picture_state', None)
+            picture = (reader() if reader else None) or {}
+            if picture.get('status') not in ('Playing', 'Paused') or not picture.get('embedded'):
+                raise SessionError('No video is playing')
+            # The one placement (the vista follows it when no video plays): rapid toggles never read a stale view.
+            current = self.settings.get('video_placement', 'window')
+            if value == 'toggle':
+                value = 'window' if current == 'popped' else 'popped'
+            self.apply_settings({'video_placement': value})
+            return {'message': 'Vista popped out' if value == 'popped' else 'Vista back in the window',
+                    'placement': value, 'moved': 'vista'}
+        if value == 'toggle':
+            value = 'window' if video.get('placement') == 'popped' else 'popped'
+        self.apply_settings({'video_placement': value})     # moves the video (_move_video) and remembers it
+        return {'message': 'Video popped out' if value == 'popped' else 'Video back in the window', 'placement': value}
+
+    def _vista_follows(self):
+        """Watch ended: the room's vista adopts the one remembered placement (it stayed put under Watch)."""
+        try:
+            self._move_vista(self.settings.get('video_placement', 'window'))
+        except SessionError:
+            pass
+
+    def _move_vista(self, target):
+        """The room's vista follows ``video_placement`` too: one showing in the window moves, the next opens there."""
+        reader, mover = getattr(self.backend, 'picture_state', None), getattr(self.backend, 'set_vista_placement', None)
+        if mover is None:
+            return
+        try:
+            mover(target)       # remembered for the next vista; one showing in the window moves
+            shown = reader() if reader is not None else None
+        except (OSError, ValueError, hub.HubError) as error:
+            raise SessionError(str(error)) from None
+        if not isinstance(shown, dict) or not shown.get('embedded'):
+            return
+        picture = (self.live or {}).get('picture')
+        if isinstance(picture, dict) and picture.get('embedded'):
+            picture['view'] = target
+        if target == 'popped' and isinstance(picture, dict) and picture.get('embedded'):
+            # The popped-out window takes the picture's Hyprland placement once it maps.
+            where = (self.active or {}).get('picture', {}).get('placement') or self.settings.get('placement', 'here')
+            threading.Thread(target=self._place_popped_vista, args=(where,), daemon=True).start()
+        self._changed()
+
+    def _place_popped_vista(self, where):
+        for _attempt in range(20):
+            time.sleep(.15)
+            try:
+                if ambience._window('ambience') is not None:
+                    self.backend.picture_control('placement', where)
+                    return
+            except (OSError, ValueError, hub.HubError, AttributeError):
+                return
+
+    def _move_video(self, target):
+        with self.lock:
+            video = self.video
+            before = (video or {}).get('placement', 'window')
+        if video is None or before == target:
+            return
+        report = {}
+        mover = getattr(self.backend, 'set_video_placement', None)
+        if mover is not None:
+            try:
+                report = mover(target) or {}
+            except (OSError, ValueError, hub.HubError) as error:
+                raise SessionError(str(error)) from None
+        with self.lock:
+            if self.video is video:
+                video['placement'] = target
+                # The window measures the move itself and its report replaces this one at the next refresh;
+                # until then: nothing was reopened, so no gap and no shift.
+                video['last_move'] = {'from': before, 'to': target, 'audio_gap_ms': 0, 'position_shift_s': 0.,
+                                      'restarted': False, **{key: report[key] for key in
+                                                             ('audio_gap_ms', 'position_shift_s', 'restarted')
+                                                             if key in report}}
+                self.video_epoch += 1
+        self._changed()
+
+    def seek_video(self, position):
+        if not isinstance(position, (int, float)) or isinstance(position, bool) or not math.isfinite(position) \
+                or position < 0:
+            raise SessionError('Choose a video position in seconds')
+        with self.lock:
+            video = self.video
+            if video is None:
+                raise SessionError('No video is playing')
+        seeker = getattr(self.backend, 'seek_video', None)
+        if seeker is not None:
+            try:
+                seeker(float(position))
+            except (OSError, ValueError, hub.HubError) as error:
+                raise SessionError(str(error)) from None
+        with self.lock:
+            if self.video is video:
+                video['position'] = float(position)
+                self.video_epoch += 1
+        self._changed()
+        return {'message': 'Video position %.0f s' % position}
 
     def _refresh_video(self):
         """Notice the Watch window closing or its video ending; an ended video's window is closed."""
@@ -2139,12 +2302,18 @@ class Controller:
         with self.lock:
             if self.video is not video or self.video_epoch != epoch:
                 return      # Quiet, Resume or Stop watching changed it after this read: the read is stale
-            if state is None:
+            ended = state is None
+            if ended:
                 self.video = None
             else:
                 video['status'] = state.get('status') or video['status']
+                for key in ('position', 'rendering', 'frames', 'last_move'):
+                    if state.get(key) is not None:
+                        video[key] = state[key]
                 if video['status'] == 'Playing':
                     video.pop('transport_paused', None)   # played again in its own window
+        if ended:
+            self._vista_follows()
 
     def resume(self):
         """Room Play. With an offer it plays exactly the layers room Pause paused; without one (every
@@ -2728,8 +2897,8 @@ class Controller:
             values = dict(values)
             restore = values.pop('undo') is True
         allowed = {'placement', 'still', 'reduced_motion', 'living_light', 'preferred_output',
-                   'pause_on_disconnect', 'duck_on_call', 'preferred_display', 'display',
-                   'lighting_sequence', 'keep_controls', 'follow_hours', 'captions', 'arrival_chimes'}
+                   'pause_on_disconnect', 'duck_on_call', 'headphones', 'preferred_display', 'display',
+                   'lighting_sequence', 'keep_controls', 'follow_hours', 'captions', 'arrival_chimes', 'video_placement'}
         if not isinstance(values, dict) or set(values) - allowed:
             raise SessionError('Unknown room setting')
         if 'captions' in values and values['captions'] is not None and not isinstance(values['captions'], bool):
@@ -2738,7 +2907,15 @@ class Controller:
             raise SessionError('Arrival chimes must be on or off')
         if values.get('placement', self.settings['placement']) not in ('9', 'here', 'pin', 'pip'):
             raise SessionError('Choose a supported picture location')
-        routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call') if key in values}
+        if 'video_placement' in values and values['video_placement'] not in VIDEO_PLACEMENTS:
+            raise SessionError('Choose where videos play: window or popped')
+        if 'video_placement' in values and self.video is not None:
+            self._move_video(values['video_placement'])      # Preferences moves a playing video too
+        if 'video_placement' in values and self.video is None:
+            # The toggle moves what shows: while Watch runs only the video moves, and the paused vista
+            # adopts the placement when Watch ends (_vista_follows).
+            self._move_vista(values['video_placement'])
+        routing = {key: values[key] for key in ('preferred_output', 'pause_on_disconnect', 'duck_on_call', 'headphones') if key in values}
         adapter, prior_routing = None, None
         try:
             import audio_devices
@@ -2785,8 +2962,42 @@ class Controller:
                 raise
         if 'preferred_output' in values and values['preferred_output']:
             self._route_preferred()
+        if 'headphones' in values and bool(values['headphones']) != bool(previous.get('headphones')):
+            self.worker.submit(self._follow_headphones)
         self._changed()
         return {'message': 'Room preferences saved'}
+
+    def _follow_headphones(self):
+        """The Headphones switch changed while sound plays: move a running bed and a running local score to the
+        other presentation and change nothing else (levels, mute, pause, the picture and the lights stay as they
+        are). The new file is made (or found) first, so the old sound plays on until it is ready; a score being
+        made for the presentation just left is cancelled by the change itself (atmosphere_catalogue.source)."""
+        with self.lock:
+            if self.closed:
+                return
+            generation, cancel = self.generation, self.cancel
+            music = _copy((self.active or {}).get('music') or {})
+            live_music = dict(self.live.get('music') or {})
+        try:
+            audio_layers.follow_presentation(cancel)
+        except (OSError, ValueError, hub.HubError) as error:
+            with self.lock:
+                if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):
+                    self.errors['atmosphere'] = str(error)
+        if music.get('kind') == 'local' and live_music.get('status') in ('Playing', 'Paused'):
+            try:
+                self.backend.start_music(self._source({'music': music}), cancel)
+                if live_music.get('volume') is not None:
+                    self.backend.music_control('volume', live_music['volume'])
+                if live_music.get('muted'):
+                    self.backend.music_control('muted', True)
+                if live_music.get('status') == 'Paused':
+                    self.backend.music_control('pause')
+            except (OSError, ValueError, hub.HubError) as error:
+                with self.lock:
+                    if generation == self.generation and not cancel.is_set() and 'cancelled' not in str(error):
+                        self.errors['music'] = str(error)
+        self.refresh()
 
     def _set_policy_status(self, state):
         changed = state != self.policy_status
@@ -3206,13 +3417,20 @@ class Controller:
 
     # Start opens a window (seconds): it is queued. Stop, and anything else, answers at once.
     @action('video', immediate=lambda args: args.get('action') != 'start',
-            args={'action': 'text', 'url': 'text', 'name': 'text'})
+            args={'action': 'text', 'url': 'text', 'name': 'text', 'placement': 'text', 'position': 'number',
+                  'target': 'text'})
     def _act_video(self, args):
         if args.get('action') == 'start':
             return self.start_video(args)
         if args.get('action') == 'stop':
             return self.stop_video()
-        raise SessionError('Choose video start or stop')
+        if args.get('action') == 'placement':
+            if args.get('target') == 'vista':
+                return self.place_vista_only(args.get('placement'))
+            return self.place_video(args.get('placement'))
+        if args.get('action') == 'seek':
+            return self.seek_video(args.get('position'))
+        raise SessionError('Choose video start, stop, placement or seek')
 
     # Cancel a start still connecting (the Mix's Cancel): it answers at once, like Stop.
     @action('entry.cancel', args={'id': 'number'})
@@ -3252,7 +3470,11 @@ class Controller:
 
     @action('settings')
     def _act_settings(self, args):
-        return self.apply_settings(args.get('values') or {})
+        # {'values': {...}}; a flat {'video_placement': ...} (the settings themselves) is read the same way.
+        values = args.get('values')
+        if values is None:
+            values = {key: value for key, value in args.items() if not key.startswith('_')}
+        return self.apply_settings(values or {})
 
     @action('online')
     def _act_online(self, args):

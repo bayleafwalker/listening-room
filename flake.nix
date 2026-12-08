@@ -44,7 +44,7 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           package = build pkgs;
-          # The MCP service (docs/plans/listening-room-mcp.md): `listening-mcp serve|token|bridge`,
+          # The MCP service (docs/plans/listening-room-mcp.md): `listening-mcp serve|token|identity|bridge`,
           # and its OCI image for appservice (`nix build .#listening-mcp-image`, then `docker load < result`).
           mcp = pkgs.callPackage ./nix/mcp.nix { };
         in
@@ -98,6 +98,8 @@
               p.gobject-introspection
               p.wrapGAppsHook4
             ];
+            # Watch plays in the window through libmpv (embedded_video), as in the package.
+            LISTENING_LIBMPV = "${p.mpv.unwrapped or p.mpv}/lib/libmpv.so.2";
             # The package's own GStreamer plugins: the suites and acceptance play scene
             # loops like the installed window (the setup hook sets GST_PLUGIN_SYSTEM_PATH_1_0).
             buildInputs = [

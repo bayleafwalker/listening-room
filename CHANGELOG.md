@@ -28,6 +28,43 @@ All notable changes are recorded here. The format follows
   with no listener stops; default 900). The service image now contains ffmpeg (headless). Without `--public-url` a handoff is
   answered only for a request that came over loopback to a loopback name; any other gets 503, so a link with its
   token is never built on a proxy's `Host`.
+- A public route for the MCP service (O19O), for the hosted connectors of claude.ai and ChatGPT.
+  `listening-mcp serve --public-listen HOST:PORT --public-config FILE` adds a second listener that serves only the
+  configured resources and their OAuth protected-resource metadata. It accepts an OAuth access token that your
+  authorization server (Authentik) confirms on every request, for that resource's issuer and audience, and only
+  from an account enrolled with the new `listening-mcp identity add|revoke|list`. Each resource has a ceiling of
+  grants: read by default, compose and perform by choice, configure never. LAN tokens are refused there and access
+  tokens are refused on the LAN listener. Requests are rate-limited (`429` with `Retry-After`), and client secrets
+  are read only from the environment. The listener is off unless you start it, and nothing publishes it for you.
+
+### Changed
+- Watch plays the video in the main window: Now shows it above the room's title with Play/Pause, a seek
+  bar, Volume, Stop and Pop out. Pop out (Ctrl+Shift+P) moves the same playback into its own window
+  without restarting it or interrupting its sound; Bring back, the same key, or closing that window puts
+  it back in the main window, still playing. The placement is remembered between videos and launches
+  (Preferences > Scene and motion > Video placement). Nothing is drawn while the video is not on screen
+  (another page, a hidden window); its sound plays on.
+- A room's vista shows in the main window too, never in a separate "Vista" player window unless you pop
+  it out. A local vista is Now's own scene (decoded once); a vista from a link plays in the window's own
+  player above the room's title. Both have the same controls and Pop out / Bring back (Ctrl+Shift+P when
+  no video plays). Watch and the vista share one placement, Preferences > Scene and motion > Video
+  placement; while Watch runs only the video moves, and the vista takes the placement when Watch ends. The scene placement (Workspace 9, Here, On top, Small) now places the popped-out vista window.
+- With no video playing, `listening-roomctl video pop-out` and `video bring-back` move the vista; the
+  picture layer reports `view` (`window` or `popped`), `embedded` and `source` (`scene` or `player`).
+- `listening-roomctl video pop-out` and `video bring-back` move the playing video; `inspect` reports its
+  `placement` (`window` or `popped`), `position`, `rendering`, `frames` and the last move's cost.
+
+## [2.12.0] - 2026-12-06
+
+### Added
+- Spatial soundscapes: the six sound beds and the room scores are stereo. A new **Headphones** switch
+  (Preferences > Sound and output, off by default) selects the spatial presentation: events placed left and
+  right with a level and an interaural time cue, a slow orbit of whole turns per loop, wider scores. Off keeps
+  a conservative, near-mono image for speakers. Both are mono compatible: the fold-down loses no level or
+  events and has no comb filter. The beds ship in both presentations; each room score is made and cached once
+  per presentation. The speaker score is exactly the 2.9 score, so a score cached by 2.9 remains valid; the speaker
+  bed is a new stereo file with small level differences, not 2.9's mono file. Turning the switch moves a running bed or
+  score to the other presentation within seconds, without stopping it or changing anything else.
 
 ## [2.11.0] - 2026-12-06
 
