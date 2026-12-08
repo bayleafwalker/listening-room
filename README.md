@@ -417,8 +417,10 @@ is unavailable. A play from a source that may not leave your machine (a
 stream, YouTube, Twitch) is listed without its name. A token that already has
 `read` and a `desktop:` target can read that desktop's history after
 upgrading, so revoke or reissue one that should not. For this the desktop link
-answers `history`, `taste`, `history.correct` and `taste.correct`. The four
-tools are offered on the LAN listener only, never on the public route below.
+answers `history`, `taste`, `history.correct` and `taste.correct`. On the
+public route below, a resource whose grants include `read` offers `list_history`
+and `list_taste` like every other read tool; the two corrections need
+`configure`, which the public route never offers.
 
 ### A public route for claude.ai and ChatGPT
 

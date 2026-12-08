@@ -21,7 +21,8 @@ All notable changes are recorded here. The format follows
   for a `desktop:` target the token names. A correction made by a client is recorded under its token's name and you
   can reverse it. Nothing is deleted and nothing is stored on the service. A play from a source that may not leave
   the machine (a stream, YouTube, Twitch) is listed without its name, artist or station.
-  The four tools are offered on the LAN listener only, not on the public route.
+  On the public route a resource with `read` offers the two read tools; the corrections need `configure`, which the
+  public route never offers.
 - The session answers `history.list`, `history.correct`, `taste.list` and `taste.correct`, and
   `listening-roomctl inspect` reports `history` (the number of plays and the newest chosen items).
 - **Station streams** (O18S). The MCP service can run a saved station headless and publish it as one programme in

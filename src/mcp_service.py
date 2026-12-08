@@ -520,8 +520,6 @@ TOOLS = {tool.name: tool for tool in (
          ('target', 'id', 'removed'), correct_taste),
 )}
 assert all(tool.grant in GRANTS for tool in TOOLS.values())
-# The listener's play history and taste stay on the LAN listener: the public route (O19O) never offers these.
-LAN_ONLY = frozenset(('list_history', 'list_taste', 'correct_history', 'correct_taste'))
 
 
 class Context:
@@ -1202,8 +1200,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.loopback = protocol.loopback(host)
         self.stations = None if public else station_stream.Stations(idle_seconds=idle_stop, on_stop=self.station_stopped)
         if public:
-            self.catalogues = {resource.name: {name: tool for name, tool in TOOLS.items()
-                                               if tool.grant in resource.grants and name not in LAN_ONLY}
+            self.catalogues = {resource.name: {name: tool for name, tool in TOOLS.items() if tool.grant in resource.grants}
                                for resource in public.resources.values()}
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.deadlines, self.deadlines_lock = {}, threading.Lock()
