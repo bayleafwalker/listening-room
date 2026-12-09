@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-09
+
 ### Added
 - **Station streams** (O18S). The MCP service can run a saved station headless and publish it as one programme in
   two live MP3 streams, `/stream/<station id>/full.mp3` (music and presenter) and `/stream/<station id>/music.mp3`

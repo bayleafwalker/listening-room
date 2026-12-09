@@ -66,7 +66,7 @@ from mcp_store import GRANTS, StoreError
 import station_stream
 from station_stream import StreamError
 
-VERSION = '2.12.0'
+VERSION = '2.13.0'
 PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26')
 MAX_BODY = 64 * 1024
 DRAIN_LIMIT = 256 * 1024      # after a refusal, at most this much of an unread body is discarded (never parsed)
