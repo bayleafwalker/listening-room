@@ -18,6 +18,9 @@ What runs:
 The fakes, the MCP client and the process runners are the O18M oracles' (tests/test_listening_o18m_oracles.py, same
 owner role); nothing here changes them. Everything runs on loopback (tests/netguard.py).
 
+Revision 2026-12-09 (strengthening; source: independent review of feat/o19h 2f40b02): DamagedHistory (criterion 9a)
+and LocalOnlyOverTheLink (criterion 15) at the end of this file. Recorded in the plan's Acceptance revisions.
+
 The room rule of criterion 2 and criteria 16-17 are the probe's (tests/probes/listening-o19h-acceptance.py); criterion
 19 is the integration owner's full run.
 
@@ -602,8 +605,9 @@ class SomeoneElse(LinkedDesk):
         self.assertEqual(self.desk.liked(), {'Chosen Quartet': 1})
 
 
-class LinkOnly(DeskCase):
-    """Criteria 3, 4, 14, 15: the real desktop link between the O18M fake service and a Desk."""
+class LinkCase(DeskCase):
+    """The real desktop link between the O18M fake service and a Desk. (Revision 2026-12-09: the fixture of LinkOnly,
+    moved to a base class unchanged so that LocalOnlyOverTheLink can share it; LinkOnly's checks are what they were.)"""
 
     def setUp(self):
         super().setUp()
@@ -637,6 +641,10 @@ class LinkOnly(DeskCase):
         plays = self.desk.plays()
         self.assertEqual(len(plays), before + 1, 'the link play is one new play')
         return plays[0]
+
+
+class LinkOnly(LinkCase):
+    """Criteria 3, 4, 14, 15: the real desktop link between the O18M fake service and a Desk."""
 
     def test_a_link_play_is_someone_else_whatever_it_says(self):
         play = self.link_play({'client': 'fixture-agent'})
@@ -1109,6 +1117,191 @@ class McpEndToEnd(LinkedDesk):
         self.assertTrue(self.desk.artist('Chosen Quartet')['removed'])
         for text in (self.service.output(), self.link.output()):
             self.assertEqual(o18m.contains_canary(text, LOCAL_CANARIES), [], 'a log names a local-only stream')
+
+
+# ================================================================================================= STRENGTHENING 2026-12-09
+# Source: independent review of the implementation (feat/o19h at 2f40b02), 2026-12-09. Recorded in the plan's
+# Acceptance revisions. No existing check is changed. The original failures on 2f40b02:
+#   * a history file cut short was replaced by an empty history on the next launch (and the 2.11.0 migration ran
+#     again); `{"plays": 5}` stopped the session from starting;
+#   * the link's `taste.correct` with the id of an artist known only from a local-only chosen play answered
+#     {'name': <the artist>, 'plays': 1, 'removed': True} and removed the artist.
+
+# An artist the listener chose only from a source that must stay on this machine (a video; Decision 4 of the programme).
+LOCAL_VIDEO = {'id': 'video-canary-41c7', 'name': 'Canary Cellar session', 'kind': 'youtube',
+               'url': 'https://stream.example.test/canary-41c7',
+               'reference': {'provider': 'youtube', 'id': 'canary-41c7', 'name': 'Canary Cellar session',
+                             'artist': 'Canary Recluse'}}
+LOCAL_ARTIST = 'Canary Recluse'
+LOCAL_ARTIST_CANARIES = ('canary recluse', 'canary cellar', 'canary-41c7')
+
+DAMAGE = {
+    'cut short': lambda good: good[:len(good) // 2],
+    'not JSON': lambda good: b'\x00\xff kept-by-hand-7c1 {"plays": [',
+    'plays is not a list': lambda good: b'{"plays": 5}',
+    'a list, not an object': lambda good: b'[{"id": "kept-by-hand-7c1", "mark": "chosen"}]',
+}
+
+
+class DamagedHistory(DeskCase):
+    """Criterion 9a (revision 2026-12-09): a history file the session cannot read or use is never destroyed.
+
+    The file's name and format are the implementer's, so the oracle finds it: the file beside session.json that holds
+    a play's id. It damages a JSON file; a history stored otherwise needs this oracle revised, not skipped."""
+
+    def history_files(self, desk, play_id):
+        found = [path for path in sorted(desk.directory.rglob('*'))
+                 if path.is_file() and path.name != 'session.json' and play_id.encode() in path.read_bytes()]
+        if not found:
+            self.fail(NOT_YET + 'no file beside session.json holds the play %s after the session closed' % play_id)
+        return found
+
+    def survivors(self, desk, damaged):
+        return [path.name for path in desk.directory.rglob('*') if path.is_file() and damaged in path.read_bytes()]
+
+    def launch(self, desk, what):
+        try:
+            desk._open()
+            desk.settle()
+            return desk.plays(), desk.taste()
+        except AssertionError:
+            raise
+        except Exception as error:
+            self.fail('a launch on a history file that is %s must start and answer history.list and taste.list: %s: %s'
+                      % (what, type(error).__name__, error))
+
+    def test_a_damaged_history_file_is_set_aside_or_left_never_overwritten(self):
+        for what, damage in DAMAGE.items():
+            with self.subTest(damage=what):
+                desk = self.new_desk('damaged-' + re.sub(r'\W', '-', what))
+                desk.choose(CHOSEN[0])
+                desk.choose(OTHER)
+                desk.act('history.correct', {'id': desk.play_named(OTHER['name'])['id'], 'mark': 'someone_else'})
+                desk.act('taste.correct', {'id': desk.artist('Chosen Quartet')['id'], 'removed': True})
+                play_id = desk.play_named(CHOSEN[0]['name'])['id']
+                desk.controller.close()
+                files = self.history_files(desk, play_id)
+                self.assertEqual(len(files), 1, 'premise: one file holds the history: %r' % [f.name for f in files])
+                good = files[0].read_bytes()
+                try:
+                    json.loads(good)
+                except ValueError:
+                    self.fail('premise: the history file is JSON; this oracle must be revised for another format')
+                damaged = damage(good)
+                self.assertNotEqual(damaged, good)
+                files[0].write_bytes(damaged)
+
+                self.launch(desk, what)
+                self.assertTrue(self.survivors(desk, damaged),
+                                'a history file that is %s was overwritten at launch: its %d bytes are in no file of the '
+                                'state folder (%s)' % (what, len(damaged), sorted(p.name for p in desk.directory.iterdir())))
+                # The session goes on working, and what it writes later does not destroy the bytes either.
+                try:
+                    desk.choose(CHOSEN[1])
+                    desk.controller.close()
+                except AssertionError:
+                    raise
+                except Exception as error:
+                    self.fail('after a history file that is %s, a play and a close: %s: %s' % (what, type(error).__name__, error))
+                self.launch(desk, what + ' (the launch after)')
+                self.assertTrue(self.survivors(desk, damaged),
+                                'a history file that is %s did not outlast the next play and launch' % what)
+
+    def test_a_damaged_history_file_does_not_cost_the_2_11_0_state(self):
+        """The old runs and station memory in session.json are as they were after a launch on a damaged history."""
+        directory = self.dir / 'legacy'
+        plant_legacy(directory)
+        desk = Desk(directory)
+        self.addCleanup(desk.close)
+        plays = desk.plays()
+        self.assertTrue(plays, NOT_YET + 'premise: the 2.11.0 runs migrated')
+        desk.controller.close()
+        session = json.loads((directory / 'session.json').read_text())
+        path = self.history_files(desk, plays[0]['id'])[0]
+        damaged = path.read_bytes()[:-40]
+        path.write_bytes(damaged)
+        self.launch(desk, 'cut short')
+        desk.controller.close()
+        after = json.loads((directory / 'session.json').read_text())
+        for key in ('station_history', 'station_memory'):
+            self.assertEqual(after.get(key), session.get(key), 'session.json kept its %s' % key)
+        self.assertTrue(self.survivors(desk, damaged), 'the damaged history of a migrated state was overwritten')
+
+
+class LocalOnlyOverTheLink(LinkCase):
+    """Criterion 15 (revision 2026-12-09): an artist known only from local-only plays does not exist for the link.
+
+    The id is the one the listener's own taste shows, which a client can also compute from a guessed name."""
+
+    def setUp(self):
+        super().setUp()
+        self.desk.choose(CHOSEN[0])
+        self.desk.act('music', {'item': copy.deepcopy(LOCAL_VIDEO)})
+        self.play = self.desk.play_named(LOCAL_VIDEO['name'])
+        self.assertEqual((self.play['mark'], self.play['may_leave'], self.play['artist']), ('chosen', False, LOCAL_ARTIST),
+                         'premise: the listener chose a local-only item that has an artist')
+        self.hidden = self.desk.artist(LOCAL_ARTIST)
+        self.assertEqual((self.hidden['plays'], self.hidden['removed']), (1, False), 'premise: the listener sees the artist')
+
+    def refusal(self, identity, removed):
+        """The link's answer to taste.correct with what does not depend on the request taken out."""
+        answer = self.ask('taste.correct', {'id': identity, 'removed': removed, 'client': 'fixture-agent'})
+        return json.loads(json.dumps({key: value for key, value in answer.items() if key != 'id'}, sort_keys=True)
+                          .replace(identity, '<id>'))
+
+    def nothing_left(self):
+        time.sleep(.5)
+        for frame in self.service.frames:
+            text = frame.decode('utf-8', 'replace') if isinstance(frame, bytes) else str(frame)
+            self.assertEqual(o18m.contains_canary(text.casefold(), LOCAL_ARTIST_CANARIES), [],
+                             'a link frame names a local-only artist or item: %s' % text[:300])
+        self.assertEqual(o18m.contains_canary(self.link.output().casefold(), LOCAL_ARTIST_CANARIES), [],
+                         'the link\'s log names a local-only artist or item')
+
+    def test_taste_correct_cannot_reach_a_local_only_artist(self):
+        listed = self.ask_ok('taste', {})
+        self.assertEqual([a.get('name') for a in listed.get('artists') or []], ['Chosen Quartet'],
+                         'the link\'s taste lists the library artist and not the local-only one')
+        unknown = self.hidden['id'][:-1] + ('0' if self.hidden['id'][-1] != '0' else '1')
+        self.assertNotIn(unknown, [a['id'] for a in self.desk.taste()['artists']], 'premise: an id of no artist')
+        for state in ('listed', 'removed by the listener'):
+            before = self.desk.everything()
+            for removed in (True, False):
+                expected = self.refusal(unknown, removed)
+                self.assertIs(expected.get('ok'), False, 'premise: an unknown artist id is refused: %r' % (expected,))
+                answer = self.refusal(self.hidden['id'], removed)
+                self.assertEqual(answer, expected,
+                                 'taste.correct removed=%r on a local-only artist (%s) must answer exactly as an unknown '
+                                 'id does' % (removed, state))
+                self.assertEqual(self.desk.everything(), before,
+                                 'the link changed the state of a local-only artist (%s, removed=%r)' % (state, removed))
+            if state == 'listed':
+                self.desk.act('taste.correct', {'id': self.hidden['id'], 'removed': True})
+                self.assertTrue(self.desk.artist(LOCAL_ARTIST)['removed'], 'premise: the listener removed the artist')
+                self.assertEqual([a.get('name') for a in self.ask_ok('taste', {}).get('artists') or []
+                                  if a.get('name') != 'Chosen Quartet'], [], 'a removed local-only artist is not sent')
+        # The artist the link may know is still correctable (criterion 12 holds beside this one).
+        result = self.ask_ok('taste.correct', {'id': self.desk.artist('Chosen Quartet')['id'], 'removed': True})
+        self.assertEqual(((result.get('artist') or {}).get('name'), (result.get('artist') or {}).get('removed')),
+                         ('Chosen Quartet', True))
+        self.assertTrue(self.desk.artist('Chosen Quartet')['removed'])
+        self.nothing_left()
+        self.assertTrue(self.link.alive(), 'the link is still running')
+
+    def test_history_correct_on_a_local_only_play_names_nothing(self):
+        """Criterion 15 as written: such a play can be corrected by id, and its answer carries no name."""
+        for mark in ('someone_else', 'chosen', 'station'):
+            result = self.ask_ok('history.correct', {'id': self.play['id'], 'mark': mark, 'client': 'fixture-agent'})
+            sent = result.get('play') or {}
+            self.assertEqual((sent.get('id'), sent.get('mark'), sent.get('may_leave')), (self.play['id'], mark, False))
+            self.assertEqual((sent.get('name'), sent.get('artist'), sent.get('station')), (None, None, None),
+                             'the answer to a correction of a local-only play names it')
+            self.assertEqual(self.desk.play_named(LOCAL_VIDEO['name'])['mark'], mark, 'the correction reached the desk')
+            taste = self.ask_ok('taste', {})
+            self.assertEqual([a.get('name') for a in taste.get('artists') or []], ['Chosen Quartet'])
+            self.assertEqual([e.get('name') for e in taste.get('from_chosen') or []], [CHOSEN[0]['name']])
+        self.ask_ok('history', {})
+        self.nothing_left()
 
 
 # ================================================================================================= F. documentation
