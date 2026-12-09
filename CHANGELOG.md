@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.13.1] - 2026-12-09
+
 ### Fixed
 - **Library access works with Jellyfin servers that no longer accept the legacy token header.** The MCP service's
   library search and station streams, and the desktop app's playback of library tracks, sent the key as
