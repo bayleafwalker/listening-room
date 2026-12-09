@@ -5,6 +5,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Library access works with Jellyfin servers that no longer accept the legacy token header.** The MCP service's
+  library search and station streams, and the desktop app's playback of library tracks, sent the key as
+  `X-Emby-Token`, which current servers answer with 401. Every Jellyfin request now carries the key in the
+  `Authorization: MediaBrowser ...` header, never in a URL; the service names itself `listening-mcp` there and the
+  desktop app `Listening Room`.
+
 ## [2.13.0] - 2026-12-09
 
 ### Added

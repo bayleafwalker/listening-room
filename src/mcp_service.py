@@ -67,6 +67,7 @@ import station_stream
 from station_stream import StreamError
 
 VERSION = '2.13.0'
+station_stream.SERVICE_VERSION = VERSION
 PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26')
 MAX_BODY = 64 * 1024
 DRAIN_LIMIT = 256 * 1024      # after a refusal, at most this much of an unread body is discarded (never parsed)
@@ -268,8 +269,7 @@ def search_library(context, arguments):
     params = {'UserId': user, 'SearchTerm': query, 'IncludeItemTypes': 'MusicAlbum,Playlist,Audio',
               'Recursive': 'true', 'Limit': 30, 'Fields': 'Genres,RunTimeTicks', 'EnableTotalRecordCount': 'false'}
     request = urllib.request.Request(base.rstrip('/') + '/Items?' + urllib.parse.urlencode(params),
-                                     headers={'X-Emby-Token': token, 'Accept': 'application/json',
-                                              'User-Agent': 'listening-mcp/' + VERSION})
+                                     headers=dict(station_stream.jellyfin_headers(token), Accept='application/json'))
     try:
         data = http_fetch.fetch_json(request, 8, 4 * 1024 * 1024, direct=True)
         rows = data['Items']

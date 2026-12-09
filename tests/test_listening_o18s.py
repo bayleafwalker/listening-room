@@ -128,6 +128,17 @@ class Units(unittest.TestCase):
                 library.tracks({'provider': 'jellyfin', 'id': identity, 'type': 'Audio'})
             self.assertFalse(library.fetch(identity, os.devnull))
 
+    def test_the_service_gives_jellyfin_its_key_in_the_authorization_header_under_its_own_name(self):
+        library = station_stream.Library({'JELLYFIN_URL': 'http://127.0.0.1:9', 'JELLYFIN_TOKEN': 'the-key',
+                                          'JELLYFIN_USER_ID': 'u'})
+        request = library._request('/Items', {'Ids': 'abc'})
+        headers = {key.lower(): value for key, value in request.header_items()}
+        self.assertTrue(headers['authorization'].startswith('MediaBrowser Client="listening-mcp", Device="listening-mcp'))
+        self.assertTrue(headers['authorization'].endswith(', Token="the-key"'))
+        self.assertNotIn('x-emby-token', headers)
+        self.assertNotIn('the-key', request.full_url)
+        self.assertNotIn('api_key', request.full_url)
+
     def test_listener_tokens_are_a_third_kind(self):
         with tempfile.TemporaryDirectory() as directory:
             store = mcp_store.Store(Path(directory) / 'state')
@@ -330,7 +341,7 @@ class FakeJellyfin:
         for identity, (frequency, name) in TRACKS.items():
             self.files[identity] = Path(directory) / name
             tone(self.files[identity], frequency, 6, ('-ac', '2'))
-        self.requests = []
+        self.requests, self.authorizations = [], []
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -338,7 +349,13 @@ class FakeJellyfin:
 
             def do_GET(self):
                 owner.requests.append(self.path)
-                if self.headers.get('X-Emby-Token') != JELLYFIN_SECRET:
+                # As the real server: the legacy token header and ?api_key= are refused; only the MediaBrowser
+                # Authorization header carries the key.
+                authorization = self.headers.get('Authorization', '')
+                owner.authorizations.append(authorization)
+                if (self.headers.get('X-Emby-Token') is not None or 'api_key' in self.path.lower()
+                        or not authorization.startswith('MediaBrowser ')
+                        or 'Token="%s"' % JELLYFIN_SECRET not in authorization):
                     self.send_error(401)
                     return
                 match = re.match(r'/Audio/([0-9a-f]+)/stream', self.path)
@@ -507,6 +524,15 @@ class Service(unittest.TestCase):
         for arguments in ({'room_id': 'x'}, {'station_id': 'svc-station-0000000000000000'}):
             refused = self.call(self.owner, 'play', dict({'target': self.target}, **arguments))
             self.assertTrue(refused.get('isError'), arguments)
+
+    def test_1_search_reads_the_library_with_the_authorization_header(self):
+        reader = self.token('reader-jf1', '--grants', 'read')
+        del self.jellyfin.requests[:], self.jellyfin.authorizations[:]
+        found = self.tool(reader, 'search_library', {'query': 'Track'})
+        self.assertIn('Track 1', json.dumps(found))
+        self.assertNotIn(JELLYFIN_SECRET, json.dumps(found))
+        self.assertTrue(self.jellyfin.authorizations[-1].startswith('MediaBrowser Client="listening-mcp", '))
+        self.assertFalse([path for path in self.jellyfin.requests if JELLYFIN_SECRET in path])
 
     def test_2_listeners_need_a_listener_token(self):
         self.on_air()

@@ -53,6 +53,19 @@ Revisions (the plan's Revisions section lists them too):
 * The port helper shared with O18M (`o18m.free_port`): see its note in tests/test_listening_o18m_oracles.py.
   Original failure: "Address already in use" and `initialize ... HTTP 401` when scenario threads or suites that
   started together were given the same port.
+
+2026-12-09, acceptance author (JF1): the fake library authenticates as the real Jellyfin does. A gap in the oracle,
+and a product defect behind it; no criterion and no bound is weakened.
+* Original failure: on deployed 2.13.0 no station could start. The service sent the legacy `X-Emby-Token` header
+  (src/station_stream.py `Library._request`); the live Jellyfin has legacy authorization disabled and answered 401
+  to it (and to `?api_key=`) on /System/Info and /Users/<id>/Items, and 200 only to `Authorization: MediaBrowser
+  Client="...", Device="...", DeviceId="...", Version="...", Token="<key>"`.
+* Gap: `FakeLibrary` "answered generously" and never looked at the credential, so every product check passed.
+* Now `FakeLibrary` answers 401 unless the request carries that Authorization header with the service's key
+  (`o18m.jellyfin_refuses`; `FakeAndListenerOracle` has the controls). Every product scenario therefore depends on
+  it. `test_c07_the_library_is_asked_as_jellyfin_requires` (scenario `library auth`) states it explicitly for the
+  track list and for the audio fetch. Original binding: criterion 7 ("`play` ... starts it") and the contract's
+  "Library audio comes from `JELLYFIN_URL` ... with the token in a header"; the header is now named.
 """
 import atexit
 import base64
@@ -340,7 +353,9 @@ def heard_at(rows, t, reach=1.5):
 
 class FakeLibrary:
     """A Jellyfin that holds the fixture albums and serves their tracks as WAV. It answers generously (any Items
-    query, any /Audio/<id>/ path) and records every request."""
+    query, any /Audio/<id>/ path) and records every request. Revision 2026-12-09 (JF1): generous in the paths only.
+    Like a current Jellyfin it answers 401 unless the request carries `Authorization: MediaBrowser ..., Token="<key>"`
+    with the service's key (`o18m.JELLYFIN_SECRET`); the first version never looked at the credential."""
 
     def __init__(self):
         owner = self
@@ -367,6 +382,8 @@ class FakeLibrary:
 
             def do_GET(self):
                 owner.requests.append((self.path, dict(self.headers)))
+                if o18m.jellyfin_refuses(self, o18m.JELLYFIN_SECRET):
+                    return
                 path, _, query = self.path.partition('?')
                 parts = [part for part in path.split('/') if part]
                 params = {key.lower(): value[0] for key, value in urllib.parse.parse_qs(query).items()}
@@ -1123,6 +1140,34 @@ def scenario_lifecycle(s):
     desktop.close()
 
 
+def scenario_library_auth(s):
+    """Criterion 7, revision 2026-12-09 (JF1): the service reads the library as a current Jellyfin requires. The
+    findings are taken from what the fake library received, whether or not the station started."""
+    rig = Rig()
+    token = rig.listener_token('phone')
+    problem, heard = '', False
+    try:
+        station, _, _ = started(rig)
+        listener = rig.listen(station, 'full', token)
+        wait_data(listener, 2)
+        heard = len(listener.data()) > 0
+    except AssertionError as failure:
+        problem = ' (the station did not play: %s)' % failure
+    received = list(rig.library.requests)
+
+    def part(path):
+        return urllib.parse.urlsplit(path).path.lower()
+    lists = [(path, headers) for path, headers in received if part(path).rstrip('/').endswith('/items')]
+    audio = [(path, headers) for path, headers in received if part(path).startswith('/audio/')]
+    for key, asked, name in (('the track list is asked with the MediaBrowser Authorization header', lists, 'Items query'),
+                             ('the audio is fetched with the MediaBrowser Authorization header', audio, '/Audio/ request')):
+        faults = o18m.jellyfin_auth_faults(asked, o18m.JELLYFIN_SECRET)
+        s.note(key, asked and not faults, '; '.join(faults[:4]) if faults else 'Jellyfin received no %s%s' % (name, problem))
+    s.note('the Jellyfin key is in no URL', received and not [path for path, _ in received if o18m.JELLYFIN_SECRET in path],
+           'Jellyfin received %d requests' % len(received))
+    s.note('a listener hears the library', heard, 'no audio arrived' + problem)
+
+
 def scenario_sources(s):
     """Criteria 12 and 13 (the end of a station): local-only sources are skipped with a reason."""
     rig = Rig()
@@ -1310,6 +1355,7 @@ def scenario_hostile(s):
 SCENARIOS = {'programme': Scenario(scenario_programme), 'access': Scenario(scenario_access),
              'allowlist': Scenario(scenario_allowlist), 'live': Scenario(scenario_live),
              'lifecycle': Scenario(scenario_lifecycle), 'sources': Scenario(scenario_sources),
+             'library auth': Scenario(scenario_library_auth),
              'idle': Scenario(scenario_idle), 'handoff': Scenario(scenario_handoff), 'hostile': Scenario(scenario_hostile),
              'presenter dead': Scenario(scenario_presenter_fails, 'dead'),
              'presenter slow': Scenario(scenario_presenter_fails, 'slow'),
@@ -1495,15 +1541,36 @@ class FakeAndListenerOracle(unittest.TestCase):
         library = FakeLibrary()
         self.addCleanup(library.stop)
         port = int(library.url.rsplit(':', 1)[1])
-        status, _, raw = o18m.http_request(port, 'GET', '/Items?ParentId=%s&IncludeItemTypes=Audio&UserId=x' % SHORT_ALBUM)
+        # Revision 2026-12-09 (JF1): the fake answers only an authenticated request, so these carry the key.
+        key = {'Authorization': 'MediaBrowser Client="oracle", Device="oracle", DeviceId="oracle", Version="1", Token="%s"'
+                                % o18m.JELLYFIN_SECRET}
+        status, _, raw = o18m.http_request(port, 'GET', '/Items?ParentId=%s&IncludeItemTypes=Audio&UserId=x' % SHORT_ALBUM, headers=key)
         self.assertEqual([row['Id'] for row in json.loads(raw)['Items']], [track['id'] for track in SHORT])
-        status, _, raw = o18m.http_request(port, 'GET', '/Items?ParentId=' + o18m.LIBRARY_ITEM['Id'])
+        status, _, raw = o18m.http_request(port, 'GET', '/Items?ParentId=' + o18m.LIBRARY_ITEM['Id'], headers=key)
         self.assertEqual(json.loads(raw)['Items'], [])
-        status, headers, raw = o18m.http_request(port, 'GET', '/Audio/%s/stream?static=true' % TINY[0]['id'])
+        status, headers, raw = o18m.http_request(port, 'GET', '/Audio/%s/stream?static=true' % TINY[0]['id'], headers=key)
         self.assertEqual((status, len(raw)), (200, 44 + 4 * RATE * 4))
-        status, headers, raw = o18m.http_request(port, 'GET', '/Audio/%s/stream' % TINY[0]['id'], headers={'Range': 'bytes=44-143'})
+        status, headers, raw = o18m.http_request(port, 'GET', '/Audio/%s/stream' % TINY[0]['id'], headers=dict(key, Range='bytes=44-143'))
         self.assertEqual((status, len(raw)), (206, 100))
-        self.assertEqual(o18m.http_request(port, 'GET', '/Audio/%s/stream' % ('9' * 32))[0], 404)
+        self.assertEqual(o18m.http_request(port, 'GET', '/Audio/%s/stream' % ('9' * 32), headers=key)[0], 404)
+
+    def test_library_refuses_what_jellyfin_refuses(self):
+        """Revision 2026-12-09 (JF1): 401 for the legacy header, for a key in the URL, for another key and for none."""
+        library = FakeLibrary()
+        self.addCleanup(library.stop)
+        port = int(library.url.rsplit(':', 1)[1])
+        canary = o18m.JELLYFIN_SECRET
+        good = 'MediaBrowser Client="oracle", Device="oracle", DeviceId="oracle", Version="1", Token="%s"'
+        for path in ('/Items?ParentId=%s&IncludeItemTypes=Audio&UserId=x' % SHORT_ALBUM, '/Users/%s/Items?Limit=1' % USER_ID,
+                     '/System/Info?x=1', '/Audio/%s/stream?static=true' % TINY[0]['id']):
+            for method in ('GET', 'HEAD'):
+                self.assertEqual(o18m.http_request(port, method, path, headers={'Authorization': good % canary})[0], 200, path)
+                refused = {'no credential': (path, {}), 'X-Emby-Token': (path, {'X-Emby-Token': canary}),
+                           'api_key': (path + '&api_key=' + canary, {}),
+                           'another key': (path, {'Authorization': good % (canary + 'x')}),
+                           'a Bearer scheme': (path, {'Authorization': 'Bearer ' + canary})}
+                for name, (target, headers) in refused.items():
+                    self.assertEqual(o18m.http_request(port, method, target, headers=headers)[0], 401, '%s on %s %s' % (name, method, path))
 
     def test_listener_times_a_stream_and_sees_its_end(self):
         mp3 = encode_mp3(track_samples(SHORT[1], 0, 3))
@@ -1593,6 +1660,12 @@ class TheStream(ProductCase):
         self.verdicts('lifecycle', 'nothing streams before play', 'a second play does not restart it',
                       'play names this station only', 'pause is refused and changes nothing', 'next changes the track',
                       'stop ends the stream', 'no desktop was asked')
+
+    def test_c07_the_library_is_asked_as_jellyfin_requires(self):
+        """Revision 2026-12-09 (JF1): deployed 2.13.0 sent `X-Emby-Token`, Jellyfin answered 401, no station started."""
+        self.verdicts('library auth', 'the track list is asked with the MediaBrowser Authorization header',
+                      'the audio is fetched with the MediaBrowser Authorization header', 'the Jellyfin key is in no URL',
+                      'a listener hears the library')
 
     def test_c07_status_reports_what_a_listener_hears(self):
         self.verdicts('programme', 'play names both stream paths')
