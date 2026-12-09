@@ -38,6 +38,24 @@ All notable changes are recorded here. The format follows
   are read only from the environment. The listener is off unless you start it, and nothing publishes it for you.
 
 ### Changed
+- Weather in situ: snow, leaves, petals and fireflies fall only where each painting shows open air,
+  following its sky, windows and panes and stopping at frames, mullions, railings, branches, lamps and
+  figures (per-room masks, derived from hand-shaped polygons and the painting itself, in `src/weather/`).
+  They fall in four depth layers (far flakes small, slow, dim and soft; near flakes large, defocused and
+  motion-blurred), hidden behind nearer painted surfaces, drift with one slowly gusting wind and sway at
+  their own pace; leaves and petals tumble. Particles take the painting's local light and the hour's
+  grade, enter past the top of their opening or fade in with a gust, and the fall thins and thickens
+  slowly. WorldWindow scenes use their release's sky, envelope and depth maps; Long chant bundles its
+  release's maps (`src/bundled_scenes/long-chant-ritual/{sky,envelope,depth}.png`), so its weather falls
+  only in its open sky. A scene without a sky map uses its authored fallback or has no weather (never its
+  whole envelope); release maps are worked at 1920 px wide however large they ship.
+- Night drive gets weather in its open sky, hills and road (it is a roadside stop after rain, with no rain
+  falling); Midnight library, whose window shows rain, and windowless Velvet circuit stay without.
+- The weather's particle ceiling is set by a frame budget (4 ms of the window's thread per frame at
+  3440×1440, 20 frames a second) instead of 60. The hour layer's status reports the particles simulated
+  and drawn and where the maps came from. The frame clock starts as soon as the hour brings weather, not
+  only when the view or the motion setting changes. A view's weather is built off the window's thread, so
+  entering a room never stalls the window; it appears once it is ready.
 - Watch plays the video in the main window: Now shows it above the room's title with Play/Pause, a seek
   bar, Volume, Stop and Pop out. Pop out (Ctrl+Shift+P) moves the same playback into its own window
   without restarting it or interrupting its sound; Bring back, the same key, or closing that window puts
