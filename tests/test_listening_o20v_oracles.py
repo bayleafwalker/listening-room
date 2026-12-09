@@ -470,9 +470,16 @@ class Documentation(unittest.TestCase):
     def test_changelog(self):
         text = (ROOT / 'CHANGELOG.md').read_text()
         sections = re.split(r'\n## \[', '\n' + text)[1:]
+        # Revision at release (2026-12-09, integration owner): this read only the first two sections, i.e.
+        # [Unreleased] and the latest release, so it failed once 2.13.1 followed the release that shipped O20V
+        # (2.13.0). As the class docstring says, [Unreleased] or the release that shipped it counts: any release
+        # from 2.13.0 on. The required content (in-window video and Pop out) is unchanged.
+        def counts(section):
+            version = re.match(r'(\d+)\.(\d+)\.(\d+)\]', section)
+            return section.startswith('Unreleased]') or bool(version and tuple(map(int, version.groups())) >= (2, 13, 0))
         self.assertTrue(any(re.search(r'(?i)pop out', s) and re.search(r'(?i)in the (main )?window|in-window', s)
-                            for s in sections[:2]),
-                        'CHANGELOG [Unreleased] (or the latest release) describes in-window video and Pop out')
+                            for s in sections if counts(s)),
+                        'CHANGELOG [Unreleased] (or a release from 2.13.0 on) describes in-window video and Pop out')
 
 
 if __name__ == '__main__':
