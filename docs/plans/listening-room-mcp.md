@@ -347,3 +347,29 @@ smaller unauthenticated body must still get 401.
 - **Environment.** These checks need `openssl` on `PATH`. Without it, they fail with a message that says so. The
   package's `checkPhase` runs every suite, so the integration owner adds `pkgs.openssl` to `nativeCheckInputs` in
   `nix/package.nix` and to the dev shell. Today the dev shell finds the host's openssl.
+
+### 2026-12-09, acceptance author: Jellyfin authentication, JF1 (source: deployed 2.13.0)
+
+- **Original failure.** On deployed 2.13.0 `search_library` answered "the library cannot be reached" and no station
+  could start. The service sends the legacy `X-Emby-Token: <key>` header (`src/mcp_service.py` `search_library`,
+  `src/station_stream.py` `Library._request`; the desktop's stream relay in `src/online_services.py` does too). The
+  live Jellyfin has legacy authorization disabled. Verified against it: `X-Emby-Token` and `?api_key=` are answered
+  401 on `/System/Info` and on `/Users/<id>/Items`; `Authorization: MediaBrowser Client="...", Device="...",
+  DeviceId="...", Version="...", Token="<key>"` is answered 200.
+- **Gap.** `FakeJellyfin` answered 200 to every request without looking at the credential, so criterion 7's check
+  (`test_search_library_and_jellyfin_down`) passed. No criterion is weakened and no check is removed.
+- **Original binding.** Criterion 7: "With read, ... a library search answer[s] from the service's store and
+  Jellyfin (`JELLYFIN_URL`, `JELLYFIN_TOKEN`, `JELLYFIN_USER_ID`)." It now reads: the service presents the key to
+  Jellyfin as `Authorization: MediaBrowser ..., Token="<key>"`, the form a current Jellyfin accepts, and in no URL.
+- **Changed and new checks** in `tests/test_listening_o18m_oracles.py`:
+  - `FakeJellyfin` answers 401 unless the request carries that header with the right key (helpers
+    `jellyfin_authenticated`, `jellyfin_refuses`, `jellyfin_auth_faults`). `JellyfinFakeOracle` holds the controls:
+    `X-Emby-Token`, `X-MediaBrowser-Token`, `X-Emby-Authorization`, `api_key`, `ApiKey`, a Bearer or Emby scheme,
+    another key and no credential are all refused.
+  - `test_search_library_authenticates_as_jellyfin_requires` (criterion 7) states the header explicitly.
+  - `test_search_library_and_jellyfin_down` is unchanged and now depends on the same thing. O18S's `FakeLibrary`
+    and O19O's suite use the same helpers and fake; see the Revisions of `listening-room-stations.md`.
+- **On main c506f3c (2.13.0)** these fail: `test_search_library_authenticates_as_jellyfin_requires`,
+  `test_search_library_and_jellyfin_down`, and O19O's checks that search the library.
+- **Not covered by an oracle.** The desktop's loopback stream relay (`online_services._StreamHandler`) is checked only
+  by the implementer's `tests/test_listening_online.py`, whose fixture records `X-Emby-Token` and accepts anything.
