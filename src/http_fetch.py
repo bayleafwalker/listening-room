@@ -9,6 +9,17 @@ import json
 import urllib.request
 
 
+def jellyfin_authorization(token='', client='Listening Room', device='Desktop', device_id='listening-room',
+                           version='2.0'):
+    """The Authorization header value Jellyfin reads, naming the client that asks (the desktop app by default;
+    the MCP service names itself). Servers no longer accept the legacy X-Emby-Token header or `?api_key=`, and
+    the key never goes into a URL. Without a token it only introduces the client, as sign-in needs."""
+    fields = [('Client', client), ('Device', device), ('DeviceId', device_id), ('Version', version)]
+    if token:
+        fields.append(('Token', token))
+    return 'MediaBrowser ' + ', '.join('%s="%s"' % field for field in fields)
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, message, headers, new_url):
         return None
