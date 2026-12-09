@@ -23,6 +23,10 @@ All notable changes are recorded here. The format follows
   the machine (a stream, YouTube, Twitch) is listed without its name, artist or station.
   On the public route a resource with `read` offers the two read tools; the corrections need `configure`, which the
   public route never offers.
+- A `play-history.json` that cannot be read is never overwritten: it is set aside as `play-history.json.bad-…`
+  (and logged), and the history starts empty. Each save is flushed to disk before it replaces the file.
+  `list_history` answers the newest 1000 plays at most, and a taste correction over the link reaches only artists
+  the link may name.
 - The session answers `history.list`, `history.correct`, `taste.list` and `taste.correct`, and
   `listening-roomctl inspect` reports `history` (the number of plays and the newest chosen items).
 - **Station streams** (O18S). The MCP service can run a saved station headless and publish it as one programme in

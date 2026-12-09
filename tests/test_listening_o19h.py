@@ -224,6 +224,146 @@ class Tools(unittest.TestCase):
         self.assertEqual(len(self.link.requests), 1)
 
 
+class Storage(unittest.TestCase):
+    """The review's must-fixes: a file that cannot be read is never overwritten; odd documents do not crash."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.dir = Path(self.temp.name)
+        self.path = self.dir / play_history.FILE
+        self.legacy = [{'id': 'run', 'time': 5., 'station': {'name': 'Old'}, 'tracks': [track(1)]}]
+
+    def kept(self):
+        return sorted(path for path in self.dir.iterdir() if '.bad-' in path.name)
+
+    def filled(self):
+        history = play_history.load(self.dir)
+        history.record(fields('a', 'Mine'), 'chosen', 1.)
+        history.record(fields('b', 'Mine'), 'chosen', 2.)
+        history.save()
+        return history
+
+    def test_only_an_absent_file_is_migrated(self):
+        first = play_history.load(self.dir, self.legacy, lambda item: True)
+        self.assertEqual([play['name'] for play in first.plays], ['Track 1'])
+        self.assertTrue(self.path.is_file())
+        again = play_history.load(self.dir, self.legacy + self.legacy, lambda item: True)
+        self.assertEqual(again.plays, first.plays)
+        self.assertEqual(self.kept(), [])
+
+    def test_a_file_that_cannot_be_read_is_set_aside_not_overwritten(self):
+        self.filled()
+        whole = self.path.read_bytes()
+        for broken in (whole[:len(whole) // 2], b'', b'[1, 2]', b'{"plays": 5}', b'{"version": 99, "plays": []}',
+                       b'{"version": 1, "plays": [], "removed": 7}', b'\xff\xfe'):
+            for path in self.kept():
+                path.unlink()
+            self.path.write_bytes(broken)
+            with self.assertLogs('listening-history', 'WARNING'):
+                history = play_history.load(self.dir, self.legacy, lambda item: True)
+            self.assertEqual(history.plays, [], 'an unreadable file is not replaced by a new migration: %r' % broken[:30])
+            self.assertEqual([path.read_bytes() for path in self.kept()], [broken])
+            history.record(fields('c'), 'chosen', 3.)
+            history.save()
+            self.assertEqual([path.read_bytes() for path in self.kept()], [broken])
+            self.assertEqual(len(play_history.load(self.dir).plays), 1)
+
+    def test_when_it_cannot_be_set_aside_nothing_is_written(self):
+        self.filled()
+        self.path.write_bytes(b'not json')
+        with mock.patch('os.replace', side_effect=OSError(13, 'denied')), self.assertLogs('listening-history', 'ERROR'):
+            history = play_history.load(self.dir)
+        history.record(fields('c'), 'chosen', 3.)
+        history.save()
+        self.assertEqual(self.path.read_bytes(), b'not json')
+
+    def test_odd_plays_are_dropped_with_a_copy_of_the_original_kept(self):
+        self.filled()
+        document = json.loads(self.path.read_text())
+        good = dict(document['plays'][0])
+        document['plays'] += [dict(good, id='x1', artist=7), dict(good, id='x2', time=float('nan')), 'odd',
+                              dict(good, id='x3', mark='mine'), dict(good, id='x4', may_leave='yes'), {'id': 'x5'}]
+        self.path.write_text(json.dumps(document))
+        original = self.path.read_bytes()
+        with self.assertLogs('listening-history', 'WARNING'):
+            history = play_history.load(self.dir)
+        self.assertEqual([play['name'] for play in history.plays], ['a', 'b'])
+        self.assertEqual([path.read_bytes() for path in self.kept()], [original])
+        history.taste(), history.listing()      # nothing odd is left to break an answer
+
+    def test_a_controller_starts_on_a_broken_file_and_keeps_it(self):
+        self.path.write_bytes(b'{"plays": 5}')
+        with self.assertLogs('listening-history', 'WARNING'):
+            controller = room_session.Controller(FakeBackend(), self.dir)
+        self.addCleanup(controller.close)
+        self.assertEqual(controller.dispatch('history.list', {}), {'plays': [], 'total': 0})
+        self.assertEqual([path.read_bytes() for path in self.kept()], [b'{"plays": 5}'])
+        for limit in (float('inf'), float('nan'), -1, 'all', True):
+            with self.assertRaises(room_session.SessionError, msg=limit):
+                controller.dispatch('history.list', {'limit': limit})
+
+    def test_a_save_is_flushed_before_it_replaces_the_file(self):
+        history = play_history.load(self.dir)
+        order = []
+        with mock.patch('os.fsync', side_effect=lambda fd: order.append('fsync')), \
+                mock.patch('os.replace', side_effect=lambda a, b: order.append('replace')):
+            history.save()
+        self.assertEqual(order, ['fsync', 'replace'])
+
+
+class LinkLimits(unittest.TestCase):
+    """The review's must-fixes 2 and 3, through the real controller and the link's own request mapping."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.controller = room_session.Controller(FakeBackend(), self.temp.name)
+        self.addCleanup(self.controller.close)
+        self.desktop = desktop_link.Desktop.__new__(desktop_link.Desktop)
+        self.desktop._session = lambda action, args: self.controller.dispatch(action, args)
+
+    def test_a_local_only_artist_cannot_be_named_or_removed_over_the_link(self):
+        history = self.controller.history
+        history.record(fields('Local stream', 'Secret Artist', may_leave=False), 'chosen', 1.)
+        history.record(fields('Library piece', 'Library Artist'), 'chosen', 2.)
+        history.record(fields('Mixed local', 'Mixed Artist', may_leave=False), 'chosen', 3.)
+        history.record(fields('Mixed library', 'Mixed Artist'), 'chosen', 4.)
+        ids = {row['name']: row['id'] for row in history.taste()['artists']}
+        before = json.dumps(history.stored(), sort_keys=True)
+        unknown = self.desktop.handle('taste.correct', {'id': 'artist-0000000000000000', 'removed': True})
+        secret = self.desktop.handle('taste.correct', {'id': ids['Secret Artist'], 'removed': True, 'client': 'curator'})
+        self.assertEqual(secret, unknown, 'a local-only artist is refused exactly as an unknown id is')
+        self.assertFalse(secret[0])
+        self.assertNotIn('Secret', json.dumps(secret))
+        self.assertEqual(json.dumps(history.stored(), sort_keys=True), before)
+        self.assertNotEqual(ids['Secret Artist'], 'artist-' + __import__('hashlib').sha256(b'secret artist').hexdigest()[:16],
+                            'an artist id cannot be computed from the name')
+        ok, answer = self.desktop.handle('taste.correct', {'id': ids['Mixed Artist'], 'removed': True, 'client': 'curator'})
+        self.assertEqual((ok, answer['artist']), (True, {'id': ids['Mixed Artist'], 'name': 'Mixed Artist', 'plays': 1,
+                                                         'removed': True, 'removed_by': 'curator'}))
+        mine = {row['name']: row for row in self.controller.dispatch('taste.list', {})['artists']}
+        self.assertEqual((mine['Mixed Artist']['removed'], mine['Mixed Artist']['removed_by'], mine['Mixed Artist']['plays']),
+                         (True, 'curator', 2))
+        self.assertFalse(mine['Secret Artist']['removed'])
+        self.assertTrue(self.desktop.handle('taste.correct', {'id': ids['Mixed Artist'], 'removed': False})[0])
+
+    def test_a_full_history_fits_one_link_frame(self):
+        history = self.controller.history
+        long = 'x' * 200
+        for n in range(play_history.MAX_PLAYS):
+            history.record({'name': long, 'artist': long, 'station': long, 'may_leave': True, 'item': 'i%d' % n},
+                           'someone_else', float(n), by='c' * 64)
+        ok, answer = self.desktop.handle('history', {})
+        self.assertTrue(ok)
+        self.assertEqual((len(answer['plays']), answer['total']), (play_history.LINK_PLAYS, play_history.MAX_PLAYS))
+        frame = link_protocol.text({'type': 'response', 'id': 'q1', 'ok': True, 'result': answer}, mask=True)
+        self.assertLess(len(frame), link_protocol.MAX_FRAME, 'the worst-case answer fits a link frame')
+        self.assertFalse(self.desktop.handle('history', {'limit': play_history.LINK_PLAYS + 1})[0])
+        schema = mcp_service.TOOLS['list_history'].listing['inputSchema']['properties']['limit']
+        self.assertEqual((schema['maximum'], schema['default']), (play_history.LINK_PLAYS, play_history.LINK_PLAYS))
+
+
 class Words(unittest.TestCase):
     def test_a_row_says_one_mark_and_offers_the_two_others(self):
         import next_listen_plays as plays
@@ -237,6 +377,7 @@ class Words(unittest.TestCase):
         self.assertEqual(plays.play_detail(chosen, now), 'You chose · Just now · corrected')
         self.assertEqual(plays.corrections(chosen), [('A station played this', 'station'), ('Someone else chose this', 'someone_else')])
         self.assertEqual(plays.artist_detail({'plays': 1, 'removed': True}), 'Removed by you · 1 chosen play')
+        self.assertEqual(plays.artist_detail({'plays': 2, 'removed': True, 'removed_by': 'curator'}), 'Removed by curator · 2 chosen plays')
         self.assertEqual(plays.chosen_entries({'from_chosen': [{'name': 'Piece', 'artist': 'A'}, 'odd']}),
                          [{'kind': 'chosen', 'name': 'Piece', 'detail': 'A'}])
         self.assertEqual(plays.chosen_entries(None), [])

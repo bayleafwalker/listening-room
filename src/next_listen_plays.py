@@ -50,7 +50,9 @@ def corrections(play):
 def artist_detail(artist):
     count = int(artist.get('plays') or 0)
     words = '%d chosen play%s' % (count, '' if count == 1 else 's')
-    return 'Removed by you · ' + words if artist.get('removed') else words
+    if not artist.get('removed'):
+        return words
+    return 'Removed by %s · %s' % (artist.get('removed_by') or 'you', words)
 
 
 def chosen_entries(summary, limit=SHOWN_CHOSEN):

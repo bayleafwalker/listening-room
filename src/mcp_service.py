@@ -265,8 +265,9 @@ def _ask(context, target, op, args, keys):
 def list_history(context, arguments):
     target = _target(context, arguments)
     limit = arguments.get('limit')
-    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000):
-        raise ToolError('limit is a whole number from 1 to 1000')
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int)
+                              or not 1 <= limit <= play_history.LINK_PLAYS):
+        raise ToolError('limit is a whole number from 1 to %d' % play_history.LINK_PLAYS)
     return _ask(context, target, 'history', {} if limit is None else {'limit': limit}, ('plays', 'total'))
 
 
@@ -505,8 +506,10 @@ TOOLS = {tool.name: tool for tool in (
     Tool('list_history', 'read', 'What a granted desktop session played, newest first. Each play has a mark for who '
          'picked it: chosen (the listener named the item), station (a station or a room picked it) or someone_else '
          '(it arrived over MCP, or follows such a play). A play from a source that may not leave the desktop is listed '
-         'without its name. Starts nothing.',
-         {'target': TARGET_PROPERTY, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 1000}}, ('target',), list_history),
+         'without its name. Answers the newest `limit` plays, 1000 when no limit is given and never more; `total` counts '
+         'every kept play. Starts nothing.',
+         {'target': TARGET_PROPERTY, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': play_history.LINK_PLAYS,
+                                               'default': play_history.LINK_PLAYS}}, ('target',), list_history),
     Tool('list_taste', 'read', 'The taste a granted desktop session takes from its chosen plays only: the artists the '
          'listener chose (with removed ones), the "From what I chose" items, and the number of plays under each mark.',
          {'target': TARGET_PROPERTY}, ('target',), list_taste),

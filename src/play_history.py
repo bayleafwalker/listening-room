@@ -17,13 +17,24 @@ earlier versions kept in ``session.json`` (which stays as it is): every old trac
 ``migrated``.
 """
 import hashlib
+import json
+import logging
+import os
 import secrets
+import shutil
+import tempfile
+import time
 
 MARKS = ('chosen', 'station', 'someone_else')
 VERSION = 1
 MAX_PLAYS = 5000          # the contract's floor is 1000
 PLAY_FIELDS = ('id', 'time', 'mark', 'attributed', 'corrected', 'corrected_by', 'by', 'name', 'artist', 'station',
                'may_leave', 'migrated')
+
+
+LINK_PLAYS = 1000         # the most plays one link answer carries (about 300 KB; a link frame holds 1 MiB)
+FILE = 'play-history.json'
+log = logging.getLogger('listening-history')
 
 
 class HistoryError(ValueError):
@@ -52,8 +63,6 @@ def describe(music, may_leave):
             'may_leave': bool(may_leave), 'item': hashlib.sha256(key.encode()).hexdigest()[:16]}
 
 
-def artist_id(name):
-    return 'artist-' + hashlib.sha256(name.casefold().encode()).hexdigest()[:16]
 
 
 def public(play, leaving=False):
@@ -66,9 +75,65 @@ def public(play, leaving=False):
 
 
 def _valid(play):
-    return (isinstance(play, dict) and isinstance(play.get('id'), str) and play.get('mark') in MARKS
-            and play.get('attributed') in MARKS
-            and isinstance(play.get('time'), (int, float)) and not isinstance(play.get('time'), bool))
+    """Whether a stored play has every field with its type: one odd value would otherwise break every answer."""
+    def text(key, required=False):
+        return isinstance(play.get(key), str) or (play.get(key) is None and not required)
+    return (isinstance(play, dict) and text('id', True) and 0 < len(play['id']) <= 100
+            and play.get('mark') in MARKS and play.get('attributed') in MARKS
+            and isinstance(play.get('time'), (int, float)) and not isinstance(play.get('time'), bool)
+            and play['time'] == play['time'] and abs(play['time']) != float('inf')
+            and all(text(key) for key in ('corrected_by', 'by', 'name', 'artist', 'station', 'item'))
+            and all(isinstance(play.get(key), bool) for key in ('corrected', 'may_leave', 'migrated'))
+            and play['corrected'] == (play['mark'] != play['attributed']))
+
+
+def _document(stored):
+    """Whether a parsed file is a history document this version reads."""
+    return (isinstance(stored, dict) and stored.get('version') == VERSION and isinstance(stored.get('plays'), list)
+            and isinstance(stored.get('removed', {}), dict))
+
+
+def _set_aside(path, copy=False):
+    """Keep a file this version cannot read (or reads only in part) beside the state, under a new name. Returns
+    whether it is safe to write `path` afterwards: the original is kept somewhere."""
+    kept = path.with_name('%s.bad-%d-%s' % (path.name, int(time.time()), secrets.token_hex(3)))
+    try:
+        if copy:
+            shutil.copy2(path, kept)
+        else:
+            os.replace(path, kept)
+    except OSError as error:
+        log.error('%s cannot be read and could not be set aside (%s); the play history will not be saved this run',
+                  path, error.strerror or error.__class__.__name__)
+        return False
+    log.warning('%s could not be read%s; it is kept as %s', path, ' in full' if copy else '', kept.name)
+    return True
+
+
+def load(directory, legacy_station_history=None, may_leave=lambda track: False):
+    """The history of a state directory. Only a directory without the file is migrated from the old station history.
+    A file that cannot be read or is not a history document is set aside, never overwritten, and the history starts
+    empty; a document with some unreadable plays keeps the readable ones, with a copy of the original beside it."""
+    path = directory / FILE
+    try:
+        with open(path, encoding='utf-8') as handle:
+            stored = json.load(handle)
+    except FileNotFoundError:
+        history = History(None, legacy_station_history, may_leave)
+        history.path = path
+        history.save()
+        return history
+    except (OSError, ValueError, RecursionError):
+        stored = None
+    if not _document(stored):
+        history = History({})
+        history.path, history.writable = path, _set_aside(path)
+        return history
+    history = History(stored)
+    history.path = path
+    if history.dropped:
+        history.writable = _set_aside(path, copy=True)
+    return history
 
 
 class History:
@@ -76,13 +141,42 @@ class History:
 
     def __init__(self, stored=None, legacy_station_history=None, may_leave=lambda track: False):
         self.plays, self.removed = [], {}
-        self.fresh = not isinstance(stored, dict)      # True: built now, to be written
+        self.path, self.writable, self.dropped = None, True, 0
+        self.salt = secrets.token_hex(8)      # artist ids are not guessable from a name
+        self.fresh = not isinstance(stored, dict)      # True: built now from the older station history
         if self.fresh:
             self._migrate(legacy_station_history, may_leave)
         else:
-            self.plays = [play for play in stored.get('plays') or [] if _valid(play)]
+            plays = stored.get('plays') if isinstance(stored.get('plays'), list) else []
+            self.plays = [play for play in plays if _valid(play)]
+            self.dropped = len(plays) - len(self.plays)
             removed = stored.get('removed') if isinstance(stored.get('removed'), dict) else {}
-            self.removed = {key: name for key, name in removed.items() if isinstance(key, str) and isinstance(name, str)}
+            for key, value in removed.items():
+                value = {'name': value} if isinstance(value, str) else value
+                if isinstance(key, str) and isinstance(value, dict) and isinstance(value.get('name'), str):
+                    self.removed[key] = {'name': value['name'], 'by': client_name(value.get('by'))}
+            if isinstance(stored.get('salt'), str) and stored['salt']:
+                self.salt = stored['salt'][:64]
+
+    def artist_id(self, name):
+        return 'artist-' + hashlib.sha256((self.salt + name.casefold()).encode()).hexdigest()[:16]
+
+    def save(self):
+        """On disk before the caller answers: written beside the file, flushed, then moved over it."""
+        if self.path is None or not self.writable:
+            return
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        descriptor, name = tempfile.mkstemp(dir=self.path.parent, prefix='.tmp-')
+        try:
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as handle:
+                json.dump(self.stored(), handle, ensure_ascii=False)
+                handle.write('\n')
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(name, self.path)
+        finally:
+            if os.path.exists(name):
+                os.unlink(name)
 
     def _migrate(self, station_history, may_leave):
         """Every track of every old run becomes one `station` play at its run's time, oldest run first."""
@@ -100,7 +194,7 @@ class History:
                                            migrated=True))
 
     def stored(self):
-        return {'version': VERSION, 'plays': self.plays, 'removed': self.removed}
+        return {'version': VERSION, 'salt': self.salt, 'plays': self.plays, 'removed': self.removed}
 
     # ------------------------------------------------------------------------------------------ plays
 
@@ -147,26 +241,30 @@ class History:
                 continue
             artist = play.get('artist')
             if artist:
-                row = artists.setdefault(artist.casefold(), {'id': artist_id(artist), 'name': artist, 'plays': 0})
+                row = artists.setdefault(artist.casefold(), {'id': self.artist_id(artist), 'name': artist, 'plays': 0})
                 row['plays'] += 1
             if not (artist and artist.casefold() in self.removed):
                 items.setdefault(play.get('item') or play['id'], {
                     'name': play.get('name'), 'artist': artist, 'play': play['id'], 'may_leave': bool(play.get('may_leave'))})
         if not leaving:
-            for key, name in self.removed.items():
-                artists.setdefault(key, {'id': artist_id(name), 'name': name, 'plays': 0})
-        rows = [dict(row, removed=key in self.removed) for key, row in artists.items()]
+            for key, entry in self.removed.items():
+                artists.setdefault(key, {'id': self.artist_id(entry['name']), 'name': entry['name'], 'plays': 0})
+        rows = [dict(row, removed=key in self.removed, removed_by=(self.removed.get(key) or {}).get('by'))
+                for key, row in artists.items()]
         rows.sort(key=lambda row: (row['removed'], -row['plays'], row['name'].casefold()))
         return {'artists': rows, 'from_chosen': list(items.values()), 'counts': self.counts()}
 
-    def correct_taste(self, identity, removed):
+    def correct_taste(self, identity, removed, client=None, leaving=False):
+        """Remove an artist from the taste or restore it. With `leaving` (a correction over the link) only an artist
+        the link may name can be corrected: an unknown id and a local-only artist get the same refusal, and the
+        answer counts only what may leave."""
         if not isinstance(identity, str) or not isinstance(removed, bool):
             raise HistoryError('A taste correction names an artist and says removed true or false')
-        artist = next((row for row in self.taste()['artists'] if row['id'] == identity), None)
+        artist = next((row for row in self.taste(leaving)['artists'] if row['id'] == identity), None)
         if artist is None:
             raise HistoryError('That artist is not in your taste')
         if removed:
-            self.removed[artist['name'].casefold()] = artist['name']
+            self.removed[artist['name'].casefold()] = {'name': artist['name'], 'by': client_name(client)}
         else:
             self.removed.pop(artist['name'].casefold(), None)
-        return {'artist': dict(artist, removed=removed)}
+        return {'artist': dict(artist, removed=removed, removed_by=client_name(client) if removed else None)}

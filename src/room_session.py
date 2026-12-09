@@ -700,15 +700,14 @@ class Controller:
         self.station_history = (stored.get('station_history') or [])[:20] if isinstance(stored, dict) else []
         self.station_memory = (stored.get('station_memory') or {}) if isinstance(stored, dict) and isinstance(stored.get('station_memory') or {}, dict) else {}
         # Who picked each play (play_history): its own file, built once from the station history above.
-        saved_plays = hub.load_json(self.directory / 'play-history.json', None)
-        self.history = play_history.History(saved_plays, self.station_history,
-                                            lambda track: station_engine.may_leave({'reference': track}))
+        self.history = play_history.load(self.directory, self.station_history,
+                                         lambda track: station_engine.may_leave({'reference': track}))
         self.history_revision = 0
         self.history_view = None   # what the snapshot shows of the history; rebuilt when it changes
+        # Whose run the music is. Neither is stored: a restart starts nothing by itself (Return and Resume add no
+        # play), so a restart ends a guest's run and the next start decides again.
         self.guest_run = None      # {'by': client name or None} while the music is a run that came over the link
         self.run_mark = 'station'  # the mark a queue's following items take in the listener's own run
-        if self.history.fresh:
-            self._persist_history()
         self._migrate_recipe_placement()
         self.recovery_blocked = False
         self.verified_units = []
@@ -952,14 +951,11 @@ class Controller:
                        'last_entered_at': self.last_entered_at,
                        'placement': {'chosen': self.placement_chosen, 'migrated': self.placement_migrated}})
 
-    def _persist_history(self):
-        hub.save_json(self.directory / 'play-history.json', self.history.stored())
-
     def _history_changed(self):
         """Called with the lock held, after the plays or the taste changed: on disk before the action answers."""
         self.history_revision += 1
         self.history_view = None
-        self._persist_history()
+        self.history.save()
 
     def _history_view(self):
         """The snapshot's `history`: the window draws History, the taste and "From what I chose" from it, so
@@ -3407,8 +3403,8 @@ class Controller:
     @action('history.list')
     def _act_history_list(self, args):
         limit = args.get('limit')
-        if limit is not None and (not _is_number(limit) or limit < 0):
-            raise SessionError('history.list: limit must be a number')
+        if limit is not None and (not _is_number(limit) or not math.isfinite(limit) or limit < 0):
+            raise SessionError('history.list: limit must be a number, zero or more')
         with self.lock:
             return _copy(self.history.listing(limit, leaving=args.get('leaving') is True))
 
@@ -3424,7 +3420,8 @@ class Controller:
 
     @action('taste.correct')
     def _act_taste_correct(self, args):
-        return self._correct_history(lambda: self.history.correct_taste(args.get('id'), args.get('removed')))
+        return self._correct_history(lambda: self.history.correct_taste(
+            args.get('id'), args.get('removed'), args.get('client'), leaving=args.get('leaving') is True))
 
     def _correct_history(self, change):
         with self.lock:

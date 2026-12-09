@@ -175,6 +175,9 @@ class Desktop:
             return dict(UNAVAILABLE)
 
 
+ARTIST_KEYS = ('id', 'name', 'plays', 'removed', 'removed_by')
+
+
 def history_request(op, args):
     """(session action, its arguments, a function that shapes the answer) for one of the four history ops. Types and
     values are checked here, before the session is asked; only the named fields travel on, and every answer is
@@ -182,15 +185,17 @@ def history_request(op, args):
     client = play_history.client_name(args.get('client'))
     if op == 'history':
         limit = args.get('limit')
-        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000):
-            raise ValueError('limit is a whole number from 1 to 1000')
+        if limit is None:
+            limit = play_history.LINK_PLAYS      # every answer fits a link frame, whatever the history holds
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= play_history.LINK_PLAYS:
+            raise ValueError('limit is a whole number from 1 to %d' % play_history.LINK_PLAYS)
         return 'history.list', {'limit': limit, 'leaving': True}, lambda answer: {
-            'plays': [play_history.public(play, leaving=True) for play in answer['plays']], 'total': answer['total']}
+            'plays': [play_history.public(play, leaving=True) for play in answer['plays'][:limit]], 'total': answer['total']}
     if op == 'taste':
         return 'taste.list', {'leaving': True}, lambda answer: {
-            'artists': [{key: row.get(key) for key in ('id', 'name', 'plays', 'removed')} for row in answer['artists']],
+            'artists': [{key: row.get(key) for key in ARTIST_KEYS} for row in answer['artists'][:2000]],
             'from_chosen': [{key: row.get(key) for key in ('name', 'artist', 'play', 'may_leave')}
-                            for row in answer['from_chosen'] if row.get('may_leave') is True],
+                            for row in answer['from_chosen'][:play_history.LINK_PLAYS] if row.get('may_leave') is True],
             'counts': {mark: answer['counts'].get(mark, 0) for mark in play_history.MARKS}}
     if op == 'history.correct':
         if not isinstance(args.get('id'), str) or not isinstance(args.get('mark'), str) or args['mark'] not in play_history.MARKS:
@@ -199,8 +204,9 @@ def history_request(op, args):
                 lambda answer: {'play': play_history.public(answer['play'], leaving=True)})
     if not isinstance(args.get('id'), str) or not isinstance(args.get('removed'), bool):
         raise ValueError('taste.correct takes an artist id and removed: true or false')
-    return ('taste.correct', {'id': args['id'][:100], 'removed': args['removed']},
-            lambda answer: {'artist': {key: answer['artist'].get(key) for key in ('id', 'name', 'plays', 'removed')}})
+    # `leaving`: only an artist the link may name can be corrected, and the answer counts only what may leave.
+    return ('taste.correct', {'id': args['id'][:100], 'removed': args['removed'], 'client': client, 'leaving': True},
+            lambda answer: {'artist': {key: answer['artist'].get(key) for key in ARTIST_KEYS}})
 
 
 def enter_args(args):
