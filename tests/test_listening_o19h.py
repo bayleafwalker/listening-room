@@ -1,6 +1,7 @@
 """O19H implementation tests: the play history model, the session's marks for runs and queues, and the link's and the
 service's argument checks. The acceptance author's oracles are tests/test_listening_o19h_oracles.py."""
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -79,6 +80,15 @@ class Model(unittest.TestCase):
                          [('Track 3', 200., 'Evening'), ('Track 2', 100., 'Morning'), ('Track 1', 100., 'Morning')])
         self.assertTrue(all(play['migrated'] and play['mark'] == 'station' for play in history.plays))
         self.assertEqual(history.taste()['artists'], [])
+
+
+def setUpModule():
+    """A start writes the audio routing under the config home: keep it in a scratch directory, as other suites do."""
+    scratch = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(scratch.cleanup)
+    patcher = mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': scratch.name})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class Session(unittest.TestCase):

@@ -182,6 +182,9 @@ stdenvNoCC.mkDerivation {
     export LISTENING_AMBIENCE_SOURCE="$PWD/src/ambience.py"
     export PYTHONPATH="$PWD/src:$PWD/tests"
     export PYTHONDONTWRITEBYTECODE=1
+    # A start stores the audio routing under the config home; the sandbox's own HOME cannot be written.
+    export HOME="$TMPDIR/home"
+    mkdir -p "$HOME"
     export XDG_DATA_DIRS="${gsettings-desktop-schemas}/share/gsettings-schemas/${gsettings-desktop-schemas.name}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
     # Every tests/test_*.py runs unless tests/suites-manual.txt names it; the window suites and
     # station EOF below need their own environment and run after.
