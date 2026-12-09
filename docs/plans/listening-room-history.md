@@ -198,6 +198,11 @@ Each takes `target` (required) and declares its grant as O18M's tools do.
 9. **Persistence.** Plays, marks, corrections and removals are the same after a restart and after a launch that
    follows a process that never closed. What the listener plays afterwards follows them: a removed artist stays
    removed and a corrected play still counts as corrected.
+   - **9a. A damaged history is never destroyed** (revision 2026-12-09). When the history file exists at launch but
+     cannot be read (cut short, not JSON) or is not a history (for example `{"plays": 5}`, or a list), the session
+     starts and answers `history.list` and `taste.list`, and the file's bytes are still in the state directory:
+     in the file itself or in a copy set aside. Later plays and launches do not destroy them either, and
+     `session.json` keeps its old runs and station memory.
 10. **Migration without loss.** On a 2.11.0 state:
     - every track of every old run becomes one play, at its run's time, under its station, `station` and `migrated`;
     - no taste is inferred from them;
@@ -225,6 +230,10 @@ Each takes `target` (required) and declares its grant as O18M's tools do.
 15. **Nothing local-only leaves.** No link frame, tool answer or log of the service or the link contains the name,
     id or address of a play whose source may not leave. Such a play is still listed, without its name, and can be
     corrected by id.
+    - **Artists too** (revision 2026-12-09). An artist the listener's taste holds only through plays that may not
+      leave does not exist for the link, listed or removed: the link's `taste` leaves it out, and `taste.correct`
+      with its id answers exactly as it answers an unknown id and changes nothing. The answer to a
+      `history.correct` on such a play carries no name, artist or station.
 
 ### E. In the window
 
@@ -255,8 +264,10 @@ Each takes `target` (required) and declares its grant as O18M's tools do.
   | `Attribution` | 1, 2 | the controller over the session suite's fake player |
   | `SomeoneElse` | 3, 4 | `mcp_service.py serve`, `desktop_link.py`, the session socket server and the controller |
   | `LinkOnly` | 3, 4, 14, 15 | `desktop_link.py`, the session socket server and the controller; the service is O18M's fake |
+  | `LocalOnlyOverTheLink` | 15 | as `LinkOnly`; the listener chose a local-only video that has an artist |
   | `Taste` | 5–8 | the controller |
   | `Persistence` | 9 | the controller, restarted and "crashed" on one state folder |
+  | `DamagedHistory` | 9a | the controller, launched on a history file the test damaged |
   | `Migration` | 10 | the controller on a planted 2.11.0 `session.json` |
   | `McpTools` | 11–13 | `mcp_service.py serve`; the desktops are scripted fakes |
   | `McpEndToEnd` | 12, 13, 15 | everything, as `SomeoneElse` |
@@ -334,4 +345,41 @@ call these session actions to play: `online` (a library item), `music` (a stream
 
 ## Acceptance revisions
 
-None yet.
+### 2026-12-09, acceptance author: strengthening (source: independent review 2026-12-09)
+
+The independent review of the implementation (`feat/o19h` at `2f40b02`) found two defects that the suite passed.
+No criterion is weakened and no existing check is changed. Both sets of new checks are in
+`tests/test_listening_o19h_oracles.py`, under "STRENGTHENING 2026-12-09".
+
+1. **A damaged history file was overwritten (new criterion 9a).**
+   - The gap: criterion 9 covered a restart and a launch after a process that never closed, and criterion 10 covered
+     odd entries in a 2.11.0 `session.json`. No criterion said what happens when the history file itself is
+     damaged, so nothing protected the listener's marks and corrections in that case.
+   - The original failure on `2f40b02`: a history file cut short was replaced at launch by a new history (empty, or
+     the 2.11.0 runs migrated again), and the old bytes were gone. `{"plays": 5}` stopped the session from starting.
+   - The bar: criterion 9a. Whether the session sets the file aside or leaves it, and what the history holds
+     afterwards, is the implementer's design.
+   - The checks: `DamagedHistory`, four kinds of damage (cut short, not JSON, `plays` not a list, a list), and a
+     migrated 2.11.0 state. The oracle finds the history file by a play's id and expects JSON; a history stored in
+     another format needs the oracle revised.
+2. **A local-only artist could be read and removed over the link (criterion 15, made explicit for artists).**
+   - The gap: the checks for criterion 15 used a stream, which has no artist, so no local-only play ever reached
+     the taste. Criterion 15 named plays, not the artists taken from them.
+   - The original failure on `2f40b02`: with one chosen local-only play by an artist, the link's `taste.correct`
+     with that artist's id (a hash of the name, so a client can test a guess) answered
+     `{'name': <the artist>, 'plays': 1, 'removed': True}` and removed the artist.
+   - The bar: the "Artists too" clause of criterion 15.
+   - The checks: `LocalOnlyOverTheLink`. The listener chooses a local-only video that has an artist. `taste.correct`
+     on it, both ways, listed and removed, must answer as an unknown id does and change nothing; `history.correct`
+     on the play works and names nothing; no link frame or link log carries the artist or the item.
+   - `LinkOnly`'s fixture moved unchanged to a base class, `LinkCase`, so both classes share it.
+
+Results:
+
+- **On `2f40b02`**: 39 tests, 6 failures, no errors. The 35 earlier tests pass. The failures are the four kinds of
+  damage and the migrated state in `DamagedHistory` (four overwritten; `{"plays": 5}` ends the launch with
+  `TypeError: 'int' object is not iterable`), and `test_taste_correct_cannot_reach_a_local_only_artist` (the link
+  answered `ok: true` with the artist where an unknown id gets "That artist is not in your taste").
+  `test_history_correct_on_a_local_only_play_names_nothing` passes there: that path was already right.
+- **Control**: a throwaway repair on a scratch copy of `2f40b02`, not committed (the damaged file renamed aside at
+  launch; `taste.correct` over the link limited to artists with a chosen play that may leave), passed all 39.
