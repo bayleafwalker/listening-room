@@ -334,10 +334,10 @@ def jellyfin_account_line(values):
     return 'Not signed in. Enter the server address, then sign in with a password or with Quick Connect.'
 
 
-def quick_connect_prompt(code, seconds):
+def quick_connect_prompt(code):
     """Where the Quick Connect code goes, and how long it is waited for."""
     return ('Code ' + code + '. In Jellyfin (web or app) open your profile, choose Quick Connect and enter this code. '
-            'Waiting for approval, for up to ' + str(max(1, round(seconds / 60))) + ' minutes…')
+            'Waiting for approval, for up to ' + str(max(1, round(online.QUICK_CONNECT_SECONDS / 60))) + ' minutes…')
 
 
 def button_row(title, label, callback, subtitle=None, suggested=False):
@@ -400,7 +400,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.twitch_login.cancel()
             self.twitch_login = None
         if self.jellyfin_quick is not None:
-            self.jellyfin_quick.cancel()
+            self.jellyfin_quick.set()
             self.jellyfin_quick = None
         self.executor.shutdown(wait=False, cancel_futures=True)
 
@@ -804,17 +804,17 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.jellyfin_say('Signing in…', toast=False)
         self.jellyfin_work(lambda: online.jellyfin_login(user, secret, self.cancel), self.jellyfin_signed_in)
 
-    def jellyfin_quick_waiting(self, login):
-        """Remember the Quick Connect attempt that is waiting (None: nothing waits) and show Cancel for it."""
-        self.jellyfin_quick = login
-        self.jellyfin_quick_cancel_button.set_visible(login is not None)
+    def jellyfin_quick_waiting(self, cancel):
+        """Remember the Quick Connect attempt that is running (its cancel event; None: none) and show Cancel for it."""
+        self.jellyfin_quick = cancel
+        self.jellyfin_quick_cancel_button.set_visible(cancel is not None)
 
     def jellyfin_quick_cancel(self, say=False):
         """Stop a waiting Quick Connect: no further request, nothing saved."""
-        login = self.jellyfin_quick
-        if login is None:
+        cancel = self.jellyfin_quick
+        if cancel is None:
             return
-        login.cancel()
+        cancel.set()
         self.jellyfin_quick_waiting(None)
         if say and not self.closed:
             self.jellyfin_say('Quick Connect was cancelled. Nothing was saved.')
@@ -823,20 +823,27 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.jellyfin_quick_cancel()
         if not self.jellyfin_address():
             return
-        login = online.JellyfinQuickConnect()
-        self.jellyfin_quick_waiting(login)
-        current = lambda: self.jellyfin_quick is login
+        cancel = threading.Event()
+        self.jellyfin_quick_waiting(cancel)
+        current = lambda: self.jellyfin_quick is cancel and not self.closed
         self.jellyfin_say('Asking Jellyfin for a code…', toast=False)
+
+        def show_code(code):        # on the worker thread
+            def show():
+                if current():
+                    self.jellyfin_say(quick_connect_prompt(code), toast=False)
+                    self.toast('Quick Connect code: ' + code)
+                return False
+            self.later(show)
 
         def approved(result):
             self.jellyfin_quick_waiting(None)
             self.jellyfin_signed_in(result)
+        self.jellyfin_work(lambda: online.jellyfin_quick_connect(show_code, cancel), approved, current)
 
-        def started(result):
-            self.jellyfin_say(quick_connect_prompt(result['code'], result['seconds']), toast=False)
-            self.toast('Quick Connect code: ' + result['code'])
-            self.jellyfin_work(login.wait, approved, current)
-        self.jellyfin_work(login.begin, started, current)
+    @staticmethod
+    def later(call):
+        GLib.idle_add(call)
 
     def jellyfin_signed_in(self, result):
         """After either sign-in: say who signed in, then run the library check so the connection is ready."""

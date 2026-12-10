@@ -137,16 +137,23 @@ class Base(unittest.TestCase):
         self.assertEqual(list(Path(self.tmp.name).rglob('*.token')), [])
 
 
+def quick(cancel=None, wait=5, poll=.02, codes=None):
+    """Run Quick Connect to its end: (result, None) or (None, the refusal's words)."""
+    codes = [] if codes is None else codes
+    try:
+        return online.jellyfin_quick_connect(codes.append, cancel, wait_seconds=wait, poll_seconds=poll), None
+    except online.ConnectionError as error:
+        return None, str(error)
+
+
 class QuickConnectClient(Base):
     def test_a_code_is_shown_then_approval_signs_in_and_the_library_check_passes(self):
-        login = online.JellyfinQuickConnect(interval=.02)
+        codes = []
         with self.assertLogs(level='DEBUG') as logs:
             logging.getLogger('jqc').debug('start')
-            begun = login.begin()
-            self.assertEqual(begun['code'], CODE)
-            self.assertNotIn(SECRET, repr(begun))
-            result = login.wait()
-        self.assertEqual(result, {'signed_in': True, 'username': 'sso-user'})
+            result, error = quick(codes=codes)
+        self.assertEqual((result, error), ({'signed_in': True, 'username': 'sso-user'}, None))
+        self.assertEqual(codes, [CODE])
         settings = online.config()['jellyfin']
         self.assertEqual((settings['user_id'], settings['username']), (USER['Id'], 'sso-user'))
         token_file = Path(settings['token_file'])
@@ -156,15 +163,12 @@ class QuickConnectClient(Base):
             self.assertNotIn(private, self.settings_text())
             self.assertNotIn(private, repr(online.config()))
             self.assertNotIn(private, '\n'.join(logs.output))
-            self.assertNotIn(private, repr(vars(login)))
         self.assertGreaterEqual(self.jellyfin.polls, 2)
         self.assertEqual(online.test_connection('jellyfin')['state'], 'working')
 
     def test_every_request_uses_the_authorization_header_and_sign_in_carries_no_old_token(self):
         online.save_token('jellyfin', 'stale0token')
-        login = online.JellyfinQuickConnect(interval=.01)
-        login.begin()
-        login.wait()
+        self.assertIsNone(quick()[1])
         self.assertEqual(self.jellyfin.paths()[:3], ['/QuickConnect/Enabled', '/QuickConnect/Initiate', '/QuickConnect/Connect'])
         self.assertEqual(self.jellyfin.paths()[-1], '/Users/AuthenticateWithQuickConnect')
         for headers in self.jellyfin.headers:
@@ -175,55 +179,46 @@ class QuickConnectClient(Base):
 
     def test_quick_connect_turned_off_says_so_and_saves_nothing(self):
         self.jellyfin.enabled = False
-        with self.assertRaises(online.ConnectionError) as caught:
-            online.JellyfinQuickConnect().begin()
-        self.assertIn('Quick Connect is turned off', str(caught.exception))
+        codes = []
+        self.assertIn('Quick Connect is turned off', quick(codes=codes)[1])
         self.assertEqual(self.jellyfin.paths(), ['/QuickConnect/Enabled'])
         self.assert_not_signed_in()
         # A server that says "enabled" but refuses the code request means the same.
         self.jellyfin.answers['/QuickConnect/Enabled'] = (200, True)
-        with self.assertRaises(online.ConnectionError) as caught:
-            online.JellyfinQuickConnect().begin()
-        self.assertIn('Quick Connect is turned off', str(caught.exception))
+        self.assertIn('Quick Connect is turned off', quick(codes=codes)[1])
+        self.assertEqual(codes, [])
 
     def test_no_address_and_plain_http_elsewhere_are_refused_before_any_request(self):
         for endpoint, words in (('', 'Enter the Jellyfin server address first'), ('http://jellyfin.example', 'Use HTTPS')):
             online.save_connection('jellyfin', {'endpoint': endpoint})
             with patch('urllib.request.build_opener') as opener:
-                for attempt in (online.JellyfinQuickConnect().begin, lambda: online.jellyfin_login('known', 'right')):
-                    with self.assertRaises(online.ConnectionError) as caught:
-                        attempt()
-                    self.assertIn(words, str(caught.exception))
+                self.assertIn(words, quick()[1])
+                with self.assertRaises(online.ConnectionError) as caught:
+                    online.jellyfin_login('known', 'right')
+                self.assertIn(words, str(caught.exception))
             opener.assert_not_called()
         self.assertEqual(self.jellyfin.requests, [])
         self.assert_not_signed_in()
 
     def test_waiting_expires_with_a_clear_message(self):
         self.jellyfin.approve_after = None
-        login = online.JellyfinQuickConnect(seconds=.3, interval=.05)
-        login.begin()
         started = time.monotonic()
-        with self.assertRaises(online.ConnectionError) as caught:
-            login.wait()
+        self.assertIn('expired', quick(wait=.3, poll=.05)[1])
         self.assertLess(time.monotonic() - started, 3)
-        self.assertIn('expired', str(caught.exception))
         self.assert_not_signed_in()
         seen = len(self.jellyfin.requests)
         time.sleep(.2)
         self.assertEqual(len(self.jellyfin.requests), seen)
         self.assertLessEqual(online.QUICK_CONNECT_SECONDS, 300)
-        self.assertEqual(online.JellyfinQuickConnect().seconds, online.QUICK_CONNECT_SECONDS)
 
     def test_cancel_stops_polling_promptly_and_nothing_is_asked_or_saved_afterwards(self):
         self.jellyfin.approve_after = None
-        login = online.JellyfinQuickConnect(interval=.05)
-        login.begin()
-        errors = []
-        worker = threading.Thread(target=lambda: errors.append(self.wait_error(login)))
+        cancel, errors = threading.Event(), []
+        worker = threading.Thread(target=lambda: errors.append(quick(cancel, poll=.05)[1]))
         worker.start()
         while self.jellyfin.polls < 2:
             time.sleep(.01)
-        login.cancel()
+        cancel.set()
         worker.join(3)
         self.assertFalse(worker.is_alive())
         self.assertIn('cancelled', errors[0])
@@ -233,21 +228,12 @@ class QuickConnectClient(Base):
         self.assert_not_signed_in()
 
     def test_a_cancel_that_lands_with_the_approval_saves_nothing(self):
-        login = online.JellyfinQuickConnect(interval=.01)
-        login.begin()
+        cancel = threading.Event()
         self.jellyfin.approve_after = 0
-        self.jellyfin.on_poll = login.cancel
-        self.assertIn('cancelled', self.wait_error(login))
+        self.jellyfin.on_poll = cancel.set
+        self.assertIn('cancelled', quick(cancel)[1])
         self.assertNotIn('/Users/AuthenticateWithQuickConnect', self.jellyfin.paths())
         self.assert_not_signed_in()
-
-    @staticmethod
-    def wait_error(login):
-        try:
-            login.wait()
-        except online.ConnectionError as error:
-            return str(error)
-        return ''
 
     def test_failures_while_waiting_are_worded_without_the_secret_or_token(self):
         cases = (
@@ -264,9 +250,7 @@ class QuickConnectClient(Base):
             with self.subTest(path=path, answer=answer):
                 self.jellyfin.answers = {path: answer}
                 self.jellyfin.polls = 0
-                login = online.JellyfinQuickConnect(interval=.01)
-                login.begin()
-                message = self.wait_error(login)
+                message = quick()[1]
                 self.assertIn(words, message)
                 self.assertNotIn(SECRET, message)
                 self.assertNotIn(TOKEN, message)
@@ -274,18 +258,16 @@ class QuickConnectClient(Base):
                 self.assert_not_signed_in()
 
     def test_malformed_codes_and_an_unreachable_server_are_said(self):
+        codes = []
         for answer in ((200, {'Secret': SECRET}), (200, {'Secret': SECRET, 'Code': SECRET}), (200, []),
                        (200, {'Secret': 'a b', 'Code': CODE}), (200, b'{')):
             self.jellyfin.answers = {'/QuickConnect/Initiate': answer}
-            with self.assertRaises(online.ConnectionError) as caught:
-                online.JellyfinQuickConnect().begin()
-            self.assertIn('invalid sign-in response', str(caught.exception))
-            self.assertNotIn(SECRET, str(caught.exception))
+            message = quick(codes=codes)[1]
+            self.assertIn('invalid sign-in response', message)
+            self.assertNotIn(SECRET, message)
         self.jellyfin.stop()
-        with self.assertRaises(online.ConnectionError) as caught:
-            online.JellyfinQuickConnect().begin()
-        self.assertIn('could not complete', str(caught.exception))
-        self.assertRaises(online.ConnectionError, online.JellyfinQuickConnect().wait)
+        self.assertIn('could not complete', quick(codes=codes)[1])
+        self.assertEqual(codes, [])
 
 
 class PasswordSignIn(Base):
@@ -361,6 +343,7 @@ def page(endpoint, username='', password=''):
         else:
             next_prefs.PreferencesDialog.finished(dialog, result, None, done, notice, failed, row)
     dialog.run = run
+    dialog.later = lambda call: call()
     for name in ('jellyfin_say', 'jellyfin_address', 'jellyfin_work', 'jellyfin_sign_in', 'jellyfin_quick_waiting',
                  'jellyfin_quick_cancel', 'jellyfin_quick_connect', 'jellyfin_signed_in', 'save_connection',
                  'test_connection', 'press', 'fail', 'twitch_finish', 'twitch_check', 'unlink_lighting'):
@@ -372,8 +355,9 @@ class SignInPage(Base):
     def setUp(self):
         super().setUp()
         online.save_connection('jellyfin', {'endpoint': ''})
-        quick = online.JellyfinQuickConnect
-        fast = patch.object(online, 'JellyfinQuickConnect', lambda: quick(interval=.01))
+        product = online.jellyfin_quick_connect
+        fast = patch.object(online, 'jellyfin_quick_connect',
+                            lambda show_code, cancel: product(show_code, cancel, poll_seconds=.01))
         fast.start()
         self.addCleanup(fast.stop)
 
@@ -488,12 +472,11 @@ class SignInPage(Base):
 
     def test_closing_the_dialog_cancels_a_waiting_quick_connect(self):
         dialog = page(self.jellyfin.url)
-        login = online.JellyfinQuickConnect()
-        dialog.jellyfin_quick = login
+        dialog.jellyfin_quick = waiting = threading.Event()
         dialog.timer = dialog.twitch_login = None
         dialog.executor = types.SimpleNamespace(shutdown=lambda **_: None)
         next_prefs.PreferencesDialog.cleanup(dialog)
-        self.assertTrue(login.cancelled.is_set())
+        self.assertTrue(waiting.is_set())
 
     def test_the_sign_in_row_starts_with_the_account_or_the_next_step(self):
         self.assertEqual(next_prefs.jellyfin_account_line({'user_id': 'u', 'username': 'ada'}), 'Signed in as ada.')
@@ -516,15 +499,15 @@ class Addresses(Base):
 
     def test_an_invalid_address_says_what_is_wrong_with_it(self):
         old = 'without sign-in details or query parameters'
-        for typed, words in (('ftp://media.example.org', 'must start with http:// or https://'),
+        for typed, words in (('ftp://media.example.org', 'must be HTTP or HTTPS'),
                              ('media example.org', 'cannot contain spaces'),
-                             ('https://', 'not a server address'),
-                             ('media.example.org:port', 'not a server address'),
-                             ('https://media.example.org:99999', 'not a server address'),
+                             ('https://', 'no valid host name'),
+                             ('media.example.org:port', 'port in the server address is not valid'),
+                             ('https://media.example.org:99999', 'port in the server address is not valid'),
                              ('ada:pw@media.example.org', 'Remove the user name and password'),
                              ('https://ada@media.example.org', 'Remove the user name and password'),
-                             ('media.example.org/?a=1', 'Remove everything from ? or #'),
-                             ('https://media.example.org/#x', 'Remove everything from ? or #')):
+                             ('media.example.org/?a=1', 'Remove the query'),
+                             ('https://media.example.org/#x', 'Remove the query')):
             with self.assertRaises(online.AddressError, msg=typed) as caught:
                 online.save_connection('music_assistant', {'endpoint': typed})
             self.assertIn(words, str(caught.exception), typed)
@@ -548,10 +531,10 @@ class Addresses(Base):
                 online.test_connection(service)
             self.assertNotIn('type http://', str(caught.exception))
         online.save_connection('jellyfin', {'endpoint': 'localhost:1'})
-        for attempt in (online.JellyfinQuickConnect().begin, lambda: online.jellyfin_login('known', 'right')):
-            with self.assertRaises(online.ConnectionError) as caught:
-                attempt()
-            self.assertIn('type http://', str(caught.exception))
+        self.assertIn('type http://', quick()[1])
+        with self.assertRaises(online.ConnectionError) as caught:
+            online.jellyfin_login('known', 'right')
+        self.assertIn('type http://', str(caught.exception))
 
 
 class NeverSilent(Base):
@@ -574,7 +557,7 @@ class NeverSilent(Base):
             dialog = page('ftp://speakers.example')
             dialog.address_notice.visible = False
             row = self.press(dialog, lambda: dialog.save_connection(service, dialog.connection_fields))
-            self.assert_said(dialog, row, 'must start with http:// or https://')
+            self.assert_said(dialog, row, 'must be HTTP or HTTPS')
             self.assertTrue(dialog.address_notice.visible)
             self.assertEqual(dialog.address_notice.text, row.text)
             self.assertEqual(online.config()[service]['endpoint'], '')
