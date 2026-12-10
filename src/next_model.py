@@ -215,6 +215,27 @@ def start_outcome(snapshot, pending):
     return 'started', None
 
 
+def room_badge(snapshot):
+    """One word or two for the active room on Rooms (its card and the hero): what it is doing, not only
+    that it is the room you are in. A room whose music failed, or that is paused, never reads "Playing"."""
+    state = room_state(snapshot)
+    if state == 'playing':
+        return 'Playing'
+    if state == 'paused':
+        return 'Paused'
+    if (snapshot.get('errors') or {}).get('music') and not failed_elsewhere(snapshot):
+        return 'Couldn’t start'
+    return 'Not playing'
+
+
+def presenter_station(snapshot):
+    """Whether the presenter's controls can act: it speaks only between the tracks of a saved station."""
+    station = snapshot.get('station') if isinstance(snapshot.get('station'), dict) else {}
+    definition = station.get('definition') if isinstance(station.get('definition'), dict) else {}
+    saved = {item.get('id') for item in snapshot.get('stations') or [] if isinstance(item, dict)}
+    return bool(definition.get('id') and definition['id'] in saved)
+
+
 def failure(snapshot):
     """One banner for the highest-priority failing layer, or None."""
     errors = dict(snapshot.get('errors') or {})
@@ -267,6 +288,7 @@ def mix_rows(snapshot):
     """The three Mix rows with the capabilities each layer actually has."""
     active = snapshot.get('active') or {}
     layers, levels, errors = (snapshot.get(key) or {} for key in ('layers', 'levels', 'errors'))
+    attempts = snapshot.get('attempts') or {}
     rows = []
     for name in LAYER_ORDER:
         layer, selection = layers.get(name) or {}, active.get(name) or {}
@@ -278,7 +300,13 @@ def mix_rows(snapshot):
             detail = source_chip(active)
         elif name == 'atmosphere':
             source = layer.get('name') or layer.get('title') or selection.get('name') or 'None'
-            detail = 'Offline sound' if (layer.get('kind') or selection.get('kind')) == 'local' else 'Stream'
+            kind = layer.get('kind') or selection.get('kind')
+            tried = attempts.get(name) if failed and isinstance(attempts.get(name), dict) else None
+            if tried:
+                # A new choice that did not start is not the room's ambience yet: the row names what was
+                # tried (and Try again retries that), not the ambience before it or "None".
+                source, kind = tried.get('name') or 'The ambience you chose', tried.get('kind')
+            detail = 'Offline sound' if kind == 'local' else 'Stream'
         else:
             source = layer.get('name') or 'Scene'
             detail = ''

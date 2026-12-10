@@ -53,11 +53,21 @@ class PresenterRow(Gtk.Box):
         self.music_only.connect('clicked', lambda *_: send('presenter.feedback', {'action': 'music_only'})); controls.append(self.music_only)
         self.append(controls)
 
-    def update(self, value):
+    NEEDS_STATION = 'Speaks between the tracks of a saved station. Save this music as a station in Listen to use it.'
+
+    def update(self, value, available=True):
+        """``available`` is False without a saved station (a built-in room, a tuned radio): the controller would
+        refuse every press, so the controls are off and the row says what they need (UXQ-06)."""
         self.updating = True
-        self.status.set_text(value.get('status') or ('On' if value.get('enabled') else 'Off'))
+        self.status.set_text((value.get('status') or ('On' if value.get('enabled') else 'Off')) if available
+                             else 'Needs a saved station')
+        self.status.set_tooltip_text(None if available else self.NEEDS_STATION)
         self.mute.set_active(bool(value.get('muted')))
         self.level.set_value(float(value.get('level', 50)))
+        for control in (self.level, self.mute, self.less, self.music_only):
+            control.set_sensitive(available)
+            control.set_tooltip_text(self.NEEDS_STATION if not available else
+                                     'Presenter level' if control is self.level else None)
         self.updating = False
 
 
@@ -447,7 +457,7 @@ class MixSheet(Gtk.Box):
         self.rows['atmosphere'].score_room = (room_id, active.get('name') or 'this room') if room_id else None
         for row in next_model.mix_rows(snapshot):
             self.rows[row['layer']].update(row)
-        self.presenter.update(snapshot.get('presenter') or {})
+        self.presenter.update(snapshot.get('presenter') or {}, next_model.presenter_station(snapshot))
 
     # ---- keys -----------------------------------------------------------------------------
 

@@ -5,6 +5,24 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A room that is still connecting stays in reach after Esc or Back (UXQ-01). Rooms, Listen and the narrow layout
+  show a bar, "Connecting to …", with **Open** (back to Now) and **Cancel**; when the start fails the bar says why,
+  with **Try again** and **Dismiss**. Choosing the same room again, Ctrl+3 and the hero button go to the connecting
+  room, and choosing another room offers **Cancel** in its message.
+- Timers run side by side (UXQ-02, UXQ-05). **Wind down** and **Dim the scene** no longer replace each other in
+  either order, and Pause, Play, **Break** and a layer's own Pause leave both running. A wind-down goes on through
+  a pause: the music comes back at the level the wind-down has reached, and stops when it ends. Cancelling a
+  wind-down cancels only that timer and restores the music level.
+- A failed ambience choice is named on its Mix row ("Room score · … · couldn’t start", not "None · Stream"), and
+  **Try again** retries that choice (UXQ-03).
+- The Presenter's controls are off, and say they need a saved station, where there is none (UXQ-06).
+- On Rooms the active room's card and the hero say **Playing**, **Paused**, **Couldn’t start** or **Not playing**
+  (UXQ-09).
+- With only the mini player open, an outage of the room service shows there (LC-3): its line says the service is
+  not running, its controls are off and **Start again** starts it. Messages appear on the window in view: the mini
+  player while the main window is hidden, or an open Preferences dialog.
+
 ## [2.14.0] - 2026-12-10
 
 ### Added

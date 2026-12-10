@@ -22,7 +22,7 @@ import listening_hub as hub
 import living_light
 import session_client
 import next_model as model
-from next_actions import RoomActions, Ticket
+from next_actions import RoomActions, Ticket, when_finished
 from next_async import call_on_main, error_text, pool, run_async
 from next_mini import MINI_CSS, MiniPlayer, MiniWindow
 from next_hours import HoursLayer
@@ -214,6 +214,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.switcher_bar = Adw.ViewSwitcherBar(stack=self.browse)
         self.toolbar.add_bottom_bar(self.switcher_bar)
         self.toolbar.add_top_bar(self.build_offline_banner())
+        self.toolbar.add_top_bar(self.build_start_bar())
         self.toolbar.add_top_bar(self.build_section_error())
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=250,
                                hhomogeneous=False, vhomogeneous=False)  # the mini layout must be able to be narrower than Rooms
@@ -293,6 +294,66 @@ class NextWindow(Adw.ApplicationWindow):
         box.append(self.offline_start)
         self.offline_bar.set_child(box)
         return self.offline_bar
+
+    def build_start_bar(self):
+        """A start in flight, wherever Now is not on screen (UXQ-01): Rooms, Listen and the narrow layout say
+        "Connecting to X…" with the way back to it and Cancel; when it fails, why, with Try again and Dismiss.
+        On Now itself the start card says the same, so the bar stays away there."""
+        self.start_bar = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, reveal_child=False)
+        box = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=6, margin_bottom=6)
+        box.add_css_class('offline-banner')
+        box.add_css_class('start-bar')
+        self.start_spinner = Gtk.Spinner(spinning=False, valign=Gtk.Align.CENTER)
+        box.append(self.start_spinner)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+        self.start_title = label('', ['banner-title'], wrap=True)
+        self.start_detail = label('', ['banner-detail'], wrap=True)
+        text.append(self.start_title)
+        text.append(self.start_detail)
+        box.append(text)
+        self.start_retry = Gtk.Button(label='Try again', valign=Gtk.Align.CENTER)
+        self.start_retry.connect('clicked', lambda *_: self.retry_pending())
+        self.start_open = Gtk.Button(label='Open', valign=Gtk.Align.CENTER)
+        self.start_open.connect('clicked', lambda *_: self.show_now())
+        self.start_cancel = Gtk.Button(label='Cancel', valign=Gtk.Align.CENTER)
+        self.start_cancel.connect('clicked', lambda *_: self.start_bar_cancel())
+        self.start_dismiss = Gtk.Button(label='Dismiss', valign=Gtk.Align.CENTER)
+        self.start_dismiss.connect('clicked', lambda *_: self.dismiss_pending())
+        for button in (self.start_retry, self.start_open, self.start_cancel, self.start_dismiss):
+            box.append(button)
+        self.start_bar.set_child(box)
+        return self.start_bar
+
+    def start_bar_cancel(self):
+        self.start_cancel.set_sensitive(False)      # one Cancel per start
+        self.start_cancel.set_label('Cancelling…')
+        self.cancel_pending()
+
+    def render_start_bar(self):
+        pending = self.pending
+        shown = bool(pending) and self.current_page() not in ('now', 'loading')
+        self.start_bar.set_reveal_child(shown)
+        connecting = bool(pending and pending['state'] == 'connecting')
+        self.start_spinner.set_spinning(shown and connecting)
+        self.start_spinner.set_visible(connecting)
+        if not pending:
+            return
+        failed = not connecting
+        self.start_retry.set_visible(failed)
+        self.start_retry.set_sensitive(failed and not pending['inflight'])
+        self.start_dismiss.set_visible(failed)
+        self.start_cancel.set_visible(connecting)
+        if not pending.get('cancelling'):
+            self.start_cancel.set_sensitive(True)
+            self.start_cancel.set_label('Cancel')
+        name_it(self.start_open, 'Open', 'Show %s on Now' % pending['name'])
+        if connecting:
+            self.start_title.set_text('Connecting to ' + pending['name'] + '…')
+            self.start_detail.set_text('Nothing plays until it is ready.')
+        else:
+            previous = (self.snapshot.get('active') or {}).get('name')
+            self.start_title.set_text('Couldn’t start ' + pending['name'])
+            self.start_detail.set_text(pending.get('error', '') + (' ' + previous + ' is still there.' if previous else ''))
 
     def build_section_error(self):
         """One inline line when a part of the window failed to draw; the rest keeps working."""
@@ -555,20 +616,28 @@ class NextWindow(Adw.ApplicationWindow):
         """Begin something that starts sound: show Now at once as "Connecting to name…".
 
         Returns the command's Ticket, or False when it was not sent. A repeat of the start in flight
-        is ignored; a different one is refused with a toast that says why. Nothing else changes until
+        is not sent again but shows Now, where that start is; a different one is refused with a toast
+        that says why and offers to cancel the one connecting. Nothing else changes until
         the controller answers: on failure the card says why, with the previous state intact; on
         success the card clears when the room is up, even when the answer came after the grace time."""
         pending = self.pending
         if pending and (pending['state'] == 'connecting' or pending['inflight']):
             if (action, args) != (pending['action'], pending['args']):
-                self.toast('Still connecting to %s. Choose again once it has started, or press Back.' % pending['name'],
-                           urgent=True)
+                if pending['state'] == 'connecting':
+                    self.toast('Still connecting to %s. Choose again once it has started, or cancel it.' % pending['name'],
+                               'Cancel', self.cancel_pending, urgent=True)
+                else:
+                    self.toast('Still waiting for an answer about %s. Choose again once it has one.' % pending['name'],
+                               urgent=True)
+            elif self.page_name != 'now':
+                self.show_page('now')       # the same start again: back to where it is connecting
             return False
         origin = self.browse.get_visible_child_name() if self.page_name in ('browse', 'loading') else 'now'
         pending = self.pending = {'name': name, 'art': art, 'state': 'connecting', 'done': False, 'inflight': True,
                                   'since': time.monotonic(), 'action': action, 'args': args,
                                   'origin': (self.page_name, self.browse.get_visible_child_name()),
-                                  'entry_before': (self.snapshot.get('entry') or {}).get('id')}
+                                  'entry_before': (self.snapshot.get('entry') or {}).get('id'),
+                                  'error_before': (self.snapshot.get('errors') or {}).get('music')}
         if origin in ('rooms', 'listen'):
             self.now_origin = origin
         self.want_now = False
@@ -629,13 +698,19 @@ class NextWindow(Adw.ApplicationWindow):
             pending['cancel_requested'] = True
             return
         pending['cancel_requested'] = False
+        pending['cancelling'] = True
 
         def done(result):
             if pending is self.pending and isinstance(result, dict) and result.get('cancelled'):
                 self.dismiss_pending()
                 self.toast('Stopped connecting to ' + pending['name'])
-        self.command('entry.cancel', {'id': pending['id']} if pending.get('id') is not None else {},
-                     urgent=True, done=done)
+
+        def ended():
+            pending['cancelling'] = False
+            if pending is self.pending:
+                self.render_start_bar()
+        when_finished(self.command('entry.cancel', {'id': pending['id']} if pending.get('id') is not None else {},
+                                   urgent=True, done=done), ended)
 
     def pending_failed(self, error, pending=None, plain=None):
         pending = self.pending if pending is None else pending
@@ -644,6 +719,10 @@ class NextWindow(Adw.ApplicationWindow):
         pending.update(inflight=False, state='failed', error=plain or model.plain_error(error), details=model.error_details(error),
                        timed_out=False)
         self.render_pending()
+        if not self.get_visible() and self.mini_window is not None:
+            # Only the mini player is on screen: the start card and the bar are in the hidden window.
+            self.toast('Couldn’t start %s. %s' % (pending['name'], pending['error']), 'Try again', self.retry_pending,
+                       urgent=True)
 
     def pending_expired(self, pending=None):
         pending = self.pending if pending is None else pending
@@ -656,12 +735,24 @@ class NextWindow(Adw.ApplicationWindow):
                 if outcome and outcome[0] == 'failed':
                     self.pending_failed(outcome[1], pending, model.start_error(outcome[1]))
                 elif outcome or not self.snapshot.get('transition'):
-                    self.clear_pending()
+                    self.pending_started(pending, self.snapshot)
             else:
                 pending.update(state='failed', timed_out=True, details='',
                                error='It is taking longer than usual. If it starts after all, this card clears itself.')
                 self.render_pending()
         return False
+
+    def pending_started(self, pending, snapshot):
+        """The start ended with its room up: the card and the bar go. A room that is up without its music (the
+        stream failed after the room was entered) says so on Now's banner; away from Now, or with only the mini
+        player in view, a toast says it where the listener is (UXQ-01)."""
+        self.clear_pending()
+        error = (snapshot.get('errors') or {}).get('music')
+        away = self.current_page() != 'now' or not self.get_visible()
+        if error and error != pending.get('error_before') and away and snapshot.get('active') \
+                and not model.failed_elsewhere(snapshot):
+            self.toast('%s is open, but its music couldn’t start' % (snapshot['active'].get('name') or pending['name']),
+                       *(('Open', self.show_now) if self.get_visible() else ()), urgent=True)
 
     def retry_pending(self):
         pending = self.pending
@@ -692,7 +783,7 @@ class NextWindow(Adw.ApplicationWindow):
     def dismiss_pending(self):
         pending = self.pending
         self.clear_pending()
-        if pending and not self.snapshot.get('active'):
+        if pending and not self.snapshot.get('active') and self.page_name == 'now':
             page, child = pending['origin']
             if page == 'browse' and child == 'listen':
                 self.show_listen()
@@ -727,6 +818,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.show_details(self.pending_details, pending.get('details', '') if failed else '')
         self.play.set_sensitive(not (self.offline or connecting))
         self.mix.show_connecting(pending['name'] if connecting else None, self.cancel_pending)  # O11-CONTROL
+        self.render_start_bar()
         if not pending:
             return
         if connecting:
@@ -896,6 +988,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.sync_mode_header()
         if not in_now:
             self.sheet.set_open(False)
+        self.render_start_bar()
         self.update_living_light()
         self.kick_idle()
 
@@ -962,6 +1055,10 @@ class NextWindow(Adw.ApplicationWindow):
         self.switcher_bar.set_reveal(browse and self.mini_layout and not showing)
 
     def show_now(self):
+        if self.pending:
+            self.show_page('now')       # a start in flight lives on Now, room or no room yet
+            self.focus_play()
+            return
         if not self.snapshot.get('active') and not self.snapshot.get('video'):
             self.toast('You are not in a room yet')
             return
@@ -1160,8 +1257,21 @@ class NextWindow(Adw.ApplicationWindow):
 
     # ---- dialogs and toasts -------------------------------------------------------
 
+    def toast_target(self):
+        """Where a toast is seen: the mini window while this window is hidden (or while the mini window is the
+        one in use), an open dialog that shows toasts of its own (Preferences), else this window (LC-3)."""
+        mini = self.mini_window
+        if mini is not None and (not self.get_visible() or (mini.is_active() and not self.is_active())):
+            return mini.toasts
+        dialog = self.get_visible_dialog() if self.get_visible() else None
+        for target in (dialog, getattr(dialog, 'toasts', None)):
+            if target is not None and callable(getattr(target, 'add_toast', None)):
+                return target
+        return self.toasts
+
     def toast(self, title, undo_label=None, undo=None, urgent=False):
-        """A toast; ``urgent`` ones (refusals, failures) show at once instead of queueing behind another."""
+        """A toast, on the window or dialog the listener is looking at (toast_target); ``urgent`` ones (refusals,
+        failures) show at once instead of queueing behind another."""
         toast = Adw.Toast(title=title, timeout=5)
         if urgent:
             toast.set_priority(Adw.ToastPriority.HIGH)
@@ -1172,7 +1282,7 @@ class NextWindow(Adw.ApplicationWindow):
             self.action_toasts += 1
             toast.connect('dismissed', lambda *_: self.action_toast_gone())
             self.kick_idle()
-        self.toasts.add_toast(toast)
+        self.toast_target().add_toast(toast)
 
     def action_toast_gone(self):
         self.action_toasts = max(0, self.action_toasts - 1)
@@ -1246,6 +1356,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.mini_window = MiniWindow(self.get_application(), self)
         self.mini_window.connect('close-request', self.mini_closed)
         self.mini_window.player.update(self.snapshot) if self.snapshot else None
+        self.mini_window.player.set_offline(self.offline)
         self.mini_window.present()
 
     def mini_closed(self, window):
@@ -1581,6 +1692,10 @@ class NextWindow(Adw.ApplicationWindow):
                        self.timer_button, self.mini_player.play, self.mini_player.volume, self.listen.bar_play,
                        self.listen.bar_volume):
             widget.set_sensitive(not offline and (widget is not self.play or not self.pending))
+        # Every mini player says so too: with only the mini window open it is the one place left to say it.
+        for player in (self.mini_player, self.mini_window.player if self.mini_window is not None else None):
+            if player is not None:
+                player.set_offline(offline)
         # The banner sits over Now's top edge: stale layer news goes, and the start card moves below it.
         self.pending_key = None         # place_pending moves the start card below the banner
         if offline:
@@ -1600,6 +1715,8 @@ class NextWindow(Adw.ApplicationWindow):
             return
         button.set_sensitive(False)
         button.set_label('Starting…')
+        if self.mini_window is not None:
+            self.mini_window.player.set_offline(True, starting=True)
         run_async(session_client.ensure_service, lambda _result: self.service_started(None), self.service_started,
                   self.executor)
 
@@ -1608,6 +1725,8 @@ class NextWindow(Adw.ApplicationWindow):
             return
         self.offline_start.set_sensitive(True)
         self.offline_start.set_label('Start again')
+        if self.mini_window is not None:
+            self.mini_window.player.set_offline(self.offline)
         if error is not None:
             self.show_details(self.offline_details, str(error))
             self.toast('The room service still isn’t running.', urgent=True)
@@ -1679,7 +1798,7 @@ class NextWindow(Adw.ApplicationWindow):
             if outcome and outcome[0] == 'failed':
                 self.pending_failed(outcome[1], pending, model.start_error(outcome[1]))
             elif outcome:
-                self.clear_pending()
+                self.pending_started(pending, snapshot)
                 pending = None
         now_state = (pending and pending['state'], self.offline, self.listen_first, self.catalogue, self.presets)
         if pending:

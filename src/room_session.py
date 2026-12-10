@@ -657,6 +657,8 @@ class Controller:
         self.cancel = threading.Event()
         self.closed = False
         self.timer = None
+        self.fade_generation = 0     # a wind-down or leaving fade; its own count, so a pause does not end it
+        self.atmosphere_attempt = None   # the ambience last asked for while it has not started (Try again retries it)
         self.ducked = None
         self.duck_manual = set()
         self.policy_status = {}
@@ -1263,6 +1265,8 @@ class Controller:
                           'media': self.media, 'audio_policy': self.policy_status,
                           'room_volume': self.room_volume, 'last_entered_at': self.last_entered_at,
                           'now': self.clock(), 'timers': self._timers(),
+                          'attempts': {'atmosphere': {key: self.atmosphere_attempt.get(key) for key in ('name', 'kind')}}
+                                      if self.atmosphere_attempt else {},
                           'levels': {name: self._level_of(name, (self.live.get(name) or {}).get('volume'))
                                      for name in ('music', 'atmosphere')},
                           'stations': self._cached_file('stations.json', self.stations),
@@ -1490,7 +1494,10 @@ class Controller:
             raise SessionError('This source opens another app; choose a direct source for a saved room')
         return source
 
-    def _invalidate(self):
+    def _invalidate(self, keep_timers=False):
+        """Cancel what is in flight (a start, the presenter, queued layer work). ``keep_timers`` leaves a running
+        wind-down and Dim the scene alone: Pause, Break and a layer's own Pause or Stop are not a reason to drop
+        them, so timers coexist and a wind-down goes on through a pause (UXQ-02, UXQ-05)."""
         with self.lock:
             self.cancel.set()
             old_unit = self.presenter_unit
@@ -1505,15 +1512,16 @@ class Controller:
             self.generation += 1
             self.atmosphere_generation += 1
             self.atmosphere_pending = False
-            if self.timer:
-                self.timer.cancel()
-                self.timer = None
-            self.lighting_generation += 1
-            if self.lighting_timer:
-                self.lighting_timer.cancel()
-                self.lighting_timer = None
-            self.timer_ends.clear()
-            self.transition = None
+            if not keep_timers:
+                self._cancel_fade()
+                self.lighting_generation += 1
+                if self.lighting_timer:
+                    self.lighting_timer.cancel()
+                    self.lighting_timer = None
+                self.timer_ends.clear()
+                self.transition = None
+            elif (self.transition or {}).get('kind') != 'wind_down':
+                self.transition = None
             self._silence_chimes()
             self._presenter_release_slot()
             self.presenter_slot_pending = False
@@ -1521,6 +1529,17 @@ class Controller:
                 try: self.backend.stop_presenter(old_unit)
                 except (OSError, ValueError, hub.HubError, AttributeError): pass
             return self.generation, self.cancel
+
+    def _cancel_fade(self):
+        """Stop a wind-down or a leaving fade where it is; the caller restores or stops the music."""
+        with self.lock:
+            self.fade_generation += 1
+            if self.timer:
+                self.timer.cancel()
+                self.timer = None
+            self.timer_ends.pop('wind_down', None)
+            if (self.transition or {}).get('kind') in ('wind_down', 'leave'):
+                self.transition = None
 
     def enter(self, args):
         recipe = self.recipe(args)
@@ -1535,6 +1554,7 @@ class Controller:
                 self.eof_attempted = None
                 self.reconnect_attempted = False
                 self.playing_since = None
+            self.atmosphere_attempt = None
             self.entry_before = {'id': generation, 'resume_offer': _copy(self.resume_offer), 'errors': _copy(self.errors),
                                  'music': (self.live.get('music') or {}).get('status'), 'active': bool(self.active)}
             self.resume_offer = None
@@ -2082,7 +2102,7 @@ class Controller:
         if pause_presenter:
             presenter_paused = self._pause_presenter()
         else:
-            self._invalidate()
+            self._invalidate(keep_timers=True)
             presenter_paused = False
         with self.lock:
             current = _copy(self.live)
@@ -2481,6 +2501,7 @@ class Controller:
             self.active = None
             self.program = None
             self.resume_offer = None
+            self.atmosphere_attempt = None
             self.video = None
             self.video_epoch += 1
             self.live = {name: {'status': 'Stopped'} for name in self.live}
@@ -2501,7 +2522,22 @@ class Controller:
         return self._fade(seconds, leave=True)
 
     def _fade(self, seconds, leave=False):
-        generation, cancel = self._invalidate()
+        """Leaving ends everything in flight. A wind-down ends only an earlier wind-down: Dim the scene keeps
+        running beside it, and it runs on through Pause, Break and a layer's own pause (the level it has reached
+        is applied while the music plays; at its end the music stops, playing or paused)."""
+        with self.lock:
+            rewind = not leave and (self.transition or {}).get('kind') == 'wind_down'
+            generation, _cancel = self._invalidate(keep_timers=not leave)
+            self._cancel_fade()
+            fade = self.fade_generation
+        if rewind and self.active and self.live.get('music', {}).get('status') in ('Playing', 'Paused'):
+            # A second wind-down starts from the room's level, not from where the first had faded to.
+            restored = self._effective(self.active['music'].get('volume', 50))
+            try:
+                self.backend.music_control('volume', restored)
+                self.live['music']['volume'] = restored
+            except (OSError, ValueError, hub.HubError) as error:
+                self.errors['music'] = str(error)
         started = time.monotonic()
         volumes = {layer: self.live.get(layer, {}).get('volume', 0) or 0
                    for layer in ('music', 'atmosphere')}
@@ -2509,11 +2545,11 @@ class Controller:
         if not leave:
             self.timer_ends['wind_down'] = self.clock() + seconds
         def tick():
-            if self.closed or cancel.is_set() or generation != self.generation:
+            if self.closed or fade != self.fade_generation:
                 return
             progress = min(1, (time.monotonic() - started) / seconds)
             for layer in ('music', 'atmosphere') if leave else ('music',):
-                if self.live.get(layer, {}).get('status') == 'Playing':
+                if self.live.get(layer, {}).get('status') == 'Playing' and fade == self.fade_generation:
                     try:
                         control = self.backend.music_control if layer == 'music' else self.backend.atmosphere_control
                         control('volume', volumes[layer] * (1 - progress))
@@ -2533,8 +2569,9 @@ class Controller:
                     if music.get('status') == 'Playing':
                         # The music has faded to nothing: one bell rings out where it was, at the level it played at
                         # (the layer's own, read now, with the room volume and mute as they are now).
-                        self._ring('closing', (self.active or {}).get('room_id'), self.active or {}, generation)
+                        self._ring('closing', (self.active or {}).get('room_id'), self.active or {}, self.generation)
                     self.live['music']['status'] = 'Stopped'
+                    self._layer_leaves_offer('music')   # ended while paused: Play has no music to bring back
                 self._changed()
                 return
             self.timer = threading.Timer(min(.2 if leave else 2, seconds / 10), tick)
@@ -2549,7 +2586,9 @@ class Controller:
         if name not in ('music', 'atmosphere', 'picture'):
             raise SessionError('Choose Music, Atmosphere or Picture')
         if action in ('stop', 'pause'):
-            self._invalidate()
+            self._invalidate(keep_timers=True)
+            if action == 'stop' and name == 'music' and 'wind_down' in self.timer_ends:
+                self._cancel_fade()     # nothing left to wind down; the next music starts at the room's level
         if self.ducked is not None and name in ('music', 'atmosphere') and action in ('volume', 'mute', 'muted'):
             # An intentional adjustment during a call belongs to the user. A
             # later call-end event must not overwrite it with an old level.
@@ -2573,7 +2612,9 @@ class Controller:
             if name == 'atmosphere':
                 selection = {key: args[key] for key in ('kind', 'source_id', 'url', 'name', 'volume', 'muted', 'window_open', 'reference', 'resolver') if key in args}
                 if action == 'retry' and self.active:
-                    selection = _copy(self.active['atmosphere'])
+                    # What failed last, when that was a new choice: the room's stored ambience is still the one
+                    # before it (or none), and retrying that would retry nothing (UXQ-03).
+                    selection = _copy(self.atmosphere_attempt or self.active['atmosphere'])
                 elif self.active:
                     for field in ('volume', 'muted'):
                         selection.setdefault(field, self.active['atmosphere'].get(field, 20 if field == 'volume' else False))
@@ -2583,7 +2624,11 @@ class Controller:
                     layer_generation = self.atmosphere_generation
                     self.atmosphere_eof_attempted = None
                     self.atmosphere_pending = False
+                    self.atmosphere_attempt = _copy(selection) if selection.get('kind') != 'none' else None
                 actual_layer = self.backend.start_atmosphere(self._scaled(selection), cancel)
+                with self.lock:
+                    if layer_generation == self.atmosphere_generation:
+                        self.atmosphere_attempt = None
                 self._commit_atmosphere(selection, actual_layer)
                 if self.active and generation == self.generation and not cancel.is_set():
                     with self.lock:
@@ -2634,6 +2679,8 @@ class Controller:
             if generation != self.generation or cancel.is_set():
                 return {'message': 'Room update cancelled'}
             self.errors.pop(name, None)
+            if name == 'atmosphere':
+                self.atmosphere_attempt = None
             if self.active:
                 self.last_session = _copy(self.active)
                 self._persist()
@@ -3553,9 +3600,13 @@ class Controller:
         if not math.isfinite(minutes) or not 0 <= minutes <= 1440:
             raise SessionError('Choose a wind down from 1 to 1440 minutes')
         if not minutes:
-            self._invalidate()
+            self._cancel_fade()      # only the wind-down: Dim the scene and a Break keep running
             if self.active:
-                self.backend.music_control('volume', self._effective(self.active['music'].get('volume', 50)))
+                restored = self._effective(self.active['music'].get('volume', 50))
+                self.backend.music_control('volume', restored)
+                if self.live.get('music', {}).get('status') in ('Playing', 'Paused'):
+                    self.live['music']['volume'] = restored
+            self._changed()
             return {'message': 'Wind down cancelled; music level restored'}
         return self._fade(minutes * 60)
 

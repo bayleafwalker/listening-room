@@ -78,6 +78,7 @@ class RoomsPage:
         self.activated = (None, 0.)
         self.opened_from = None
         self.card_for = {}
+        self.badges = []           # the active room's state label on its card(s)
         self.launch_card = None    # the card focused at a first launch, until the first key press or other focus
         self.serial = 0
         self.pending_save = None
@@ -286,6 +287,7 @@ class RoomsPage:
     # ---- render ---------------------------------------------------------------------
 
     HERO_READS = frozenset({'active', 'last_session', 'last_entered_at', 'minute'})
+    BADGE_READS = frozenset({'active', 'layers', 'errors', 'resume_offer', 'video', 'entry'})
     GRID_READS = frozenset({'active', 'last_session', 'variants', 'recent'})
 
     def render(self, snapshot, changed=None):
@@ -293,6 +295,8 @@ class RoomsPage:
         the cards are rebuilt only when the rooms they show change."""
         if model.touches(changed, self.HERO_READS):
             self.render_hero(snapshot)
+        if model.touches(changed, self.BADGE_READS):
+            self.render_badge(snapshot)
         if self.key is None or model.touches(changed, self.GRID_READS):
             self.entries = self.all_entries(snapshot)
             self.shown = rooms.filtered(self.entries, self.mood, snapshot)
@@ -304,6 +308,7 @@ class RoomsPage:
                 self.key = key
                 self.fill(playing)
                 self.rebuilds['cards'] += 1
+                self.render_badge(snapshot)
         if model.touches(changed):
             self.refresh_preview(snapshot)
         self.render_hour(snapshot)
@@ -338,6 +343,17 @@ class RoomsPage:
             self.pending_save = None
             window.toast('Could not save ' + pending['name'])
 
+    def render_badge(self, snapshot):
+        """The active room's state on its card and the hero: Playing, Paused, Couldn’t start or Not playing
+        (UXQ-09). Only the words change; the cards are not rebuilt for it."""
+        badge = model.room_badge(snapshot) if snapshot.get('active') else ''
+        for marker in self.badges:
+            if marker.get_text() != badge:
+                marker.set_text(badge)
+            (marker.add_css_class if badge == 'Playing' else marker.remove_css_class)('accent-fill')
+        if getattr(self, 'hero_kind', None) == 'now':
+            self.hero_when.set_text('In the room' if badge == 'Playing' else 'In the room · ' + badge.lower())
+
     def render_hero(self, snapshot):
         window = self.window
         hero = model.hero(snapshot, window.catalogue)
@@ -350,6 +366,7 @@ class RoomsPage:
         self.hero_detail.set_text(hero['detail'])
         self.hero_when.set_text(model.when_words(hero.get('when'), snapshot.get('now', time.time())) if hero.get('when') else
                                 ('In the room' if hero['kind'] == 'now' else ''))
+        self.render_badge(snapshot)
         self.hero_when.set_visible(bool(self.hero_when.get_text()))
         self.hero_button.set_visible(not first)
         self.hero_button.set_label(hero.get('button', ''))
@@ -365,6 +382,7 @@ class RoomsPage:
 
     def fill(self, playing):
         self.card_for = {}
+        self.badges = []
         while self.cards.get_first_child():
             self.cards.remove(self.cards.get_first_child())
         for entry in self.shown:
@@ -402,6 +420,7 @@ class RoomsPage:
             tags.append(label('Yours', ['rooms-tag']))
         if playing:
             marker = label('Playing', ['rooms-tag', 'accent-fill'])
+            self.badges.append(marker)
             tags.append(marker)
         overlay.add_overlay(tags)
         child = Gtk.FlowBoxChild(child=overlay)
