@@ -115,6 +115,21 @@ def _looks_like_url(value):
     return isinstance(value, str) and value.strip().lower().startswith(('http://', 'https://'))
 
 
+def ask_play_here(window, resolved):
+    """Ask before a resolved Play here link plays; Not now is the default and what closing means."""
+    name = resolved['name']
+    dialog = Adw.AlertDialog(heading='Play ' + name + '?',
+                             body='Composed with Listening Room on your network. Nothing plays until you choose Play.')
+    dialog.add_response('cancel', 'Not now')
+    dialog.add_response('play', 'Play')
+    dialog.set_response_appearance('play', Adw.ResponseAppearance.SUGGESTED)
+    dialog.set_default_response('cancel')
+    dialog.set_close_response('cancel')
+    dialog.connect('response', lambda _dialog, response: response == 'play'
+                   and window.start('enter', resolved['enter'], name))
+    dialog.present(window)
+
+
 class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     """Search first, then shelves; station detail and history are pushed pages."""
 
@@ -2432,7 +2447,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         window.present()
         if self.play_here_ready is not None:
             resolved, self.play_here_ready = self.play_here_ready, None
-            self.ask_play_here(resolved)
+            ask_play_here(window, resolved)
             return False
         url, self.launch_link = self.launch_link, None
         if next_links.play_here(url):
@@ -2454,30 +2469,22 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
 
     def open_play_here(self, uri):
         """A Play here link: fetch what it names over the desktop link's service, then ask. Nothing plays until
-        the listener chooses Play."""
+        the listener chooses Play. Resolved under an open dialog, the question waits for that dialog to close."""
         import desktop_link
 
-        def resolved(answer):
-            if not self.closed:
-                self.play_here_ready = answer     # asked now, or when the dialog that is open closes
-                self.consider_launch_link()
+        def ask(resolved):
+            if self.closed:
+                return
+            if self.window.get_visible_dialog() is not None:
+                self.play_here_ready = resolved     # open_launch_link asks when the dialog closes
+                self.launch_told = True
+                self.window.toast(LINK_WAITING, urgent=True)
+                return
+            ask_play_here(self.window, resolved)
         self.window.show_listen()
-        run_async(lambda: desktop_link.resolve(uri), resolved,
+        run_async(lambda: desktop_link.resolve(uri), ask,
                   lambda error: self.window.toast('This Play here link could not be opened: ' + error_text(error),
-                                                  urgent=True), self.executor)
-
-    def ask_play_here(self, resolved):
-        name = resolved['name']
-        dialog = Adw.AlertDialog(heading='Play ' + name + '?',
-                                 body='Composed with Listening Room on your network. Nothing plays until you choose Play.')
-        dialog.add_response('cancel', 'Not now')
-        dialog.add_response('play', 'Play')
-        dialog.set_response_appearance('play', Adw.ResponseAppearance.SUGGESTED)
-        dialog.set_default_response('cancel')
-        dialog.set_close_response('cancel')
-        dialog.connect('response', lambda _dialog, response: response == 'play'
-                       and self.window.start('enter', resolved['enter'], name))
-        dialog.present(self.window)
+                                                  urgent=True), getattr(self, 'executor', None))
 
     # ---- pages and lifecycle -----------------------------------------------
 
