@@ -16,6 +16,7 @@ import link_protocol
 import mcp_service
 import mcp_store
 import play_history
+import session_client
 import room_session
 
 
@@ -429,6 +430,21 @@ class Bounds(unittest.TestCase):
         small = play_history.History({})
         small.record(play_history.describe({'reference': {'id': 1, 'name': 'One', 'artist': 'A'}}, True), 'chosen', 1.)
         self.assertEqual([answer['truncated'] for _, answer, _ in self.frames(small)], [False, False])
+
+    def test_the_session_bounds_what_it_hands_the_link(self):
+        controller = room_session.Controller(FakeBackend(), self.dir)
+        self.addCleanup(controller.close)
+        for n in range(1000):
+            controller.history.record({'name': '漢' * 200, 'artist': '字%d' % n + '字' * 190, 'station': '局' * 200,
+                                       'may_leave': True, 'item': 'i%d' % n}, 'chosen', 1000. + n)
+        for action, keys in (('history.list', ('plays',)), ('taste.list', ('artists', 'from_chosen'))):
+            sent = controller.dispatch(action, {'leaving': True})
+            self.assertLess(play_history.encoded(sent), session_client.MAX_MESSAGE, action)
+            self.assertIs(sent['truncated'], True, action)
+            self.assertTrue(all(len(sent[key]) >= 20 for key in keys), action)
+            mine = controller.dispatch(action, {})
+            self.assertNotIn('truncated', mine, 'the window\'s own answer is whole')
+        self.assertEqual(controller.dispatch('history.list', {'leaving': True})['total'], 1000)
 
     def test_the_service_holds_the_same_bound(self):
         wide = [{'id': str(n), 'name': '漢' * 200, 'artist': '字' * 200, 'station': '局' * 200} for n in range(1000)]

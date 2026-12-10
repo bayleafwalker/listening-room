@@ -72,6 +72,16 @@ def fit(rows, budget):
     return kept, False
 
 
+def bounded(answer, keys):
+    """An answer whose lists (`keys`) together fit LINK_BYTES, each cut to its leading rows that fit an equal share,
+    with `truncated` saying whether any row was left out. Totals and counts are not touched."""
+    answer, cut = dict(answer), False
+    for key in keys:
+        answer[key], left = fit(answer[key], LINK_BYTES // len(keys))
+        cut = cut or left
+    return dict(answer, truncated=cut)
+
+
 def client_name(value):
     """A client's name as a play may carry it: printable text of 1 to 64 characters, or None."""
     return value if (isinstance(value, str) and 1 <= len(value) <= 64 and value.isprintable() and value.strip()

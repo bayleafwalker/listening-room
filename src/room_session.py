@@ -3406,7 +3406,9 @@ class Controller:
         if limit is not None and (not _is_number(limit) or not math.isfinite(limit) or limit < 0):
             raise SessionError('history.list: limit must be a number, zero or more')
         with self.lock:
-            return _copy(self.history.listing(limit, leaving=args.get('leaving') is True))
+            answer = self.history.listing(limit, leaving=args.get('leaving') is True)
+            # An answer on its way over the link is bounded in bytes too: it must fit this socket and a link frame.
+            return _copy(play_history.bounded(answer, ('plays',)) if args.get('leaving') is True else answer)
 
     @action('history.correct')
     def _act_history_correct(self, args):
@@ -3416,7 +3418,8 @@ class Controller:
     @action('taste.list')
     def _act_taste_list(self, args):
         with self.lock:
-            return _copy(self.history.taste(leaving=args.get('leaving') is True))
+            answer = self.history.taste(leaving=args.get('leaving') is True)
+            return _copy(play_history.bounded(answer, ('artists', 'from_chosen')) if args.get('leaving') is True else answer)
 
     @action('taste.correct')
     def _act_taste_correct(self, args):

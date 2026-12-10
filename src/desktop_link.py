@@ -191,19 +191,18 @@ def history_request(op, args):
             raise ValueError('limit is a whole number from 1 to %d' % play_history.LINK_PLAYS)
         def plays(answer):
             # Bounded in bytes as well as in plays: the newest that fit one frame, and the answer says when some did not.
-            kept, cut = play_history.fit([play_history.public(play, leaving=True) for play in answer['plays'][:limit]],
-                                         play_history.LINK_BYTES)
-            return {'plays': kept, 'total': answer['total'], 'truncated': cut}
+            shown = play_history.bounded({'plays': [play_history.public(play, leaving=True) for play in answer['plays'][:limit]],
+                                          'total': answer['total']}, ('plays',))
+            return dict(shown, truncated=shown['truncated'] or answer.get('truncated') is True)
         return 'history.list', {'limit': limit, 'leaving': True}, plays
     if op == 'taste':
         def taste(answer):
-            artists, cut_artists = play_history.fit([{key: row.get(key) for key in ARTIST_KEYS} for row in answer['artists']],
-                                                    play_history.LINK_BYTES // 2)
-            chosen, cut_chosen = play_history.fit(
-                [{key: row.get(key) for key in ('name', 'artist', 'play', 'may_leave')}
-                 for row in answer['from_chosen'] if row.get('may_leave') is True], play_history.LINK_BYTES // 2)
-            return {'artists': artists, 'from_chosen': chosen, 'truncated': cut_artists or cut_chosen,
-                    'counts': {mark: answer['counts'].get(mark, 0) for mark in play_history.MARKS}}
+            shown = play_history.bounded({
+                'artists': [{key: row.get(key) for key in ARTIST_KEYS} for row in answer['artists']],
+                'from_chosen': [{key: row.get(key) for key in ('name', 'artist', 'play', 'may_leave')}
+                                for row in answer['from_chosen'] if row.get('may_leave') is True],
+                'counts': {mark: answer['counts'].get(mark, 0) for mark in play_history.MARKS}}, ('artists', 'from_chosen'))
+            return dict(shown, truncated=shown['truncated'] or answer.get('truncated') is True)
         return 'taste.list', {'leaving': True}, taste
     if op == 'history.correct':
         if not isinstance(args.get('id'), str) or not isinstance(args.get('mark'), str) or args['mark'] not in play_history.MARKS:
