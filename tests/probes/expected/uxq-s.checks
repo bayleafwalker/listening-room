@@ -1,0 +1,66 @@
+# UXQ-S acceptance (tests/probes/listening-uxq-s-acceptance.py), written by the independent acceptance author.
+# This is the TARGET: every check passes on the finished outcome (docs/plans/listening-room-uxq-s.md, criteria 1-20).
+# P1-P17 are the probe's premises (the fixture is in the state the checks assume) and the "C ..." checks say each
+# scenario ran without crashing; they pass on any build. 09c and 09d are guards that already hold.
+# Against main f57355c (release 2.14.0): 33 pass (18 premises, 13 C checks, 09c, 09d), 23 fail, each a defect of findings
+# UXQ-01, UXQ-02, UXQ-03, UXQ-05, UXQ-06, UXQ-09 or LC-3; no scenario crashed. LC3d holds trivially while nothing is
+# told and is judged only once LC3a has been seen.
+# Author-set limits: 2 s for a state to show, 3 s for a failed start to be reported, 12 s for a dead service to be told
+# and 15 s for it to stand, 25 s for the news to clear, music level 50 +/- 1. How the surface is read: the probe's
+# docstring. Not exercised: real key events (Esc), real audio, a real listening-session.service.
+P1 the fixture room connects slowly: the window says it is connecting to it and offers Back to rooms (probe premise)
+P2 Back to rooms shows Rooms while the start is still pending (probe premise)
+01a Rooms shows the start in progress: standing text says a room is connecting
+01b from Rooms the pending start can be reached or cancelled: a control for it, its card again, or Ctrl+3
+01c Ctrl+3 during a pending start shows it or says it is connecting, and never says the listener is not in a room
+P3 the slow start ended in the fixture's failure and no music plays (probe premise)
+01d a start that fails while the listener is elsewhere is reported where the listener is, within 3 s
+09b Rooms does not badge a room "Playing" when its music failed to start
+C s_slow_start_fails ran its checks without crashing
+P4 Rooms is showing while the first start is still pending (probe premise)
+01e choosing another room meanwhile is answered truthfully: it takes effect, or the answer names only controls that are on the page
+C s_slow_start_other_room ran its checks without crashing
+P5 a playing room's card says "Playing" (probe premise)
+P6 the room is paused: the session says so and the window offers "Play the room" (probe premise)
+09a a paused room's card does not say "Playing"
+09c a paused room's card is still marked as the room the listener is in
+09d playing again, the card says "Playing" again
+C s_badge ran its checks without crashing
+P7 half-way through a wind-down from level 50 the timer is shown and the music level is between 15 and 35 (probe premise)
+02a after Pause and Play half-way through a wind-down the listener knows where the timer stands: it is still shown running, or a message said it was cancelled
+02b after Pause and Play the level is honest: the wind-down goes on and stops the music, or the music level is back at 50
+C s_wind_down_pause ran its checks without crashing
+02c after Break then Cancel half-way through a wind-down the level is honest: the wind-down goes on and stops the music, or the music level is back at 50
+C s_wind_down_break ran its checks without crashing
+P8 Timer > Cancel half-way through an undisturbed wind-down puts the music level back at 50 (probe premise)
+C s_wind_down_cancel ran its checks without crashing
+P9 "Dim the scene 30 min" starts a timer the session lists (probe premise)
+P10 Timer > Cancel ends every timer (probe premise)
+05a Dim then Wind down leaves the same timers running as Wind down then Dim
+05b a timer that ends because another one starts is said to end: after Dim then Wind down the dim still runs, or a message says it stopped
+05c Break does not end the other timers unannounced: they are still listed, or a message says they were cancelled
+C s_timer_order ran its checks without crashing
+P11 the room has no ambience and the Mix offers "Room score" (probe premise)
+P12 the Room score did not start: the session holds the fixture's error (probe premise)
+03a the Mix names the ambience that failed: its row says the room score couldn't start, not "None"
+P13 the failure offers "Try again" (probe premise)
+03b with the cause gone, Try again starts the ambience that failed: the session plays it and the Mix shows it
+P13b a Room score that does start is named in the Mix's Ambience row as playing (probe premise)
+C s_ambience_retry ran its checks without crashing
+03c with the cause still there, Try again leaves the failure told: the Mix does not fall back to "No ambience"
+C s_ambience_retry_fails ran its checks without crashing
+06a in a built-in room no enabled Presenter control answers "Choose a saved station first"
+06b where the Presenter controls cannot work, the Mix says before any press that the presenter needs a saved station
+C s_presenter_room ran its checks without crashing
+P14 Tune in on Listen's first radio row plays a radio that is not a saved station (probe premise)
+06c on a tuned radio no enabled Presenter control answers "Choose a saved station first"
+C s_presenter_radio ran its checks without crashing
+P15 on a saved station the three Presenter controls are enabled and none is refused (probe premise)
+C s_presenter_station ran its checks without crashing
+P16 only the mini player is open; it shows the room and an enabled "Pause the room" (probe premise)
+P17 while the service answers, no visible window says it is not running (probe premise)
+LC3a with only the mini player open, a dead room service is told in a visible window within 12 s
+LC3b a mini-player control used while the service is dead is disabled, or its failure is told in a visible window
+LC3c 15 s later the mini player does not look live: it still says the service is not running, or its play control is disabled
+LC3d once the service answers again the news clears within 25 s (judged only once LC3a has been seen)
+C s_mini_dead_service ran its checks without crashing
