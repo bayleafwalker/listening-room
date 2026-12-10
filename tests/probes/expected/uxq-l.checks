@@ -1,0 +1,100 @@
+# UXQ-L acceptance (tests/probes/listening-uxq-l-acceptance.py), written by the independent acceptance author from
+# docs/plans/listening-room-uxq-l.md (findings LC-1, LC-2, LC-4, LC-5 and L1-L9 of the exploratory test of 2026-12-10).
+# This is the TARGET: every check passes on the finished outcome. "P.." checks are the probe's premises, "G.." guards
+# behaviour that is right today, and the "C ..." checks say each scenario (a process of its own) ran to its end; they
+# pass on any build.
+# Against main f57355c (release 2.14.0): 89 checks, 44 pass and 45 fail. Passing: the 23 premises and guards, the 18
+# "C" checks, and three product checks that already hold (LC-1b: nothing plays unasked; L2-row-a and L2-scene-a: those
+# two routes do show a toast). Every failure is the defect its finding describes; none is a harness error.
+# Author-set limits: 3 s for the app to say something (5 s after a Play here launch), 6 s for a link's sheet, 6 s for
+# a start, 6.5 s for a toast to be gone. How the surface is read: the probe's docstring. Not exercised: the plan's
+# "Not encoded" section.
+P-LC1 whenever the fixture service was asked, it was with the desktop token (probe premise)
+LC-1a a Play here link the service resolves asks "Play NAME?" and names what it would play
+LC-1b nothing plays before the listener answers
+LC-1c choosing Play enters what the link named
+C play_here ran its checks without crashing
+LC-1d listening-room://play?station=abc with no service to resolve it says the link could not be opened
+LC-1d listening-room://play?room=midnight-library with no service to resolve it says the link could not be opened
+LC-1d listening-room://play with no service to resolve it says the link could not be opened
+C play_here_unresolved ran its checks without crashing
+P-LC2 Preferences is open when the link arrives (probe premise)
+LC-2a a link launched while Preferences is open is shown then or once it closes, or the listener is told
+P-LC2 Keyboard shortcuts is open when the link arrives (probe premise)
+LC-2a a link launched while Keyboard shortcuts is open is shown then or once it closes, or the listener is told
+P-LC2 Add a link is open when the link arrives (probe premise)
+LC-2a a link launched while Add a link is open is shown then or once it closes, or the listener is told
+P-LC2 Other players is open when the link arrives (probe premise)
+LC-2a a link launched while Other players is open is shown then or once it closes, or the listener is told
+C link_while_dialog ran its checks without crashing
+P-LC2b the first launch shows its doorway or the link (probe premise)
+LC-2b a link that started the first launch is shown at once or after the doorway is skipped, or the listener is told
+C link_first_run ran its checks without crashing
+P-LC4 only the mini player is open (probe premise)
+LC-4a `--mini LINK` shows the link in a window the listener can see, or tells them there
+LC-4b `--mini` with an argument that is no link says so in a window the listener can see
+C mini_link ran its checks without crashing
+LC-5a `not a link at all` is answered with a message that it is not a link the app can open, not the own-network one
+LC-5a `listening-room://bogus` is answered with a message that it is not a link the app can open, not the own-network one
+LC-5a `file:///etc/passwd` is answered with a message that it is not a link the app can open, not the own-network one
+LC-5a `listening-room://open?url=file%3A%2F%2F%2Fetc%2Fpasswd` is answered with a message that it is not a link the app can open, not the own-network one
+LC-5a `listening-room://open?url=%ZZ%%%` is answered with a message that it is not a link the app can open, not the own-network one
+LC-5b `listening-room://open` (no link in it) says that it carried no link
+LC-5b `listening-room://open?url=` (no link in it) says that it carried no link
+G-LC5 a link to a device on the own network, launched from outside, is still refused with the own-network message
+C bad_arguments ran its checks without crashing
+P-L1a a station "Evening" exists, from TruckersFM with a mood (probe premise)
+L1a creating a second station named "Evening" leaves the first as it was (its source and its mood)
+L1b the listener ends with both stations, or was asked or told that the name is taken
+C same_name ran its checks without crashing
+P-L1c the listener has a station "TruckersFM" with a mood of their own (probe premise)
+L1c Save as station on a row that is already a station keeps that station's mood (or asks first)
+L1d Undo after that save never deletes the station that existed before, and its mood is back
+C save_again ran its checks without crashing
+P-L2 no room is entered (probe premise)
+L2-row-a choosing it with no room says something: the refusal, or what started
+L2-row-b it is refused with a message that names a room, or the window still shows it once the toast is gone
+L2-row-c nothing is left playing that the window cannot stop
+C ambience_row ran its checks without crashing
+P-L2s the sheet of a stream link offers Play as ambience (probe premise)
+L2-sheet-a choosing it with no room says something: the refusal, or what started
+L2-sheet-b it is refused with a message that names a room, or the window still shows it once the toast is gone
+L2-sheet-c nothing is left playing that the window cannot stop
+C ambience_sheet ran its checks without crashing
+P-L2v the sheet of a YouTube link offers Show as scene (probe premise)
+L2-scene-a choosing it with no room says something: the refusal, or what started
+L2-scene-b it is refused with a message that names a room, or the window still shows it once the toast is gone
+L2-scene-c nothing is left playing that the window cannot stop
+C scene_sheet ran its checks without crashing
+P-L3 a pasted link to this machine that ends in .mp3 is offered Play (probe premise)
+L3a a link without an extension whose server answers audio/mpeg is offered Play and Play as ambience
+L3b choosing Play plays that link
+L3c a link without an extension whose server answers text/html is not offered Play, and the sheet says why it cannot play
+L3d a link without an extension whose server does not answer is not offered Play, and the sheet says why it cannot play
+C extensionless ran its checks without crashing
+L4a Library with no Jellyfin connected says to connect Jellyfin in Preferences, and not "not available yet"
+L4b with a search typed it still says to connect Jellyfin, and not "Nothing matched"
+C library ran its checks without crashing
+P-L5 a Tune in that fails shows a card with Try again and Back (probe premise)
+L5b while the card says the start failed, nothing in the window still reads "Connecting…"
+P-L5b Back on the failed card returns to Listen (probe premise)
+L5a after Try again fails too, Back still returns to Listen, where the Tune in was pressed
+C failed_tune_in ran its checks without crashing
+P-L6 a slow YouTube search shows Stop (probe premise)
+L6a stopping a YouTube search does not say "Nothing matched"
+P-L6b without yt-dlp the YouTube scope says to install it (probe premise)
+L6b a search that cannot run for want of yt-dlp does not say "Nothing matched"
+C stopped_search ran its checks without crashing
+P-L7 the session lists the radio station that was tuned in as a play (probe premise)
+P-L7b Listen offers a control called History after something played (probe premise)
+L7 every control called History on Listen shows the plays (the station that played, marked "You chose")
+C history_chip ran its checks without crashing
+P-L8 New station > Search > Radio lists the built-in SomaFM stations for "soma" (probe premise)
+L8a searching Library with no Jellyfin says to connect Jellyfin, not "Nothing found."
+L8b searching Live channels with no Twitch says to connect Twitch, not "Nothing found."
+L8c with the radio directory unreachable, Radio still lists the built-in stations that match "soma"
+C new_station_search ran its checks without crashing
+P-L9 the station played, then was deleted; its play is in the history (probe premise)
+P-L9b History shows the station's run (probe premise)
+L9 a run of a deleted station offers no Tune in, or its failure says the station was deleted
+C deleted_station ran its checks without crashing
