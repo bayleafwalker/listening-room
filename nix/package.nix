@@ -122,7 +122,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "listening-hub";
-  version = "2.12.0";
+  version = "2.13.1";
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -132,6 +132,7 @@ stdenvNoCC.mkDerivation {
       ../README.md      # the O13W documentation oracle reads it, and the scene runbook
       ../docs/runbooks
       ../docs/plans/listening-room-visuals.md   # the O14L documentation oracle (C11) reads its Living light note
+      ../scripts/weather-masks.py   # the weather unit test checks the committed maps against their derivation (not installed)
       ../docs/plans/listening-room-accessibility.md   # the O16A oracles read it (the system's screen reader key)
       ../docs/plans/listening-room-mcp.md         # the O18M documentation oracles read the plan, the programme's P4
       ../docs/plans/listening-room-programme.md   # note and the flake's listening-mcp output
@@ -213,6 +214,8 @@ stdenvNoCC.mkDerivation {
     cp src/*.py src/catalogue.json "$out/share/listening-hub/"
     cp -r assets "$out/share/listening-hub/"
     cp -r src/scene_tuning "$out/share/listening-hub/"
+    # The rooms' weather maps (open air and depth), derived by scripts/weather-masks.py from src/weather/rooms.json.
+    cp -r src/weather "$out/share/listening-hub/"
     # Bundled scenes ship with the source tree, not the rendered assets, so changing one
     # never invalidates the expensive room render.
     cp -r src/bundled_scenes "$out/share/listening-hub/"

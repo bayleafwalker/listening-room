@@ -76,8 +76,13 @@ animation runs under reduced motion.
 
 **The hour and the season.** A room keeps the time outside. Night deepens it,
 the blue hour cools it, golden hour warms it, and by day it is left as painted.
-The season drifts in the painting's own windows and skies: snow in winter,
-falling leaves in autumn, petals in spring, fireflies on summer nights. The sun
+The season falls where the painting shows open air, past its window frames,
+railings and branches: snow in winter, falling leaves in autumn, petals in
+spring, fireflies on summer nights. It falls in depth (far flakes small and
+slow, near ones large and blurred), drifts with one gusting wind, and takes the
+painting's own light, bright by a lamp and dim in shadow. A WorldWindow scene
+uses its release's sky, envelope and depth maps beside its still; without a sky map it
+uses an authored fallback or has no weather. A window that already shows rain gets none. The sun
 is worked out on your computer from the clock and the time zone's reference
 place, so nothing asks where you are or looks anything up; Rooms says it in
 words ("Evening in Helsinki · sunset 15:19 · winter"). Reduced motion keeps
@@ -402,11 +407,16 @@ someone else's plays never count. Plays live in `play-history.json` in your
 state folder; the station runs an older version kept are carried over as
 station plays.
 
+If `play-history.json` cannot be read it is never overwritten: the app sets it
+aside as `play-history.json.bad-…` beside it, logs that, and starts an empty
+history. Someone else's run ends when the app restarts: what you start or
+resume afterwards is yours.
+
 Over MCP, four tools reach a desktop the token names:
 
 | Tool | Grant | What it does |
 |---|---|---|
-| `list_history` | `read` | the plays, newest first, each with its mark |
+| `list_history` | `read` | the plays, newest first, each with its mark; 1000 at most per call |
 | `list_taste` | `read` | the chosen artists, From what I chose, and the count under each mark |
 | `correct_history` | `configure` | changes one play's mark; recorded under the client's name |
 | `correct_taste` | `configure` | removes an artist from the taste, or restores it |

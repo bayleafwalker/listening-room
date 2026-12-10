@@ -309,3 +309,23 @@ measurements are in the header of `tests/test_listening_o18s_oracles.py` and in 
   it, so rigs that started together could share one ("Address already in use", `initialize ... HTTP 401`). It now
   reserves each port for the life of the process, across threads and across oracle processes. O19O's suite uses
   the same helper and gets the repair with it.
+
+### 2026-12-09, acceptance author: Jellyfin authentication, JF1 (source: deployed 2.13.0)
+
+No criterion and no bound is weakened. A product defect that the oracle's fake could not see.
+
+- **Original failure.** On deployed 2.13.0 no station could start: the service asked Jellyfin for the tracks with
+  the legacy `X-Emby-Token` header (`src/station_stream.py` `Library._request`), and the live Jellyfin, which has
+  legacy authorization disabled, answered 401 (also to `?api_key=`). It answers 200 to `Authorization: MediaBrowser
+  Client="...", Device="...", DeviceId="...", Version="...", Token="<key>"`.
+- **Gap.** `FakeLibrary` answered any request without looking at the credential.
+- **Original binding.** Criterion 7 ("`play` with the perform grant and the target starts it") and the contract:
+  "Library audio comes from `JELLYFIN_URL` under `/Audio/<item id>/…`, and the tracks of an album or playlist from
+  Jellyfin's `Items` queries, with the token in a header." The header is now named: `Authorization: MediaBrowser
+  ..., Token="<key>"`, and the key is in no URL.
+- **Changed and new checks** in `tests/test_listening_o18s_oracles.py`: `FakeLibrary` answers 401 unless the request
+  carries that header with the service's key (the helpers are O18M's; see the 2026-12-09 revision in
+  `listening-room-mcp.md`). `test_library_refuses_what_jellyfin_refuses` holds the controls.
+  `test_c07_the_library_is_asked_as_jellyfin_requires` (scenario `library auth`) checks the track list and the audio
+  fetch separately, and that a listener hears the library. Every other product scenario plays a library station, so
+  on main c506f3c (2.13.0) all of them fail until the service authenticates.

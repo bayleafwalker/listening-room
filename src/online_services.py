@@ -280,11 +280,10 @@ def _request(service, path, params=None, data=None, method=None, cancel_event=No
     _cancel(cancel_event)
     headers = {'User-Agent': 'listening-room/2.0 (local desktop client)', 'Accept': 'application/json'}
     token = context['token']
-    if service == 'jellyfin' and not token:
-        headers['Authorization'] = 'MediaBrowser Client="Listening Room", Device="Desktop", DeviceId="listening-room", Version="2.0"'
-    if token:
-        headers['Authorization'] = ('MediaBrowser Client="Listening Room", Device="Desktop", DeviceId="listening-room", Version="2.0", Token="' + token + '"'
-                                    if service == 'jellyfin' else ('Token ' if service == 'listenbrainz' else 'Bearer ') + token)
+    if service == 'jellyfin':
+        headers['Authorization'] = http_fetch.jellyfin_authorization(token)
+    elif token:
+        headers['Authorization'] = ('Token ' if service == 'listenbrainz' else 'Bearer ') + token
     query = '?' + urllib.parse.urlencode(params) if params else ''
     payload = json.dumps(data).encode() if data is not None else None
     if payload is not None:
@@ -593,7 +592,7 @@ class _StreamHandler(http.server.BaseHTTPRequestHandler):
             self.send_error(404, 'Media selection expired')
             return
         endpoint, token, identity = source
-        headers = {'X-Emby-Token': token, 'User-Agent': 'listening-room/2.0 (local desktop client)'}
+        headers = {'Authorization': http_fetch.jellyfin_authorization(token), 'User-Agent': 'listening-room/2.0 (local desktop client)'}
         # Only a conventional single byte range is forwarded, never arbitrary
         # client headers, destination URLs or service operations.
         value = self.headers.get('Range', '')
@@ -772,7 +771,7 @@ def jellyfin_login(username, password, cancel_event=None):
     request = urllib.request.Request(endpoint + '/Users/AuthenticateByName',
         data=json.dumps({'Username': username.strip(), 'Pw': password}).encode(),
         headers={'Content-Type': 'application/json', 'Accept': 'application/json',
-                 'Authorization': 'MediaBrowser Client="Listening Room", Device="Desktop", DeviceId="listening-room", Version="2.0"'}, method='POST')
+                 'Authorization': http_fetch.jellyfin_authorization()}, method='POST')
     try:
         with http_fetch.open_url(request, 6, refuse=_NoRedirect) as response:
             body = response.read(MAX_RESPONSE + 1)

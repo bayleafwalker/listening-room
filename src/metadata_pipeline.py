@@ -127,7 +127,7 @@ def _audio_snapshot(item, cancel_event=None, chromaprint=False, classify=False, 
     token = context['token']
     online._check_context(context)
     query = urllib.parse.urlencode({'Static': 'true', 'MediaSourceId': source['id']})
-    headers = {'Authorization': 'MediaBrowser Client="Listening Room", Device="Desktop", DeviceId="listening-room", Version="2.0", Token="' + token + '"', 'Accept-Encoding': 'identity'}
+    headers = {'Authorization': online.http_fetch.jellyfin_authorization(token), 'Accept-Encoding': 'identity'}
     request = urllib.request.Request(endpoint + '/Audio/' + identity + '/stream?' + query, headers=headers)
     digest = hashlib.sha256()
     size = 0

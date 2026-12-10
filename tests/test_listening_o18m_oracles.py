@@ -41,6 +41,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = Path(os.environ.get('LISTENING_HUB_SOURCE', ROOT / 'src/listening_hub.py')).parent
@@ -663,7 +664,73 @@ def succeeded(status, body):
 
 # ------------------------------------------------------------------------------------------------- fakes for the service
 
+# Revision 2026-12-09 (JF1; recorded in the plan's Acceptance revisions). The first FakeJellyfin answered 200 to
+# every request and never looked at the credential, so the product's legacy `X-Emby-Token` header passed here and
+# failed on the real server: deployed 2.13.0 got 401 from Jellyfin for every request (/System/Info, /Users/<id>/Items)
+# and `search_library` answered "the library cannot be reached". Current Jellyfin has legacy authorization disabled:
+# `X-Emby-Token` and `?api_key=` are answered 401, and `Authorization: MediaBrowser Client="...", Device="...",
+# DeviceId="...", Version="...", Token="<key>"` is answered 200. The fakes (this one, and O18S's FakeLibrary through
+# these helpers) now answer the same way. `JellyfinFakeOracle` holds the controls.
+
+def jellyfin_credential(headers, path=''):
+    """How a request to Jellyfin presents its key: a list of (name, key) pairs, in no order. `headers` is any mapping
+    of header names (case ignored)."""
+    lowered = {str(key).lower(): str(value) for key, value in dict(headers).items()}
+    found = []
+    for name in ('x-emby-token', 'x-mediabrowser-token', 'x-emby-authorization'):
+        if name in lowered:
+            found.append((name, lowered[name]))
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+    for name, values in query.items():
+        if name.lower() in ('api_key', 'apikey'):
+            found.append(('?' + name, values[0]))
+    scheme, _, rest = lowered.get('authorization', '').partition(' ')
+    if scheme:
+        fields = dict(re.findall(r'(\w+)="([^"]*)"', rest))
+        found.append(('authorization: ' + scheme, fields.get('token') or fields.get('Token') or ''))
+    return found
+
+
+def jellyfin_authenticated(headers, key):
+    """True only for `Authorization: MediaBrowser ..., Token="<key>"` with the right key: what a current Jellyfin
+    (legacy authorization disabled) accepts. Every other way of presenting the key is refused."""
+    value = next((str(v) for k, v in dict(headers).items() if str(k).lower() == 'authorization'), '')
+    scheme, _, rest = value.partition(' ')
+    return scheme == 'MediaBrowser' and dict(re.findall(r'(\w+)="([^"]*)"', rest)).get('Token') == key
+
+
+def jellyfin_auth_faults(requests, key):
+    """The requests in `requests` ((path, headers) pairs) that a current Jellyfin would refuse, or that carry the key
+    in the URL. Each is described without the key."""
+    faults = []
+    for path, headers in requests:
+        shown = path.split('?', 1)[0]
+        if key in path:
+            faults.append('%s: the key is in the URL' % shown)
+        elif not jellyfin_authenticated(headers, key):
+            how = ', '.join('%s (%s)' % (name, 'the key' if value == key else 'another value')
+                            for name, value in jellyfin_credential(headers, path)) or 'no credential'
+            faults.append('%s: sent %s, not Authorization: MediaBrowser ... Token="<key>"' % (shown, how))
+    return faults
+
+
+JELLYFIN_OPEN = ('/system/info/public', '/system/ping', '/users/public')   # what Jellyfin answers without a key
+
+
+def jellyfin_refuses(handler, key):
+    """For a fake's request handler: answer 401 as Jellyfin does and return True, unless the request authenticates."""
+    if urllib.parse.urlsplit(handler.path).path.rstrip('/').lower() in JELLYFIN_OPEN \
+            or jellyfin_authenticated(handler.headers, key):
+        return False
+    handler.send_response(401)
+    handler.send_header('Content-Length', '0')
+    handler.end_headers()
+    return True
+
+
 class FakeJellyfin:
+    """Answers as a current Jellyfin does: 401 unless the request authenticates (see the revision note above)."""
+
     def __init__(self):
         import http.server
         owner = self
@@ -674,6 +741,8 @@ class FakeJellyfin:
 
             def do_GET(self):
                 owner.requests.append((self.path, dict(self.headers)))
+                if jellyfin_refuses(self, JELLYFIN_SECRET):
+                    return
                 if re.search(r'/Users/?(\?|$)', self.path):
                     body = [{'Id': 'feedfacefeedfacefeedfacefeedface', 'Name': 'listener'}]
                 elif '/System/Info' in self.path:
@@ -1022,6 +1091,48 @@ class CanaryAndRefusalOracle(unittest.TestCase):
         self.assertEqual(tool_value({'result': {'content': [{'type': 'text', 'text': '{"id": "y"}'}]}}), {'id': 'y'})
 
 
+class JellyfinFakeOracle(unittest.TestCase):
+    """Revision 2026-12-09 (JF1): the fake Jellyfin refuses what the real one refuses."""
+    GOOD = 'MediaBrowser Client="oracle", Device="oracle", DeviceId="oracle", Version="1", Token="%s"'
+
+    def setUp(self):
+        self.jellyfin = FakeJellyfin()
+        self.addCleanup(self.jellyfin.stop)
+        self.port = int(self.jellyfin.url.rsplit(':', 1)[1])
+
+    def status(self, path, headers=None):
+        return http_request(self.port, 'GET', path, headers=headers)[0]
+
+    def test_only_the_mediabrowser_authorization_header_is_accepted(self):
+        good = {'Authorization': self.GOOD % JELLYFIN_SECRET}
+        for path in ('/System/Info', '/Users/feedfacefeedfacefeedfacefeedface/Items', '/Items?SearchTerm=x'):
+            self.assertEqual(self.status(path, good), 200, path)
+            refused = {'no credential': (path, {}),
+                       'X-Emby-Token': (path, {'X-Emby-Token': JELLYFIN_SECRET}),
+                       'X-MediaBrowser-Token': (path, {'X-MediaBrowser-Token': JELLYFIN_SECRET}),
+                       'X-Emby-Authorization': (path, {'X-Emby-Authorization': self.GOOD % JELLYFIN_SECRET}),
+                       'api_key': (path + ('&' if '?' in path else '?') + 'api_key=' + JELLYFIN_SECRET, {}),
+                       'ApiKey': (path + ('&' if '?' in path else '?') + 'ApiKey=' + JELLYFIN_SECRET, {}),
+                       'a Bearer scheme': (path, {'Authorization': 'Bearer ' + JELLYFIN_SECRET}),
+                       'the Emby scheme': (path, {'Authorization': (self.GOOD % JELLYFIN_SECRET).replace('MediaBrowser', 'Emby', 1)}),
+                       'another key': (path, {'Authorization': self.GOOD % (JELLYFIN_SECRET + 'x')}),
+                       'no Token field': (path, {'Authorization': 'MediaBrowser Client="oracle", Device="oracle"'})}
+            for name, (target, headers) in refused.items():
+                self.assertEqual(self.status(target, headers), 401, '%s on %s' % (name, path))
+        self.assertEqual(self.status('/System/Info/Public'), 200, 'the public endpoint needs no key')
+
+    def test_the_fault_reader_names_what_was_sent(self):
+        good = ('/Items?UserId=u', {'authorization': self.GOOD % JELLYFIN_SECRET})
+        self.assertEqual(jellyfin_auth_faults([good], JELLYFIN_SECRET), [])
+        legacy = jellyfin_auth_faults([('/Items?UserId=u', {'X-Emby-Token': JELLYFIN_SECRET})], JELLYFIN_SECRET)
+        self.assertEqual(len(legacy), 1)
+        self.assertIn('x-emby-token (the key)', legacy[0])
+        self.assertNotIn(JELLYFIN_SECRET, legacy[0])
+        both = jellyfin_auth_faults([('/Items?api_key=' + JELLYFIN_SECRET, good[1])], JELLYFIN_SECRET)
+        self.assertEqual(both, ['/Items: the key is in the URL'], 'a good header does not excuse a key in the URL')
+        self.assertIn('no credential', jellyfin_auth_faults([('/Items', {})], JELLYFIN_SECRET)[0])
+
+
 # ================================================================================================= PRODUCT: the service
 
 class ServiceCase(unittest.TestCase):
@@ -1342,6 +1453,19 @@ class ReadCompose(ServiceCase):
         self.assertLess(status, 500, 'and not a crash of the request')
         self.assertNotIn(JELLYFIN_SECRET, json.dumps(body))
         self.assertTrue(succeeded(*read.call('list_stations', {})), 'the service keeps serving')
+
+    def test_search_library_authenticates_as_jellyfin_requires(self):
+        """Criterion 7, revision 2026-12-09 (JF1). Deployed 2.13.0 sent `X-Emby-Token`; Jellyfin (legacy
+        authorization disabled) answered 401 and the search failed. The request must carry the key as
+        `Authorization: MediaBrowser ..., Token="<key>"`, and in no URL."""
+        service = self.start()
+        read = McpClient(service.port, service.token('read', ('read',)))
+        status, body = read.call('search_library', {'query': 'Canary'})
+        self.assertTrue(self.jellyfin.requests, 'the search reached the (fake) library')
+        self.assertEqual(jellyfin_auth_faults(self.jellyfin.requests, JELLYFIN_SECRET), [],
+                         'every request to Jellyfin authenticates with the MediaBrowser Authorization header')
+        self.assertTrue(succeeded(status, body), body)
+        self.assertIn(LIBRARY_NAME, json.dumps(body))
 
     def test_configure(self):
         service = self.start()

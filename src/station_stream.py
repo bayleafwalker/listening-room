@@ -72,6 +72,10 @@ BED = ('anoisesrc=color=brown:seed=7:amplitude=.5:sample_rate=%d,highpass=f=70,l
 log = logging.getLogger('listening-mcp.station')
 
 
+# The running service's version, for the name it gives Jellyfin; mcp_service sets it (this module cannot import it).
+SERVICE_VERSION = ''
+
+
 class StreamError(Exception):
     """A station stream cannot start or be reached; the text is safe to show."""
 
@@ -91,6 +95,13 @@ def item_id(value):
 
 # ================================================================================================ the library
 
+def jellyfin_headers(token):
+    """What the service sends Jellyfin: its key in the Authorization header (never in a URL), under its own name."""
+    return {'Authorization': http_fetch.jellyfin_authorization(token, 'listening-mcp', 'listening-mcp service',
+                                                               'listening-mcp', SERVICE_VERSION or '0'),
+            'User-Agent': 'listening-mcp' + ('/' + SERVICE_VERSION if SERVICE_VERSION else '')}
+
+
 class Library:
     """The owner's Jellyfin, read with the service's own credentials."""
 
@@ -104,7 +115,7 @@ class Library:
 
     def _request(self, path, params=None):
         url = self.base.rstrip('/') + path + ('?' + urllib.parse.urlencode(params) if params else '')
-        return urllib.request.Request(url, headers={'X-Emby-Token': self.token, 'User-Agent': 'listening-mcp'})
+        return urllib.request.Request(url, headers=jellyfin_headers(self.token))
 
     def tracks(self, reference, timeout=8):
         """The Audio items a library reference stands for: itself, an album's tracks or a playlist's."""

@@ -37,6 +37,9 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self.server.requests.append({'method': self.command, 'path': parsed.path, 'query': query,
                                      'authorization': self.headers.get('Authorization'), 'data': payload,
                                      'media_token': self.headers.get('X-Emby-Token'), 'range': self.headers.get('Range')})
+        if self.headers.get('X-Emby-Token') is not None or 'api_key' in query:
+            self.send_error(401)  # as the real server: the legacy token header and ?api_key= are refused
+            return
         if self.server.failure:
             self.send_response(self.server.failure)
             if self.server.failure == 302:
@@ -202,7 +205,8 @@ class OnlineAdapters(unittest.TestCase):
             self.assertEqual(response.status, 206)
             self.assertEqual(response.read(), b'fixture-audio')
         self.assertEqual(self.server.requests[-1]['path'], '/Audio/track1/stream')
-        self.assertEqual(self.server.requests[-1]['media_token'], 'test-private-token')
+        self.assertIn('Token="test-private-token"', self.server.requests[-1]['authorization'])
+        self.assertIsNone(self.server.requests[-1]['media_token'])
         self.assertEqual(self.server.requests[-1]['range'], 'bytes=0-')
 
     def test_authenticated_stream_redirect_never_reaches_another_origin(self):
@@ -221,7 +225,8 @@ class OnlineAdapters(unittest.TestCase):
             result.exception.close()
             self.assertEqual(result.exception.code, 502)
             self.assertEqual(target.requests, [])
-            self.assertEqual(self.server.requests[-1]['media_token'], 'test-private-token')
+            self.assertIn('Token="test-private-token"', self.server.requests[-1]['authorization'])
+            self.assertIsNone(self.server.requests[-1]['media_token'])
         finally:
             target.shutdown()
             target.server_close()
