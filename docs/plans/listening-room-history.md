@@ -203,6 +203,12 @@ Each takes `target` (required) and declares its grant as O18M's tools do.
      starts and answers `history.list` and `taste.list`, and the file's bytes are still in the state directory:
      in the file itself or in a copy set aside. Later plays and launches do not destroy them either, and
      `session.json` keeps its old runs and station memory.
+   - **9b. Text that cannot be written does not stop the history** (revision 2026-12-10). When a stored play holds
+     text that is not valid Unicode (a lone surrogate such as `\ud800`), the session starts and answers
+     `history.list`, `taste.list` and the snapshot; a later play and a later correction are on disk and there at
+     the next launch; no answer carries text that cannot be encoded as UTF-8. The file's sound plays stay in the
+     history, or the file's bytes stay in the state directory. Whether the session sets the file aside, drops the
+     text or repairs it is the implementer's design.
 10. **Migration without loss.** On a 2.11.0 state:
     - every track of every old run becomes one play, at its run's time, under its station, `station` and `migrated`;
     - no taste is inferred from them;
@@ -227,6 +233,14 @@ Each takes `target` (required) and declares its grant as O18M's tools do.
 14. **The link's vocabulary stays closed.** The four ops act as the table says. Ops that would delete, clear or
     reset, and corrections with wrong types or values, get `ok:false` and change nothing. Extra fields on a valid
     correction change only the mark. The link keeps running.
+    - **14a. Every answer fits a frame** (revision 2026-12-10). `history` (without a limit and with any limit up
+      to 1000) and `taste` succeed, and every frame the link sends is UTF-8 JSON of at most 1,048,576 bytes (O18M's
+      frame limit, which does not grow for this), whatever the history holds: 1000 plays whose name, artist and
+      station are as long as the session keeps them in CJK or emoji text, or a stored history whose names are
+      5000 characters. `total` and `counts` stay true. An answer that cannot carry everything carries the newest:
+      at least the newest 20 plays, chosen items and 20 artists, newest first. A text may arrive cut short, keeping
+      at least its first 16 characters. How the answer is made to fit (a cap in bytes, fewer plays, shorter texts)
+      is the implementer's design.
 15. **Nothing local-only leaves.** No link frame, tool answer or log of the service or the link contains the name,
     id or address of a play whose source may not leave. Such a play is still listed, without its name, and can be
     corrected by id.
@@ -383,3 +397,44 @@ Results:
   `test_history_correct_on_a_local_only_play_names_nothing` passes there: that path was already right.
 - **Control**: a throwaway repair on a scratch copy of `2f40b02`, not committed (the damaged file renamed aside at
   launch; `taste.correct` over the link limited to artists with a chosen play that may leave), passed all 39.
+
+### 2026-12-10, acceptance author: strengthening (source: independent review 2026-12-10)
+
+The independent review of the implementation (`feat/o19h` at `1be8781`) found that a full history can be too large
+for the link to send, and that one unencodable character in the stored file stops the history. No criterion is
+weakened and no existing check is changed. The new checks are in `tests/test_listening_o19h_oracles.py`, under
+"STRENGTHENING 2026-12-10".
+
+1. **A full history of long multibyte names does not fit a link frame (new criterion 14a).**
+   - The gap: no check filled the history, and every fixture name was short ASCII. Names are capped in characters,
+     so their size in bytes was never bounded.
+   - The original failure on `1be8781`: after 1100 plays with CJK and emoji names (400 from a station with a long
+     name, 700 chosen), `history {}`, `history {limit: 1000}` and `taste {}` over the link each answer
+     `ok: false`, "Listening response is too large". A stored history of 1000 plays with 5000-character names
+     loads as it is and fails the same three requests.
+   - The checks: `HeavyNames.test_a_full_history_of_long_multibyte_names_fits_a_link_frame` (the normal record
+     path; names of 200 and 5000 characters by turns) and
+     `HeavyNames.test_a_stored_history_of_very_long_names_fits_a_link_frame`. Both measure every frame the real
+     link sends to the O18M fake service. `HeavyNames.test_the_frame_limit_is_o18ms` is an oracle self-test: the
+     limit measured against is `link_protocol.MAX_FRAME`, 1,048,576.
+   - The stored-history checks find the history file and its record keys as `DamagedHistory` finds the file (by a
+     play's id, name, artist and time in a JSON document); another format needs the oracle revised.
+2. **A lone surrogate in a stored play stops the history (new criterion 9b).**
+   - The gap: criterion 9a's kinds of damage were all files that cannot be read as a history. A file that reads
+     well but holds text that cannot be written again was not covered.
+   - The original failure on `1be8781`: with `\ud800` in a stored play's name the session starts, but the next
+     play raises `UnicodeEncodeError` (the history cannot be saved); with it in a stored artist the launch itself
+     raises `UnicodeEncodeError`.
+   - The check: `LoneSurrogate.test_a_lone_surrogate_in_a_stored_play_does_not_stop_history`, for a name and for
+     an artist.
+
+Results (the oracle file run with `scripts/listening-dev.sh test test_listening_o19h_oracles` on scratch copies):
+
+- **On `1be8781`**: 43 tests, 8 failures, no errors. The 39 earlier tests and the self-test pass. The failures are
+  the three requests in each of the two `HeavyNames` checks and both fields of `LoneSurrogate`. A small request
+  after the refused ones is answered: the link keeps running.
+- **On `main` (`00d09e4`, before O19H)**: 43 tests; the five oracle self-tests pass, every product check fails as
+  not implemented (the session has no `history.list`), no errors.
+- **Control**: on `1be8781` the same link checks pass on histories that fit (63 recorded plays with 150-character
+  multibyte names and a local-only stream; a stored history of 302 plays with 100-character names). No repaired
+  implementation was built for this revision.
