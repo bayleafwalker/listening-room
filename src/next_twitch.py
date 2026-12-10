@@ -31,18 +31,22 @@ def build_follows(dialog):
 def review_follows(dialog):
     profile = dialog.follow_name.get_text().strip()
     if not profile:
-        dialog.connection_notice.set_subtitle('Enter your Twitch name to review who you follow.')
+        dialog.fail('Enter your Twitch name to review who you follow.', dialog.follow_style)
         return
     style = 'asmr' if dialog.follow_style.get_selected() == 1 else 'music'
+    dialog.follow_style.remove_css_class('error')
+    dialog.follow_style.set_subtitle('')
     dialog.connection_notice.set_subtitle('Reading Twitch follows…')
 
     def show(result):
         if result.get('status') != 'follows':
-            dialog.connection_notice.set_subtitle(result.get('message') or 'Twitch follows could not be read.')
+            dialog.fail(result.get('message') or 'Twitch follows could not be read.', dialog.follow_style)
             return
         dialog.connection_notice.set_subtitle('')
         follows_dialog(dialog, result, style)
+    dialog.pressed = dialog.follow_style       # its Review button was pressed
     dialog.run(lambda: twitch_channels.import_following(profile), show, dialog.connection_notice)
+    dialog.pressed = None
 
 def follows_dialog(dialog, result, style):
     """The follows to tick, as a page pushed inside Preferences."""
@@ -72,7 +76,7 @@ def follows_dialog(dialog, result, style):
             picked = [login for check, login in checks if check.get_active()]
             twitch_channels.save_preferences(style, list(dict.fromkeys(existing + picked)), twitch_channels.excluded_channels())
         except (OSError, ValueError) as error:
-            dialog.connection_notice.set_subtitle(str(error))
+            dialog.fail(error)
             return
         for key, row in dialog.channel_rows.items():
             row.set_text(' '.join(twitch_channels.excluded_channels() if key == 'excluded' else twitch_channels.curated_channels(key)))

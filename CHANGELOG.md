@@ -5,6 +5,25 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Jellyfin Quick Connect sign-in, for accounts that sign in through SSO and so have no Jellyfin password (JQC).
+  Preferences > Connections > Jellyfin > **Get a code** shows a short code and where to enter it in Jellyfin
+  (your profile > Quick Connect). The app waits for up to five minutes without blocking the window; Cancel, leaving
+  the page or closing Preferences stops the wait. Once approved, the access token goes to the private token file
+  (mode 0600, never `connections.json`), the account is saved and the library check runs.
+- A server address may be typed as a bare host or `host:port`; it is saved as `https://`. HTTP is never guessed.
+  When such an address cannot be reached, the error says HTTPS was assumed and to type `http://` if the server
+  has none.
+
+### Changed
+- Connection pages are never silent. A failed Save, Test, Jellyfin sign-in, Twitch sign-in step, saved sign-in
+  check or lighting link is said beside the button that was pressed and as a toast, not only in the Status row at
+  the bottom. A password sign-in that Jellyfin answers with HTTP 500 (its answer for an unknown account) now says
+  the account or password was not accepted and that SSO accounts should use Quick Connect.
+- An invalid server address gets a message about what is wrong with it (wrong scheme, spaces, a user name or
+  password, a query), shown under the address field.
+- After a Jellyfin sign-in the library check runs by itself, so the connection reaches "Signed in · library ready".
+
 ## [2.14.0] - 2026-12-10
 
 ### Added
