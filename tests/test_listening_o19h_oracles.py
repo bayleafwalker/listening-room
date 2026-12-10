@@ -21,6 +21,10 @@ owner role); nothing here changes them. Everything runs on loopback (tests/netgu
 Revision 2026-12-09 (strengthening; source: independent review of feat/o19h 2f40b02): DamagedHistory (criterion 9a)
 and LocalOnlyOverTheLink (criterion 15) at the end of this file. Recorded in the plan's Acceptance revisions.
 
+Revision 2026-12-10 (strengthening; source: independent review of feat/o19h 1be8781): HeavyNames (criteria 11 and 14:
+a full history of long multibyte names, recorded or stored, still fits a link frame) and LoneSurrogate (criteria 9
+and 9a) after those. Recorded in the plan's Acceptance revisions.
+
 The room rule of criterion 2 and criteria 16-17 are the probe's (tests/probes/listening-o19h-acceptance.py); criterion
 19 is the integration owner's full run.
 
@@ -1302,6 +1306,317 @@ class LocalOnlyOverTheLink(LinkCase):
             self.assertEqual([e.get('name') for e in taste.get('from_chosen') or []], [CHOSEN[0]['name']])
         self.ask_ok('history', {})
         self.nothing_left()
+
+
+# ================================================================================================= STRENGTHENING 2026-12-10
+# Source: independent review of the implementation (feat/o19h at 1be8781), 2026-12-10. Recorded in the plan's
+# Acceptance revisions. No existing check is changed. The review's finding:
+#   * names are capped in characters, not bytes. 1000 plays whose name, artist and station are 200 CJK characters
+#     (3 bytes each in UTF-8) make a `history` answer of about 2 MB and a `taste` answer of about 1.3 MB; the link's
+#     frame limit (MAX_FRAME in src/link_protocol.py) is 1,048,576 bytes, so the link cannot answer;
+#   * a stored history file whose strings are far longer than the cap (5000 characters) loads as it is and overflows
+#     the same way;
+#   * a lone surrogate ("\ud800") in a stored name cannot be written as UTF-8, so it must not stop later saves or
+#     answers.
+# Author-set numbers: LINK_FRAME 1,048,576 (O18M's limit; a larger MAX_FRAME needs the O18M bound revised first, not
+# this check loosened); HEAVY 1000 (the plan's retention floor and list_history's largest limit); RECENT 20 (a link
+# answer that cannot carry every play still carries the newest 20); CUT 16 (a name the link shortens keeps at least
+# its first 16 characters); LINK_S 20 (a link answer about a full history arrives within 20 s).
+LINK_FRAME, HEAVY, RECENT, CUT, LINK_S = 1024 * 1024, 1000, 20, 16, 20
+SCRIPTS = ('漢', '\U0001F3B5')          # a CJK character (3 bytes in UTF-8) and an emoji (4 bytes)
+LENGTHS = (200, 5000)                       # the reviewed cap, and far over any cap
+
+
+def heavy(n, length=None, salt=''):
+    """A distinct name of `length` multibyte characters (by default 200 or 5000, by turns)."""
+    length = length or LENGTHS[n % len(LENGTHS)]
+    return ('%04d%s ' % (n, salt) + SCRIPTS[n // 2 % len(SCRIPTS)] * length)[:length]
+
+
+def holding(directory, data):
+    return [path.name for path in Path(directory).rglob('*') if path.is_file() and data in path.read_bytes()]
+
+
+def same_or_cut(sent, kept):
+    """What the link sends for a text the session holds: the text, or its beginning (an ellipsis may end it)."""
+    if sent == kept:
+        return True
+    if not (isinstance(sent, str) and isinstance(kept, str)):
+        return False
+    stem = sent.rstrip('….')
+    return len(stem) >= min(CUT, len(kept)) and kept.startswith(stem)
+
+
+class Linked:
+    """The real desktop link between the O18M fake service and one Desk, in its own folder (LinkCase's fixture, for a
+    desk that the test prepared first)."""
+
+    def __init__(self, case, desk, directory):
+        self.case, self.desk = case, desk
+        directory.mkdir(mode=0o700)
+        token = 'desk-' + os.urandom(18).hex()
+        self.session = RealSession(directory, desk)
+        case.addCleanup(self.session.stop)
+        self.service = o18m.FakeLinkService(token)
+        case.addCleanup(self.service.stop)
+        self.link = o18m.RunningLink(directory, self.service.url, o18m.token_file(directory, token), self.session.path)
+        case.addCleanup(self.link.stop)
+        if not self.service.hello.wait(CONNECT_S):
+            case.fail('premise: the link connected: %s' % self.link.output()[-800:])
+
+    def ok(self, op, args):
+        """The result of an op that must succeed in frames of at most LINK_FRAME bytes of UTF-8 JSON."""
+        case, what = self.case, '%s %r' % (op, args)
+        if not o18m.wait_until(lambda: self.service.connections, CONNECT_S, .1):
+            case.fail('the link is not connected before %s (an earlier answer ended it?): %s' % (what, self.link.output()[-600:]))
+        seen = len(self.service.frames)
+        answer = self.service.request(op, args, timeout=LINK_S)
+        frames = list(self.service.frames[seen:])
+        sizes = [len(frame) for frame in frames]
+        case.assertTrue(all(size <= LINK_FRAME for size in sizes),
+                        '%s: the link sent a frame of %d bytes; a frame holds at most %d' % (what, max(sizes or [0]), LINK_FRAME))
+        if answer is None:
+            case.fail('%s: no answer over the link within %d s (an answer over %d bytes cannot be a frame): %s'
+                      % (what, LINK_S, LINK_FRAME, self.link.output()[-600:]))
+        if not answer.get('ok'):
+            case.fail((NOT_YET if op in NEW_LINK_OPS and 'nknown' in str(answer.get('error')) else '')
+                      + '%s: the link refused: %r' % (what, answer.get('error')))
+        for frame in frames:
+            try:
+                json.loads(frame.decode('utf-8'))
+            except ValueError as error:
+                case.fail('%s: a frame is not UTF-8 JSON (%s): %r' % (what, error, frame[:120]))
+        encoded = len(json.dumps(answer, ensure_ascii=False).encode('utf-8'))
+        case.assertLessEqual(encoded, LINK_FRAME, '%s: the answer is %d bytes of UTF-8 JSON' % (what, encoded))
+        return answer.get('result') or {}
+
+    def history(self, args):
+        """`history` succeeds, fits, and carries the newest plays as the session holds them."""
+        case = self.case
+        answer = self.desk.act('history.list', {'limit': HEAVY})
+        local, total = answer['plays'], answer.get('total')
+        result = self.ok('history', args)
+        sent = result.get('plays')
+        case.assertIsInstance(sent, list, 'history answers {plays, total}')
+        case.assertEqual(result.get('total'), total, 'total counts the kept plays, whatever fits the frame')
+        limit = args.get('limit', HEAVY)
+        case.assertLessEqual(len(sent), limit)
+        least = min(RECENT, limit, len(local))
+        case.assertGreaterEqual(len(sent), least, 'history %r carries at least the newest %d plays; it carries %d of %d'
+                                % (args, least, len(sent), len(local)))
+        case.assertEqual([p.get('id') for p in sent], [p['id'] for p in local[:len(sent)]],
+                         'the plays the link sends are the newest, newest first')
+        for play, kept in zip(sent, local):
+            case.assertEqual((play.get('mark'), play.get('time'), play.get('may_leave')),
+                             (kept['mark'], kept['time'], kept['may_leave']))
+            for field in ('name', 'artist', 'station'):
+                wanted = kept[field] if kept['may_leave'] else None
+                case.assertTrue(same_or_cut(play.get(field), wanted),
+                                'play %s: the link sends its %s whole or cut short, not %r for %r'
+                                % (kept['id'], field, str(play.get(field))[:40], str(wanted)[:40]))
+        return sent
+
+    def taste(self):
+        """`taste` succeeds, fits, and carries the newest of what the listener chose."""
+        case = self.case
+        local = self.desk.taste()
+        result = self.ok('taste', {})
+        case.assertEqual(result.get('counts'), local['counts'], 'counts are the session\'s')
+        chosen, artists = result.get('from_chosen'), result.get('artists')
+        case.assertIsInstance(chosen, list)
+        case.assertIsInstance(artists, list)
+        leaving = [entry for entry in local['from_chosen'] if entry.get('may_leave')]
+        least = min(RECENT, len(leaving))
+        case.assertGreaterEqual(len(chosen), least, 'taste carries at least the newest %d chosen items; it carries %d of %d'
+                                % (least, len(chosen), len(leaving)))
+        case.assertEqual([e.get('play') for e in chosen], [e['play'] for e in leaving[:len(chosen)]],
+                         'from_chosen over the link is the newest chosen items, newest first')
+        for entry, kept in zip(chosen, leaving):
+            for field in ('name', 'artist'):
+                case.assertTrue(same_or_cut(entry.get(field), kept[field]),
+                                'from_chosen: %s whole or cut short, not %r' % (field, str(entry.get(field))[:40]))
+        known = {artist['id'] for artist in local['artists']}
+        case.assertLessEqual({artist.get('id') for artist in artists}, known, 'the link invents no artist')
+        least = min(RECENT, len(known))
+        case.assertGreaterEqual(len(artists), least, 'taste carries at least %d artists; it carries %d of %d'
+                                % (least, len(artists), len(known)))
+        return result
+
+
+class HeavyCase(DeskCase):
+    def linked(self, desk, name='link'):
+        return Linked(self, desk, self.dir / name)
+
+    def launch(self, desk, what):
+        """A launch on the desk's folder: it must start and answer history.list, taste.list and the snapshot."""
+        try:
+            desk._open()
+            desk.settle()
+            snapshot = desk.controller.snapshot()
+            return desk.plays(), desk.taste(), snapshot
+        except AssertionError:
+            raise
+        except Exception as error:
+            self.fail('a launch on a history file with %s must start and answer history.list, taste.list and the '
+                      'snapshot: %s: %s' % (what, type(error).__name__, str(error)[:300]))
+
+    def stored(self, name, rewrite):
+        """A desk whose stored history the test rewrote while the session was closed: (desk, the bytes written).
+
+        The file's name and format are the implementer's, so the oracle finds them (as DamagedHistory does): the file
+        beside session.json that holds a play's id, a JSON document with one list of play records in time order, and
+        in a record the keys whose values are the play's id, name, artist and time. `rewrite(records, clone)` changes
+        the list in place; `clone(n, name, artist)` is a new record n minutes older than every seeded play, like a
+        seeded one in everything else (other identifiers made of hex digits are drawn afresh). A history stored
+        otherwise needs this oracle revised, not skipped."""
+        desk = self.new_desk(name)
+        desk.choose(track('h1', 'Seed piece one', 'Seed Singer'))
+        desk.choose(track('h2', 'Seed piece two', 'Seed Duo'))
+        seeds = desk.plays()
+        self.assertEqual(len(seeds), 2, 'premise: two chosen plays')
+        desk.controller.close()
+        files = [path for path in sorted(desk.directory.rglob('*'))
+                 if path.is_file() and path.name != 'session.json' and seeds[0]['id'].encode() in path.read_bytes()]
+        if len(files) != 1:
+            self.fail(NOT_YET + 'premise: one file beside session.json holds the play %s after the session closed: %r'
+                      % (seeds[0]['id'], [f.name for f in files]))
+        try:
+            document = json.loads(files[0].read_bytes())
+        except ValueError:
+            self.fail('premise: the history file is JSON; this oracle must be revised for another format')
+
+        def lists(value):
+            if isinstance(value, list):
+                yield value
+            for inner in (value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()):
+                yield from lists(inner)
+        found = [records for records in lists(document)
+                 if {seed['id'] for seed in seeds} <= {v for r in records if isinstance(r, dict) for v in r.values() if isinstance(v, str)}]
+        self.assertEqual(len(found), 1, 'premise: one list in the history file holds the play records')
+        records = found[0]
+        keys = {}
+        for field in ('id', 'name', 'artist', 'time'):
+            matching = [{key for key, value in record.items() if value == seed[field] and type(value) is type(seed[field])}
+                        for seed in seeds for record in records if seed['id'] in record.values()]
+            common = set.intersection(*matching)
+            self.assertEqual(len(common), 1, 'premise: one key of a stored play holds its %s: %r' % (field, sorted(common)))
+            keys[field] = common.pop()
+        template = records[0]
+        newest_first = records[0][keys['time']] > records[-1][keys['time']]
+        oldest = min(record[keys['time']] for record in records)
+
+        def clone(n, name, artist):
+            record = copy.deepcopy(template)
+            for key, value in template.items():
+                if isinstance(value, str) and re.fullmatch(r'[0-9a-f]{8,}', value):
+                    record[key] = os.urandom(len(value)).hex()[:len(value)]
+            record[keys['name']], record[keys['artist']], record[keys['time']] = name, artist, oldest - 60 * n
+            return record
+        rewrite(records, clone)
+        records.sort(key=lambda record: record[keys['time']], reverse=newest_first)
+        written = json.dumps(document).encode('ascii')      # \uXXXX escapes: valid JSON whatever the text
+        files[0].write_bytes(written)
+        return desk, written
+
+
+class HeavyNames(HeavyCase):
+    """Criteria 11 and 14 (revision 2026-12-10): a full history of the longest names still travels the link."""
+
+    def test_the_frame_limit_is_o18ms(self):
+        """ORACLE self-test: the limit these checks measure against is the link protocol's."""
+        import link_protocol
+        self.assertEqual(link_protocol.MAX_FRAME, LINK_FRAME)
+        self.assertTrue(same_or_cut('abc', 'abc') and same_or_cut(None, None) and same_or_cut('a' * 16 + '…', 'a' * 40))
+        self.assertFalse(same_or_cut('', 'a' * 40) or same_or_cut(None, 'abc') or same_or_cut('b' * 16, 'a' * 40))
+        self.assertEqual((len(heavy(1)), len(heavy(2)), len(heavy(3).encode())), (5000, 200, 4 * 5000 - 3 * 5))
+
+    def test_a_full_history_of_long_multibyte_names_fits_a_link_frame(self):
+        desk = self.desk
+        # A station with a long name plays 400 long-named pieces; then the listener picks 700 more, all different.
+        run = [track('hs%d' % n, heavy(n), heavy(n, salt='a')) for n in range(400)]
+        desk.library.return_value = copy.deepcopy(run)
+        recipe = dict(station_recipe('Heavy fixture'), name=heavy(0, 200))
+        desk.act('station.start', {'id': desk.act('station.save', {'station': recipe})['station']['id']})
+        for _ in run[1:]:
+            desk.track_ends()
+        for n in range(700):
+            desk.choose(track('hc%d' % n, heavy(n), heavy(n, salt='a')))
+        local = desk.act('history.list', {'limit': HEAVY})['plays']
+        self.assertGreaterEqual(len(local), HEAVY, 'premise: %d plays are kept' % HEAVY)
+        self.assertTrue(all(play['may_leave'] and play['name'] and play['artist'] and not play['name'].isascii()
+                            for play in local), 'premise: every play has a multibyte name and artist that may leave')
+        self.assertTrue(any(play['station'] and not play['station'].isascii() for play in local),
+                        'premise: the station plays carry the station\'s multibyte name')
+        self.assertEqual(local[0]['name'][:5], '0699 ', 'premise: the newest play is the last one chosen')
+        linked = self.linked(desk)
+        for args in ({}, {'limit': HEAVY}, {'limit': 5}):
+            with self.subTest(history=args):
+                sent = linked.history(args)
+                self.assertEqual(sent[0].get('name')[:5], '0699 ', 'the newest play leads the answer')
+        with self.subTest(taste=True):
+            linked.taste()
+        with self.subTest(after='the link still answers a small request'):
+            self.assertEqual(len(linked.history({'limit': 1})), 1)
+
+    def test_a_stored_history_of_very_long_names_fits_a_link_frame(self):
+        def rewrite(records, clone):
+            records.extend(clone(n + 1, heavy(n, 5000), heavy(n, 5000, salt='a')) for n in range(HEAVY))
+        desk, written = self.stored('long', rewrite)
+        plays, _, _ = self.launch(desk, '%d plays of 5000-character names' % HEAVY)
+        self.assertTrue(len(plays) >= HEAVY or holding(desk.directory, written),
+                        'the session kept %d of the file\'s %d plays and the file\'s bytes are in no file of the state '
+                        'folder' % (len(plays), HEAVY + 2))
+        linked = self.linked(desk)
+        for args in ({}, {'limit': HEAVY}):
+            with self.subTest(history=args):
+                linked.history(args)
+        with self.subTest(taste=True):
+            linked.taste()
+        with self.subTest(after='a new play is recorded and listed'):
+            desk.choose(CHOSEN[0])
+            self.assertEqual(linked.history({'limit': 1})[0].get('name'), CHOSEN[0]['name'])
+
+
+class LoneSurrogate(HeavyCase):
+    """Criteria 9 and 9a (revision 2026-12-10): text in a stored history that cannot be written as UTF-8 (a lone
+    surrogate) costs neither the launch nor any later save or answer. Whether the session sets the file aside, drops
+    the text or repairs it is the implementer's design."""
+
+    def test_a_lone_surrogate_in_a_stored_play_does_not_stop_history(self):
+        for field in ('name', 'artist'):
+            with self.subTest(field=field):
+                def rewrite(records, clone, field=field):
+                    text = {'name': 'Seed piece zero', 'artist': 'Seed Trio'}
+                    text[field] = 'Lone \ud800 surrogate'
+                    records.append(clone(1, text['name'], text['artist']))
+                desk, written = self.stored('surrogate-' + field, rewrite)
+                self.assertIn(b'\\ud800', written, 'premise: the file holds the lone surrogate as a JSON escape')
+                what = 'a lone surrogate in a play\'s ' + field
+                plays, taste, snapshot = self.launch(desk, what)
+                self.assertTrue({'Seed piece one', 'Seed piece two'} <= {play['name'] for play in plays}
+                                or holding(desk.directory, written),
+                                'the sound plays of the file are not in the history and its bytes are in no file')
+                try:
+                    desk.choose(CHOSEN[1])
+                    desk.act('history.correct', {'id': desk.play_named(CHOSEN[1]['name'])['id'], 'mark': 'someone_else'})
+                    desk.restart()
+                except AssertionError:
+                    raise
+                except Exception as error:
+                    self.fail('after %s, a play, a correction and a restart: %s: %s' % (what, type(error).__name__, str(error)[:300]))
+                self.assertEqual(desk.play_named(CHOSEN[1]['name'])['mark'], 'someone_else',
+                                 'the play and its correction made after the launch are there at the next one')
+                desk.controller.close()
+                plays, taste, snapshot = self.launch(desk, what + ' (the launch after)')
+                self.assertIn(CHOSEN[1]['name'], [play['name'] for play in plays])
+                for label, value in (('history.list', plays), ('taste.list', taste), ('the snapshot', snapshot)):
+                    try:
+                        json.dumps(value, ensure_ascii=False, default=str).encode('utf-8')
+                    except UnicodeEncodeError as error:
+                        self.fail('%s carries text that is not UTF-8: %s' % (label, error))
+                linked = self.linked(desk, 'link-' + field)
+                linked.history({})
+                linked.taste()
 
 
 # ================================================================================================= F. documentation
