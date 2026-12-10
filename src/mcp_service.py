@@ -260,7 +260,13 @@ def _ask(context, target, op, args, keys):
     result = answer.get('result')
     if not answer.get('ok') or not isinstance(result, dict):
         raise ToolError('desktop:%s did not answer %s: %s' % (link.session, op, str(answer.get('error') or 'refused')[:300]))
-    return dict({'target': target}, **{key: result.get(key) for key in keys})
+    shown = dict({'target': target}, **{key: result.get(key) for key in keys})
+    # The same bound as the desktop's, whatever it sent: each list fits its share of one frame, and says so if cut.
+    lists = [key for key in keys if isinstance(shown.get(key), list)]
+    for key in lists:
+        shown[key], cut = play_history.fit(shown[key], play_history.LINK_BYTES // len(lists))
+        shown['truncated'] = bool(shown.get('truncated')) or cut
+    return shown
 
 
 def list_history(context, arguments):
@@ -269,11 +275,11 @@ def list_history(context, arguments):
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int)
                               or not 1 <= limit <= play_history.LINK_PLAYS):
         raise ToolError('limit is a whole number from 1 to %d' % play_history.LINK_PLAYS)
-    return _ask(context, target, 'history', {} if limit is None else {'limit': limit}, ('plays', 'total'))
+    return _ask(context, target, 'history', {} if limit is None else {'limit': limit}, ('plays', 'total', 'truncated'))
 
 
 def list_taste(context, arguments):
-    return _ask(context, _target(context, arguments), 'taste', {}, ('artists', 'from_chosen', 'counts'))
+    return _ask(context, _target(context, arguments), 'taste', {}, ('artists', 'from_chosen', 'counts', 'truncated'))
 
 
 def correct_history(context, arguments):
@@ -507,11 +513,13 @@ TOOLS = {tool.name: tool for tool in (
          'picked it: chosen (the listener named the item), station (a station or a room picked it) or someone_else '
          '(it arrived over MCP, or follows such a play). A play from a source that may not leave the desktop is listed '
          'without its name. Answers the newest `limit` plays, 1000 when no limit is given and never more; `total` counts '
-         'every kept play. Starts nothing.',
+         'every kept play. An answer is also bounded in size: `truncated` is true when fewer plays than asked for '
+         'fitted. Starts nothing.',
          {'target': TARGET_PROPERTY, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': play_history.LINK_PLAYS,
                                                'default': play_history.LINK_PLAYS}}, ('target',), list_history),
     Tool('list_taste', 'read', 'The taste a granted desktop session takes from its chosen plays only: the artists the '
-         'listener chose (with removed ones), the "From what I chose" items, and the number of plays under each mark.',
+         'listener chose (with removed ones), the "From what I chose" items, and the number of plays under each mark. An answer is bounded in size: '
+         '`truncated` is true when some rows did not fit.',
          {'target': TARGET_PROPERTY}, ('target',), list_taste),
     Tool('correct_history', 'configure', 'Correct who picked one play on a granted desktop session. The correction is '
          'recorded under this client\'s name and the listener can reverse it. Deletes nothing.',

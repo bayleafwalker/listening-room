@@ -416,7 +416,7 @@ Over MCP, four tools reach a desktop the token names:
 
 | Tool | Grant | What it does |
 |---|---|---|
-| `list_history` | `read` | the plays, newest first, each with its mark; 1000 at most per call |
+| `list_history` | `read` | the plays, newest first, each with its mark; 1000 at most per call, fewer with `truncated: true` when they would not fit one answer |
 | `list_taste` | `read` | the chosen artists, From what I chose, and the count under each mark |
 | `correct_history` | `configure` | changes one play's mark; recorded under the client's name |
 | `correct_taste` | `configure` | removes an artist from the taste, or restores it |

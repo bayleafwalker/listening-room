@@ -32,7 +32,9 @@ PLAY_FIELDS = ('id', 'time', 'mark', 'attributed', 'corrected', 'corrected_by', 
                'may_leave', 'migrated')
 
 
-LINK_PLAYS = 1000         # the most plays one link answer carries (about 300 KB; a link frame holds 1 MiB)
+LINK_PLAYS = 1000         # the most plays one link answer carries
+LINK_BYTES = 768 * 1024   # and the most bytes, as the link encodes them: a link frame holds 1 MiB
+TEXT = 200                # the most characters of a name, an artist or a station
 FILE = 'play-history.json'
 log = logging.getLogger('listening-history')
 
@@ -41,13 +43,39 @@ class HistoryError(ValueError):
     pass
 
 
-def _text(value, limit=200):
-    return ' '.join(value.split())[:limit] if isinstance(value, str) and value.strip() else None
+def _text(value, limit=TEXT):
+    return ' '.join(value.split())[:limit] if isinstance(value, str) and value.strip() and _encodes(value) else None
+
+
+def _encodes(value):
+    """Whether text can be written and sent: a lone surrogate cannot be encoded as UTF-8."""
+    try:
+        value.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def encoded(value):
+    """The bytes a value takes in a link frame (link_protocol.text encodes the same way)."""
+    return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode('utf-8'))
+
+
+def fit(rows, budget):
+    """(the leading rows whose encoding fits `budget` bytes, whether any were left out)."""
+    used, kept = 2, []
+    for row in rows:
+        used += encoded(row) + 2
+        if used > budget:
+            return kept, True
+        kept.append(row)
+    return kept, False
 
 
 def client_name(value):
     """A client's name as a play may carry it: printable text of 1 to 64 characters, or None."""
-    return value if isinstance(value, str) and 1 <= len(value) <= 64 and value.isprintable() and value.strip() else None
+    return value if (isinstance(value, str) and 1 <= len(value) <= 64 and value.isprintable() and value.strip()
+                     and _encodes(value)) else None
 
 
 def describe(music, may_leave):
@@ -74,15 +102,22 @@ def public(play, leaving=False):
     return shown
 
 
+STORED = PLAY_FIELDS + ('item',)
+
+
 def _valid(play):
-    """Whether a stored play has every field with its type: one odd value would otherwise break every answer."""
-    def text(key, required=False):
-        return isinstance(play.get(key), str) or (play.get(key) is None and not required)
-    return (isinstance(play, dict) and text('id', True) and 0 < len(play['id']) <= 100
+    """Whether a stored play has every field with the type and the length a recorded play has: one odd value would
+    otherwise break every answer, or make one too large to send."""
+    def text(key, limit, required=False):
+        value = play.get(key)
+        return (value is None and not required) or (isinstance(value, str) and 0 < len(value) <= limit and _encodes(value))
+    def name(key):
+        return play.get(key) is None or client_name(play.get(key)) is not None
+    return (isinstance(play, dict) and text('id', 100, True)
             and play.get('mark') in MARKS and play.get('attributed') in MARKS
             and isinstance(play.get('time'), (int, float)) and not isinstance(play.get('time'), bool)
-            and play['time'] == play['time'] and abs(play['time']) != float('inf')
-            and all(text(key) for key in ('corrected_by', 'by', 'name', 'artist', 'station', 'item'))
+            and play['time'] == play['time'] and abs(play['time']) < 1e12
+            and all(text(key, TEXT) for key in ('name', 'artist', 'station', 'item')) and name('by') and name('corrected_by')
             and all(isinstance(play.get(key), bool) for key in ('corrected', 'may_leave', 'migrated'))
             and play['corrected'] == (play['mark'] != play['attributed']))
 
@@ -121,7 +156,12 @@ def load(directory, legacy_station_history=None, may_leave=lambda track: False):
     except FileNotFoundError:
         history = History(None, legacy_station_history, may_leave)
         history.path = path
-        history.save()
+        try:
+            history.save()
+        except OSError as error:      # a state directory that cannot be written must not stop the app starting
+            log.error('%s cannot be written (%s); the play history will not be saved this run',
+                      path, error.strerror or error.__class__.__name__)
+            history.writable = False
         return history
     except (OSError, ValueError, RecursionError):
         stored = None
@@ -148,15 +188,27 @@ class History:
             self._migrate(legacy_station_history, may_leave)
         else:
             plays = stored.get('plays') if isinstance(stored.get('plays'), list) else []
-            self.plays = [play for play in plays if _valid(play)]
-            self.dropped = len(plays) - len(self.plays)
+            # `dropped` counts everything read that a save would not write back as it was: the caller keeps a copy.
+            for play in plays:
+                if _valid(play):
+                    self.plays.append({key: play.get(key) for key in STORED})
+                self.dropped += not _valid(play) or bool(set(play) - set(STORED))
             removed = stored.get('removed') if isinstance(stored.get('removed'), dict) else {}
             for key, value in removed.items():
                 value = {'name': value} if isinstance(value, str) else value
-                if isinstance(key, str) and isinstance(value, dict) and isinstance(value.get('name'), str):
-                    self.removed[key] = {'name': value['name'], 'by': client_name(value.get('by'))}
-            if isinstance(stored.get('salt'), str) and stored['salt']:
-                self.salt = stored['salt'][:64]
+                name = value.get('name') if isinstance(value, dict) else None
+                by = value.get('by') if isinstance(value, dict) else None
+                if not (isinstance(name, str) and name == _text(name)):
+                    self.dropped += 1
+                    continue
+                self.dropped += key != name.casefold() or bool(set(value) - {'name', 'by'}) or by != client_name(by)
+                self.removed[name.casefold()] = {'name': name, 'by': client_name(by)}   # keyed as a correction keys it
+            if 'salt' in stored:
+                salt = stored['salt']
+                if isinstance(salt, str) and 0 < len(salt) <= 64 and _encodes(salt):
+                    self.salt = salt
+                else:
+                    self.dropped += 1
 
     def artist_id(self, name):
         return 'artist-' + hashlib.sha256((self.salt + name.casefold()).encode()).hexdigest()[:16]

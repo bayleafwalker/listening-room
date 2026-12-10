@@ -26,7 +26,9 @@ All notable changes are recorded here. The format follows
 - A `play-history.json` that cannot be read is never overwritten: it is set aside as `play-history.json.bad-…`
   (and logged), and the history starts empty. Each save is flushed to disk before it replaces the file.
   `list_history` answers the newest 1000 plays at most, and a taste correction over the link reaches only artists
-  the link may name.
+  the link may name. `list_history` and `list_taste` are also bounded in size (768 KiB as sent): an answer carries
+  `truncated: true` when some rows did not fit. A stored play or removed artist with text longer than a recorded
+  one could have, or text that cannot be encoded, is not loaded; a copy of the file as it was is kept beside it.
 - The session answers `history.list`, `history.correct`, `taste.list` and `taste.correct`, and
   `listening-roomctl inspect` reports `history` (the number of plays and the newest chosen items).
 

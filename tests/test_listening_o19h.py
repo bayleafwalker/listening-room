@@ -313,6 +313,14 @@ class Storage(unittest.TestCase):
             with self.assertRaises(room_session.SessionError, msg=limit):
                 controller.dispatch('history.list', {'limit': limit})
 
+    def test_a_directory_that_cannot_be_written_does_not_stop_the_start(self):
+        with mock.patch('tempfile.mkstemp', side_effect=PermissionError(13, 'denied')), \
+                self.assertLogs('listening-history', 'ERROR'):
+            history = play_history.load(self.dir, self.legacy, lambda item: True)
+        self.assertEqual((len(history.plays), history.writable), (1, False))
+        history.save()
+        self.assertFalse(self.path.exists())
+
     def test_a_save_is_flushed_before_it_replaces_the_file(self):
         history = play_history.load(self.dir)
         order = []
@@ -366,12 +374,108 @@ class LinkLimits(unittest.TestCase):
                            'someone_else', float(n), by='c' * 64)
         ok, answer = self.desktop.handle('history', {})
         self.assertTrue(ok)
-        self.assertEqual((len(answer['plays']), answer['total']), (play_history.LINK_PLAYS, play_history.MAX_PLAYS))
+        self.assertEqual((answer['total'], answer['truncated']), (play_history.MAX_PLAYS, True))
+        self.assertTrue(500 < len(answer['plays']) <= play_history.LINK_PLAYS)
         frame = link_protocol.text({'type': 'response', 'id': 'q1', 'ok': True, 'result': answer}, mask=True)
         self.assertLess(len(frame), link_protocol.MAX_FRAME, 'the worst-case answer fits a link frame')
         self.assertFalse(self.desktop.handle('history', {'limit': play_history.LINK_PLAYS + 1})[0])
         schema = mcp_service.TOOLS['list_history'].listing['inputSchema']['properties']['limit']
         self.assertEqual((schema['maximum'], schema['default']), (play_history.LINK_PLAYS, play_history.LINK_PLAYS))
+
+
+class Bounds(unittest.TestCase):
+    """The re-review: answers are bounded in bytes, and a stored file is held to the limits a recorded play has."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.dir = Path(self.temp.name)
+        self.path = self.dir / play_history.FILE
+
+    def play(self, n, **changes):
+        return dict({'id': '%016x' % n, 'time': 1000. + n, 'mark': 'chosen', 'attributed': 'chosen', 'corrected': False,
+                     'corrected_by': None, 'by': None, 'name': 'n', 'artist': 'a%d' % n, 'station': None,
+                     'may_leave': True, 'migrated': False, 'item': str(n)}, **changes)
+
+    def stored(self, plays=(), raw=None, **more):
+        self.path.write_text(raw if raw is not None else json.dumps(dict({'version': 1, 'plays': list(plays), 'removed': {}}, **more)))
+        for path in self.dir.iterdir():
+            if '.bad-' in path.name:
+                path.unlink()
+        with self.assertLogs('listening-history', 'WARNING'):
+            return play_history.load(self.dir)
+
+    def kept(self):
+        return [path for path in self.dir.iterdir() if '.bad-' in path.name]
+
+    def frames(self, history):
+        """The link's two list answers for a history, as response frames."""
+        for op in ('history', 'taste'):
+            action, args, shape = desktop_link.history_request(op, {})
+            answer = shape(history.listing(args['limit'], leaving=True) if op == 'history' else history.taste(True))
+            yield op, answer, len(link_protocol.text({'type': 'response', 'id': 'q1', 'ok': True, 'result': answer}, mask=True))
+
+    def test_multibyte_answers_fit_a_frame_and_say_they_were_cut(self):
+        history = play_history.History({})
+        for n in range(1000):
+            history.record(play_history.describe({'reference': {'id': n, 'provider': 'jellyfin', 'name': '漢' * 300, 'artist': '字%d' % n + '字' * 300},
+                                                  'station': {'name': '局' * 300}}, True), 'chosen', 1000. + n)
+        for op, answer, size in self.frames(history):
+            self.assertLess(size, link_protocol.MAX_FRAME, op)
+            self.assertIs(answer['truncated'], True, op)
+        plays = dict((op, answer) for op, answer, _ in self.frames(history))['history']['plays']
+        self.assertEqual(plays[0]['id'], history.plays[-1]['id'], 'the newest plays are the ones kept')
+        self.assertEqual(dict((op, a) for op, a, _ in self.frames(history))['history']['total'], 1000)
+        small = play_history.History({})
+        small.record(play_history.describe({'reference': {'id': 1, 'name': 'One', 'artist': 'A'}}, True), 'chosen', 1.)
+        self.assertEqual([answer['truncated'] for _, answer, _ in self.frames(small)], [False, False])
+
+    def test_the_service_holds_the_same_bound(self):
+        wide = [{'id': str(n), 'name': '漢' * 200, 'artist': '字' * 200, 'station': '局' * 200} for n in range(1000)]
+        class Link:
+            session = 'main'
+            def request(self, op, args):
+                return {'ok': True, 'result': {'plays': wide, 'total': 1000, 'artists': wide, 'from_chosen': wide, 'counts': {}}}
+        with mock.patch.object(mcp_service, '_desktop', return_value=Link()):
+            for op, keys in (('history', ('plays', 'total', 'truncated')), ('taste', ('artists', 'from_chosen', 'counts', 'truncated'))):
+                shown = mcp_service._ask(None, 'desktop:main', op, {}, keys)
+                self.assertLess(play_history.encoded(shown), play_history.LINK_BYTES + 1024, op)
+                self.assertIs(shown['truncated'], True, op)
+
+    def test_a_stored_play_is_held_to_the_limits_of_a_recorded_one(self):
+        odd = [self.play(1, name='x' * 5000), self.play(2, artist='y' * 201), self.play(3, station='z' * 201),
+               self.play(4, by='b' * 65), self.play(5, mark='station', corrected=True, corrected_by='c' * 65),
+               self.play(6, item='i' * 201), self.play(7, id='d' * 101), self.play(8, time=10 ** 400)]
+        history = self.stored([self.play(0)] + odd)
+        self.assertEqual([play['id'] for play in history.plays], [self.play(0)['id']])
+        self.assertEqual((history.dropped, len(self.kept())), (len(odd), 1))
+
+    def test_text_that_cannot_be_encoded_is_not_loaded(self):
+        whole = json.dumps({'version': 1, 'plays': [self.play(1), self.play(2, name='BAD'), self.play(3, artist='BAD')],
+                            'removed': {'bad': {'name': 'BAD'}}, 'salt': 'BAD'}).replace('BAD', '\\ud800')
+        history = self.stored(raw=whole)
+        self.assertEqual(len(history.plays), 1)
+        self.assertEqual((history.removed, history.dropped, len(self.kept())), ({}, 4, 1))
+        history.taste(), history.save()
+        link_protocol.text({'result': history.listing(5, True)}, mask=False)
+        self.assertEqual(len(play_history.load(self.dir).plays), 1)
+        self.assertIsNone(play_history.describe({'reference': {'id': 1, 'name': '\ud800'}}, True)['name'])
+        self.assertIsNone(play_history.client_name('\ud800'))
+
+    def test_removed_entries_that_are_dropped_or_rekeyed_keep_a_copy(self):
+        history = self.stored(removed={'foo': {'name': 'Bar', 'by': 'curator'}, 'q': 7, 'z': {'name': 3}, 'k': [1],
+                                       'long': {'name': 'n' * 201}, 'who': {'name': 'Who', 'by': 5}})
+        self.assertEqual(history.removed, {'bar': {'name': 'Bar', 'by': 'curator'}, 'who': {'name': 'Who', 'by': None}})
+        self.assertEqual((history.dropped, len(self.kept())), (6, 1))
+        bar = next(row for row in history.taste()['artists'] if row['name'] == 'Bar')
+        self.assertTrue(bar['removed'])
+        history.correct_taste(bar['id'], False)
+        self.assertNotIn('bar', history.removed, 'an entry stored under another key can be restored')
+
+    def test_extra_keys_in_a_play_are_not_written_back(self):
+        history = self.stored([self.play(1, extra=[[[[1]]]])])
+        self.assertEqual((len(history.plays), history.dropped, len(self.kept())), (1, 1, 1))
+        self.assertNotIn('extra', history.plays[0])
 
 
 class Words(unittest.TestCase):
