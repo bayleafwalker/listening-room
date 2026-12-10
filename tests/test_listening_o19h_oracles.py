@@ -1636,9 +1636,13 @@ class Documentation(unittest.TestCase):
         text = (ROOT / 'CHANGELOG.md').read_text()
         parts = re.split(r'(?m)^## \[([^\]]+)\][^\n]*\n', text)
         order, sections = parts[1::2], dict(zip(parts[1::2], parts[2::2]))
-        counted = [sections['Unreleased']] if 'Unreleased' in sections else []
-        if '2.11.0' in order and order.index('2.11.0') > 0 and order[order.index('2.11.0') - 1] != 'Unreleased':
-            counted.append(sections[order[order.index('2.11.0') - 1]])
+        # Revision at release (2026-12-10): the entry is under [Unreleased] or the release that ships it. The original
+        # counted only the release directly above 2.11.0, which became 2.12.0 once 2.12.0/2.13.x shipped before O19H,
+        # so it would have failed at the 2.14.0 release with the entry present. Now any release from 2.14.0 on counts.
+        def shipped(name):
+            m = re.match(r'(\d+)\.(\d+)\.(\d+)$', name)
+            return bool(m) and tuple(map(int, m.groups())) >= (2, 14, 0)
+        counted = [sections[name] for name in order if name == 'Unreleased' or shipped(name)]
         self.assertTrue(any(re.search(r'(?i)history', s) and re.search(r'(?i)someone else', s) and re.search(r'(?i)correct', s)
                             for s in counted),
                         NOT_YET + 'CHANGELOG [Unreleased] or the first release after 2.11.0 describes the history marks and '

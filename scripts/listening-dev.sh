@@ -91,10 +91,10 @@ case "${1:-}" in
       case "$name" in ''|'#'*) continue ;; esac
       if ((${#names[@]})) && [[ " ${names[*]} " != *" $name "* ]]; then continue; fi
       mkdir -p "$out/$name"
-      if [ "$evidence" != - ]; then gui "tests/probes/$evidence.py" --output "$out/$name" >"$out/$name/evidence.log" 2>&1 || true; fi
+      if [ "$evidence" != - ]; then gui "tests/probes/$evidence.py" --output "$out/$name" </dev/null >"$out/$name/evidence.log" 2>&1 || true; fi
       echo "== $name"
       rm -f "$out/$name"/*acceptance*.json
-      gui "tests/probes/$acceptance.py" --repo "$repo" --output "$out/$name" >"$out/$name/acceptance.log" 2>&1 || true
+      gui "tests/probes/$acceptance.py" --repo "$repo" --output "$out/$name" </dev/null >"$out/$name/acceptance.log" 2>&1 || true
       # The verdict compares check names, not counts: failures, known failures and vanished checks.
       in_shell python3 tests/probes/acceptance_verdict.py $record "$name" "$out/$name" || status=1
     done < tests/probes/acceptance.manifest
