@@ -122,7 +122,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "listening-hub";
-  version = "2.13.1";
+  version = "2.14.0";
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [

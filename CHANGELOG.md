@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-10
+
 ### Added
 - Play history with a mark for who picked each play (O19H,
   [the plan](docs/plans/listening-room-history.md)). **You chose** (`chosen`): you named the item, such as a library
