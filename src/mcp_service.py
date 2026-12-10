@@ -62,6 +62,7 @@ import urllib.request
 import link_protocol as protocol
 import mcp_public
 import mcp_store
+import play_history
 from mcp_store import GRANTS, StoreError
 import station_stream
 from station_stream import StreamError
@@ -249,6 +250,56 @@ def _scalar(value):
     return value is None or isinstance(value, (str, bool, int, float))
 
 
+def _ask(context, target, op, args, keys):
+    """One history op on the granted desktop (docs/plans/listening-room-history.md). Nothing is kept here: a
+    desktop that is off, or one that refuses the op (from before O19H), is an error result."""
+    if target.startswith('station:'):
+        raise ToolError('%s is unavailable for history: a station stream keeps no play history' % target)
+    link = _desktop(context, target)
+    answer = link.request(op, args)
+    result = answer.get('result')
+    if not answer.get('ok') or not isinstance(result, dict):
+        raise ToolError('desktop:%s did not answer %s: %s' % (link.session, op, str(answer.get('error') or 'refused')[:300]))
+    shown = dict({'target': target}, **{key: result.get(key) for key in keys})
+    # The same bound as the desktop's, whatever it sent: each list fits its share of one frame, and says so if cut.
+    lists = [key for key in keys if isinstance(shown.get(key), list)]
+    for key in lists:
+        shown[key], cut = play_history.fit(shown[key], play_history.LINK_BYTES // len(lists))
+        shown['truncated'] = bool(shown.get('truncated')) or cut
+    return shown
+
+
+def list_history(context, arguments):
+    target = _target(context, arguments)
+    limit = arguments.get('limit')
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int)
+                              or not 1 <= limit <= play_history.LINK_PLAYS):
+        raise ToolError('limit is a whole number from 1 to %d' % play_history.LINK_PLAYS)
+    return _ask(context, target, 'history', {} if limit is None else {'limit': limit}, ('plays', 'total', 'truncated'))
+
+
+def list_taste(context, arguments):
+    return _ask(context, _target(context, arguments), 'taste', {}, ('artists', 'from_chosen', 'counts', 'truncated'))
+
+
+def correct_history(context, arguments):
+    target = _target(context, arguments)
+    identity, mark = _text(arguments, 'id', limit=100), arguments.get('mark')
+    if not isinstance(mark, str) or mark not in play_history.MARKS:
+        raise ToolError('mark is one of ' + ', '.join(play_history.MARKS))
+    return _ask(context, target, 'history.correct', {'id': identity, 'mark': mark, 'client': context.entry.get('name')},
+                ('play',))
+
+
+def correct_taste(context, arguments):
+    target = _target(context, arguments)
+    identity, removed = _text(arguments, 'id', limit=100), arguments.get('removed')
+    if not isinstance(removed, bool):
+        raise ToolError('removed is true or false')
+    return _ask(context, target, 'taste.correct', {'id': identity, 'removed': removed, 'client': context.entry.get('name')},
+                ('artist',))
+
+
 def list_stations(context, arguments):
     return {'stations': [context.store.describe_station(s) for s in context.store.stations()]}
 
@@ -399,7 +450,8 @@ def play(context, arguments):
     if (station_id is None) == (room_id is None):
         raise ToolError('give station_id or room_id')
     definition = context.store.play_definition(station_id, room_id)
-    return _perform(context, _desktop(context, target), 'play', definition)
+    # The desktop records this play as someone else's, under this token's name. No tool argument sets `client`.
+    return _perform(context, _desktop(context, target), 'play', dict(definition, client=context.entry.get('name')))
 
 
 def transport(context, arguments):
@@ -457,6 +509,26 @@ TOOLS = {tool.name: tool for tool in (
           **STATION_OPTIONS},
          ('id',), update_station),
     Tool('delete_station', 'configure', 'Remove a saved station.', {'id': {'type': 'string'}}, ('id',), delete_station),
+    Tool('list_history', 'read', 'What a granted desktop session played, newest first. Each play has a mark for who '
+         'picked it: chosen (the listener named the item), station (a station or a room picked it) or someone_else '
+         '(it arrived over MCP, or follows such a play). A play from a source that may not leave the desktop is listed '
+         'without its name. Answers the newest `limit` plays, 1000 when no limit is given and never more; `total` counts '
+         'every kept play. An answer is also bounded in size: `truncated` is true when fewer plays than asked for '
+         'fitted. Starts nothing.',
+         {'target': TARGET_PROPERTY, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': play_history.LINK_PLAYS,
+                                               'default': play_history.LINK_PLAYS}}, ('target',), list_history),
+    Tool('list_taste', 'read', 'The taste a granted desktop session takes from its chosen plays only: the artists the '
+         'listener chose (with removed ones), the "From what I chose" items, and the number of plays under each mark. An answer is bounded in size: '
+         '`truncated` is true when some rows did not fit.',
+         {'target': TARGET_PROPERTY}, ('target',), list_taste),
+    Tool('correct_history', 'configure', 'Correct who picked one play on a granted desktop session. The correction is '
+         'recorded under this client\'s name and the listener can reverse it. Deletes nothing.',
+         {'target': TARGET_PROPERTY, 'id': {'type': 'string'}, 'mark': {'type': 'string', 'enum': list(play_history.MARKS)}},
+         ('target', 'id', 'mark'), correct_history),
+    Tool('correct_taste', 'configure', 'Remove an artist from a granted desktop session\'s taste (removed: true), or '
+         'restore it (removed: false). id is the artist\'s id from list_taste.',
+         {'target': TARGET_PROPERTY, 'id': {'type': 'string'}, 'removed': {'type': 'boolean'}},
+         ('target', 'id', 'removed'), correct_taste),
 )}
 assert all(tool.grant in GRANTS for tool in TOOLS.values())
 

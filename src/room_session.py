@@ -29,6 +29,7 @@ import mpv_ipc
 import room_catalogue
 import station_engine
 import metadata_store
+import play_history
 import presenter
 import room_arrival
 
@@ -698,6 +699,15 @@ class Controller:
         self.metadata_jobs = {}
         self.station_history = (stored.get('station_history') or [])[:20] if isinstance(stored, dict) else []
         self.station_memory = (stored.get('station_memory') or {}) if isinstance(stored, dict) and isinstance(stored.get('station_memory') or {}, dict) else {}
+        # Who picked each play (play_history): its own file, built once from the station history above.
+        self.history = play_history.load(self.directory, self.station_history,
+                                         lambda track: station_engine.may_leave({'reference': track}))
+        self.history_revision = 0
+        self.history_view = None   # what the snapshot shows of the history; rebuilt when it changes
+        # Whose run the music is. Neither is stored: a restart starts nothing by itself (Return and Resume add no
+        # play), so a restart ends a guest's run and the next start decides again.
+        self.guest_run = None      # {'by': client name or None} while the music is a run that came over the link
+        self.run_mark = 'station'  # the mark a queue's following items take in the listener's own run
         self._migrate_recipe_placement()
         self.recovery_blocked = False
         self.verified_units = []
@@ -940,6 +950,54 @@ class Controller:
                        'station_memory': self.station_memory, 'room_volume': self.room_volume,
                        'last_entered_at': self.last_entered_at,
                        'placement': {'chosen': self.placement_chosen, 'migrated': self.placement_migrated}})
+
+    def _history_changed(self):
+        """Called with the lock held, after the plays or the taste changed: on disk before the action answers."""
+        self.history_revision += 1
+        self.history_view = None
+        self.history.save()
+
+    def _history_view(self):
+        """The snapshot's `history`: the window draws History, the taste and "From what I chose" from it, so
+        showing them asks the session nothing."""
+        if self.history_view is None:
+            taste = self.history.taste()
+            self.history_view = {'revision': self.history_revision, 'total': len(self.history.plays),
+                                 'plays': self.history.listing(200)['plays'], 'artists': taste['artists'],
+                                 'from_chosen': taste['from_chosen'][:12], 'counts': taste['counts']}
+        return self.history_view
+
+    def _starter(self, args, recipe):
+        """Who picks the item this request starts (docs/plans/listening-room-history.md, Decisions 2 and 3):
+        None for no new play, else {'who': 'listener'|'guest'|'follow'|'queued', 'mark', 'by'}."""
+        if '_play' in args:
+            return args['_play']
+        if args.get('link') is True:
+            # Over the desktop link: someone else's, whatever else the request says.
+            return {'who': 'guest', 'by': play_history.client_name(args.get('client'))}
+        named = isinstance(args.get('music'), dict) and not (recipe.get('music') or {}).get('station')
+        # The listener named the item, or started a station or entered a room whose programme picks the music.
+        return {'who': 'listener', 'mark': 'chosen' if named else 'station'}
+
+    def _record_play(self, recipe, starter):
+        """Called with the lock held, when a start has committed and its music sounds."""
+        music = recipe.get('music') or {}
+        if not starter or music.get('source_id') in (None, 'none', 'silence') and not music.get('reference') and not music.get('url'):
+            return
+        by = None
+        if starter['who'] == 'guest':
+            self.guest_run, mark, by = {'by': starter.get('by')}, 'someone_else', starter.get('by')
+        elif starter['who'] == 'listener':
+            self.guest_run, mark = None, starter['mark']
+            self.run_mark = mark
+        elif starter['who'] == 'queued':     # an item the listener queued with Play next
+            mark = 'chosen'
+        elif self.guest_run:                 # what follows in a guest's run, whoever pressed Next
+            mark, by = 'someone_else', self.guest_run['by']
+        else:
+            mark = starter.get('mark') or self.run_mark
+        self.history.record(play_history.describe(music, station_engine.may_leave(music)), mark, self.clock(), by=by)
+        self._history_changed()
 
     def _migrate_recipe_placement(self):
         """Once, when no placement was ever chosen: the last room and saved rooms recorded while workspace 9
@@ -1200,6 +1258,7 @@ class Controller:
             snapshot = _copy({'active': self.active, 'last_session': self.last_session,
                           'variants': self._cached_file('room-variants.json', self.variants), 'layers': dict(self.live, speech=self._speech_layer()), 'settings': self.settings,
                           'recent': self.recent, 'resume_offer': self.resume_offer, 'entry': self.entry, 'video': self.video,
+                          'history': self._history_view(),
                           'transition': self.transition, 'errors': self.errors,
                           'media': self.media, 'audio_policy': self.policy_status,
                           'room_volume': self.room_volume, 'last_entered_at': self.last_entered_at,
@@ -1325,7 +1384,7 @@ class Controller:
                     recipe['music']['_station_continuation'] = True
                     recipe['music']['_station_reconnect'] = True
                     recipe['music']['position'] = 0
-                    self.enter({'recipe': recipe, '_automatic': True, '_request_generation': observed_generation})
+                    self.enter({'recipe': recipe, '_automatic': True, '_request_generation': observed_generation, '_play': None})
                     return
                 eof_identity = (layers.get('music', {}).get('source_id'),
                                 selected.get('queue_index', 0), repr(selected.get('reference')))
@@ -1485,11 +1544,12 @@ class Controller:
         # A room chosen by name (Rooms, the doorway, roomctl enter) rings its arrival chime, unless it is the room
         # already on Now; returning, resuming and a station's next track never do.
         chime = bool((args.get('room_id') or args.get('variant_id')) and not args.get('_automatic') and not same_room)
-        self.worker.submit(self._enter, recipe, source, generation, cancel, args.get('_program_next'), chime)
+        self.worker.submit(self._enter, recipe, source, generation, cancel, args.get('_program_next'), chime,
+                           self._starter(args, recipe))
         self._changed()
         return {'accepted': True, 'message': 'Entering ' + recipe['name'], 'id': generation}
 
-    def _enter(self, recipe, source, generation, cancel, program_next=None, chime=False):
+    def _enter(self, recipe, source, generation, cancel, program_next=None, chime=False, starter=None):
         strict_guard = None
         strict_started = False
         verified_file = None
@@ -1719,6 +1779,8 @@ class Controller:
                 self.last_entered_at = self.clock()
                 self.recent = [recipe['id']] + [r for r in self.recent if r != recipe['id']][:19]
                 self._persist()
+                if not reconnecting:
+                    self._record_play(recipe, starter)
                 if station and recipe['music'].get('reference'):
                     self._schedule_presenter(station, recipe['music']['reference'], generation, cancel)
             if chime and music_was_playing:
@@ -1766,7 +1828,7 @@ class Controller:
             if valid() and not strict_guard and not previous and self.active is None:
                 # From idle, each layer fails on its own: a room whose ambience or scene can start is entered
                 # with its music failure on the Music layer. Only a room where nothing starts fails as a whole.
-                self._enter_without_music(recipe, generation, cancel, valid, str(error))
+                self._enter_without_music(recipe, generation, cancel, valid, str(error), starter)
             if valid():
                 with self.lock:
                     self.errors['music'] = str(error)
@@ -1791,7 +1853,7 @@ class Controller:
                     pass
             self.refresh()
 
-    def _enter_without_music(self, recipe, generation, cancel, valid, music_error):
+    def _enter_without_music(self, recipe, generation, cancel, valid, music_error, starter=None):
         """Start the ambience and scene of a room whose music failed; commit the room when one of them
         plays. Returns whether the room was entered."""
         started, errors = [], {}
@@ -2379,7 +2441,7 @@ class Controller:
         if offer or (active and paused) or video_paused or presenter_paused:
             return self.resume()
         if active:
-            return self.enter({'recipe': active})
+            return self.enter({'recipe': active, '_play': None})
         raise SessionError('Choose a room first')
 
     def _layer_leaves_offer(self, name):
@@ -2540,7 +2602,7 @@ class Controller:
             else:
                 if not self.active:
                     raise SessionError('Choose a room first')
-                return self.enter({'recipe': self._capture()})
+                return self.enter({'recipe': self._capture(), '_play': None})
         elif name == 'picture' and action in ('still', 'motion'):
             if not self.active:
                 raise SessionError('Enter a room first')
@@ -2646,6 +2708,7 @@ class Controller:
             music = recipe['music']
             if self.program and music.get('station') and step > 0:
                 next_program = _copy(self.program)
+                queued = next_program.override is not None
                 item = next_program.next()
                 if not item:
                     self.errors['music'] = 'Station queue exhausted'
@@ -2655,7 +2718,8 @@ class Controller:
                              station=_copy(next_program.station))
                 music.pop('collection_reference', None)
                 return self.enter({'recipe': recipe, '_automatic': automatic, '_request_generation': expected_generation,
-                                   '_program_next': next_program})
+                                   '_program_next': next_program,
+                                   '_play': {'who': 'queued'} if queued else {'who': 'follow', 'mark': 'station'}})
             queue = music.get('queue') or []
             index = int(music.get('queue_index', 0)) + step
             if not 0 <= index < len(queue):
@@ -2665,7 +2729,9 @@ class Controller:
             music['collection_reference'] = parent_reference
             # Preparing a single track yields a one-item queue. Preserve the public
             # collection queue explicitly for subsequent Next/Previous operations.
-            result = self.enter({'recipe': recipe, '_automatic': automatic, '_request_generation': expected_generation})
+            # The next item of an album or queue belongs to the run it follows.
+            result = self.enter({'recipe': recipe, '_automatic': automatic, '_request_generation': expected_generation,
+                                 '_play': {'who': 'follow'}})
             return result
 
     @staticmethod
@@ -3334,6 +3400,42 @@ class Controller:
             self.program.hold = args['hold']
             return {'message': 'Mood held' if self.program.hold else 'Program arc resumed'}
 
+    @action('history.list')
+    def _act_history_list(self, args):
+        limit = args.get('limit')
+        if limit is not None and (not _is_number(limit) or not math.isfinite(limit) or limit < 0):
+            raise SessionError('history.list: limit must be a number, zero or more')
+        with self.lock:
+            answer = self.history.listing(limit, leaving=args.get('leaving') is True)
+            # An answer on its way over the link is bounded in bytes too: it must fit this socket and a link frame.
+            return _copy(play_history.bounded(answer, ('plays',)) if args.get('leaving') is True else answer)
+
+    @action('history.correct')
+    def _act_history_correct(self, args):
+        return self._correct_history(lambda: self.history.correct(
+            args.get('id'), args.get('mark'), args.get('client'), leaving=args.get('leaving') is True))
+
+    @action('taste.list')
+    def _act_taste_list(self, args):
+        with self.lock:
+            answer = self.history.taste(leaving=args.get('leaving') is True)
+            return _copy(play_history.bounded(answer, ('artists', 'from_chosen')) if args.get('leaving') is True else answer)
+
+    @action('taste.correct')
+    def _act_taste_correct(self, args):
+        return self._correct_history(lambda: self.history.correct_taste(
+            args.get('id'), args.get('removed'), args.get('client'), leaving=args.get('leaving') is True))
+
+    def _correct_history(self, change):
+        with self.lock:
+            try:
+                result = _copy(change())
+            except play_history.HistoryError as error:
+                raise SessionError(str(error)) from None
+            self._history_changed()
+        self._changed()
+        return result
+
     @action('station.start')
     def _act_station_start(self, args):
         return self._start_station(args, replay=False)
@@ -3368,7 +3470,7 @@ class Controller:
             if self.active:
                 source.setdefault('volume', self.active['music'].get('volume', 50))
                 source.setdefault('muted', self.active['music'].get('muted', False))
-            return self.enter({'music': source})
+            return self.enter({'music': source, 'link': args.get('link'), 'client': args.get('client')})
 
     @action('enter', args={'room_id': 'text', 'variant_id': 'text', 'recipe': 'object',
                            'music': 'object', 'atmosphere': 'object', 'picture': 'object'})
@@ -3379,7 +3481,7 @@ class Controller:
     def _act_return(self, args):
         if not self.last_session:
             raise SessionError('There is no previous room to return to')
-        return self.enter({'recipe': _copy(self.last_session)})
+        return self.enter({'recipe': _copy(self.last_session), '_play': None})
 
     @action('save', immediate=False, args={'music': 'object', 'atmosphere': 'object', 'picture': 'object'})
     def _act_save(self, args):

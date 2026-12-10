@@ -7,9 +7,13 @@ It is a client on both sides. It opens one outbound WebSocket to BASE_URL/deskto
 Authorization header, and it talks to the session through the session's own socket (session_client), whose
 peer-credential check is unchanged. It owns no listening socket.
 
-* The vocabulary is closed: it answers only `play`, `transport` (pause, resume, next, stop) and `status`. Any other
-  op gets ok:false and nothing reaches the session, so a compromised service cannot change settings or credentials,
-  open links or delete anything.
+* The vocabulary is closed: it answers only `play`, `transport` (pause, resume, next, stop), `status`, and the four
+  history ops `history`, `taste`, `history.correct` and `taste.correct` (docs/plans/listening-room-history.md). Any
+  other op gets ok:false and nothing reaches the session, so a compromised service cannot change settings or
+  credentials, open links or delete anything; no op deletes a play.
+* Whatever the service starts is recorded as someone else's play, whatever the request says.
+* History and taste leave with programme Decision 4 applied: a play from a local-only source keeps its id, time and
+  mark and loses its name, artist and station.
 * What it sends is a short summary (room, layer states, a library title), never a snapshot: no URL or id of a
   local-only source (YouTube, Twitch; Decision 4), no setting, no credential and no session error text.
 * It keeps retrying with jittered backoff (first retry within 2 s, doubling to 60 s, never more than once a second),
@@ -38,6 +42,7 @@ import urllib.parse
 import urllib.request
 
 import link_protocol as protocol
+import play_history
 import remote_sources
 import room_catalogue
 import session_client
@@ -144,7 +149,7 @@ class Desktop:
         """(ok, result or error text) for one request from the service."""
         args = args if isinstance(args, dict) else {}
         if op not in protocol.LINK_OPS:
-            return False, 'this desktop answers only play, transport and status'
+            return False, 'this desktop answers only play, transport, status, history, taste and their corrections'
         try:
             if op == 'status':
                 return True, self.fresh()
@@ -153,9 +158,13 @@ class Desktop:
                     return False, 'transport action is pause, resume, next or stop'
                 action, session_args = TRANSPORT[args['action']]
                 self._session(action, session_args)
+            elif op != 'play':
+                action, session_args, shape = history_request(op, args)
+                return True, shape(self._session(action, session_args))
             else:
-                self._session('enter', enter_args(args))
-        except (ValueError, TypeError, OSError) as error:   # SessionUnavailable is a ValueError
+                # `link` marks the play as someone else's in the session; nothing in the request can undo that.
+                self._session('enter', dict(enter_args(args), link=True, client=play_history.client_name(args.get('client'))))
+        except (ValueError, TypeError, OSError, KeyError, AttributeError) as error:   # SessionUnavailable is a ValueError
             return False, _scrub(error) or 'the session refused'
         return True, self.fresh()
 
@@ -164,6 +173,47 @@ class Desktop:
             return summary(self._session('inspect', {'fields': ['active', 'layers']}))
         except (ValueError, OSError):
             return dict(UNAVAILABLE)
+
+
+ARTIST_KEYS = ('id', 'name', 'plays', 'removed', 'removed_by')
+
+
+def history_request(op, args):
+    """(session action, its arguments, a function that shapes the answer) for one of the four history ops. Types and
+    values are checked here, before the session is asked; only the named fields travel on, and every answer is
+    rebuilt from the contract's fields with Decision 5 applied."""
+    client = play_history.client_name(args.get('client'))
+    if op == 'history':
+        limit = args.get('limit')
+        if limit is None:
+            limit = play_history.LINK_PLAYS      # every answer fits a link frame, whatever the history holds
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= play_history.LINK_PLAYS:
+            raise ValueError('limit is a whole number from 1 to %d' % play_history.LINK_PLAYS)
+        def plays(answer):
+            # Bounded in bytes as well as in plays: the newest that fit one frame, and the answer says when some did not.
+            shown = play_history.bounded({'plays': [play_history.public(play, leaving=True) for play in answer['plays'][:limit]],
+                                          'total': answer['total']}, ('plays',))
+            return dict(shown, truncated=shown['truncated'] or answer.get('truncated') is True)
+        return 'history.list', {'limit': limit, 'leaving': True}, plays
+    if op == 'taste':
+        def taste(answer):
+            shown = play_history.bounded({
+                'artists': [{key: row.get(key) for key in ARTIST_KEYS} for row in answer['artists']],
+                'from_chosen': [{key: row.get(key) for key in ('name', 'artist', 'play', 'may_leave')}
+                                for row in answer['from_chosen'] if row.get('may_leave') is True],
+                'counts': {mark: answer['counts'].get(mark, 0) for mark in play_history.MARKS}}, ('artists', 'from_chosen'))
+            return dict(shown, truncated=shown['truncated'] or answer.get('truncated') is True)
+        return 'taste.list', {'leaving': True}, taste
+    if op == 'history.correct':
+        if not isinstance(args.get('id'), str) or not isinstance(args.get('mark'), str) or args['mark'] not in play_history.MARKS:
+            raise ValueError('history.correct takes a play id and a mark: ' + ', '.join(play_history.MARKS))
+        return ('history.correct', {'id': args['id'][:100], 'mark': args['mark'], 'client': client, 'leaving': True},
+                lambda answer: {'play': play_history.public(answer['play'], leaving=True)})
+    if not isinstance(args.get('id'), str) or not isinstance(args.get('removed'), bool):
+        raise ValueError('taste.correct takes an artist id and removed: true or false')
+    # `leaving`: only an artist the link may name can be corrected, and the answer counts only what may leave.
+    return ('taste.correct', {'id': args['id'][:100], 'removed': args['removed'], 'client': client, 'leaving': True},
+            lambda answer: {'artist': {key: answer['artist'].get(key) for key in ARTIST_KEYS}})
 
 
 def enter_args(args):

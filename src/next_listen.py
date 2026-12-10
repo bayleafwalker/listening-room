@@ -27,6 +27,7 @@ import next_station
 import session_client
 import youtube_search
 from next_listen_more import MORE_SCOPES, ServicesMixin
+from next_listen_plays import PlaysMixin
 from next_listen_sources import SourcesMixin
 from next_listen_twitch import TwitchShelfMixin
 from next_actions import when_finished
@@ -55,7 +56,7 @@ LISTEN_CSS = '''
 .next .section-note { font-size: 13px; color: rgba(255,255,255,.68); }
 .next .row-name { font-size: 15px; font-weight: 600; color: #ffffff; }
 .next .row-detail { font-size: 13px; color: rgba(255,255,255,.64); }
-.next .listen-row { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
+.next .listen-row, .next .play-row { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
 .next .station-card { background: rgba(255,255,255,.05); border-radius: 14px; padding: 12px; }
 .next .station-card:hover { background: rgba(255,255,255,.09); }
 .next .new-station { border: 1px dashed rgba(255,255,255,.24); border-radius: 14px; background: transparent;
@@ -105,7 +106,7 @@ def _looks_like_url(value):
     return isinstance(value, str) and value.strip().lower().startswith(('http://', 'https://'))
 
 
-class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
+class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     """Search first, then shelves; station detail and history are pushed pages."""
 
     def __init__(self, window):
@@ -134,6 +135,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
         self.chips_fitted = None
         self.remote = {}
         self.init_services()
+        self.init_plays()
         self.init_twitch_shelf()
         self.searching = False
         self.request_id = 0
@@ -502,6 +504,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         head.append(label('History', ['listen-heading']))
         column.append(head)
+        self.build_plays(column)
         self.history_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         column.append(self.history_body)
         clamp.set_child(column)
@@ -1014,6 +1017,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
         return [
             ('stations', (stations,), lambda: self.stations_shelf(stations)),
             ('recent', (history, minute), self.recent_shelf),
+            ('chosen', (self.history_summary().get('from_chosen'), bool(self.history_summary().get('total'))), self.chosen_shelf),
             ('radio', (radio, favorites), self.radio_shelf),
             ('library', (self.library, self.library_state, play_next, self.services_signature()), self.library_shelf),
             ('channels', (self.channels, self.twitch['state'], self.twitch.get('message'), self.thumbs_version), self.channels_shelf),
@@ -2221,6 +2225,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
     def show_history(self):
         self.render_history()
         self.set_page('history')
+        self.refresh_plays()
         self.history_back.grab_focus()
 
     def history_rows(self):
@@ -2234,8 +2239,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
         self.history_sig = rows
         self.rebuilds['history'] += 1
         _clear(self.history_body)
-        if not rows:
-            self.history_body.append(label('Nothing has played yet.', ['section-note'], wrap=True))
+        self.runs_title.set_visible(bool(rows))
         for row in rows:
             self.history_body.append(self.row(self.history_entry(row)))
 
@@ -2255,6 +2259,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin):
     def refresh_history(self):
         if self.stack.get_visible_child_name() == 'history':
             self.render_history()
+            self.refresh_plays()
 
     # ---- links -------------------------------------------------------------
 
