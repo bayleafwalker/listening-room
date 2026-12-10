@@ -668,6 +668,8 @@ class NextWindow(Adw.ApplicationWindow):
         if pending and pending['state'] == 'failed' and not pending['inflight']:
             self.pending = None
             self.start(pending['action'], pending['args'], pending['name'], pending['art'])
+            if self.pending is not None:
+                self.pending['origin'] = pending['origin']   # Back still returns to where the first try began
 
     @staticmethod
     def score_room(pending):
@@ -756,6 +758,7 @@ class NextWindow(Adw.ApplicationWindow):
                 self.render_now(self.snapshot)  # the room that is still there, not "Connecting", under the card
             else:
                 self.chip.set_visible(False)    # nothing is connecting any more; render_now brings it back
+                self.mix_summary.set_text('')
                 self.room_name.set_text(pending['name'])
             self.pending_title.set_text('Couldn’t start ' + pending['name'])
             self.pending_detail.set_text(pending.get('error', '') + (' ' + previous + ' is still there.' if previous else ''))
@@ -1797,11 +1800,14 @@ def launch_arguments(arguments):
     args = parser.parse_args(arguments)
     link = args.preview_link
     if args.uri:
-        uri = urllib.parse.urlsplit(args.uri)
-        if uri.scheme == 'listening-room' and uri.netloc == 'open':
-            link = urllib.parse.parse_qs(uri.query).get('url', [''])[0]
-        else:
-            link = args.uri
+        # The link is handed on as given, even when it is empty or malformed: Listen says what it cannot open.
+        link = args.uri
+        try:
+            uri = urllib.parse.urlsplit(args.uri)
+            if uri.scheme == 'listening-room' and uri.netloc == 'open':
+                link = urllib.parse.parse_qs(uri.query).get('url', [''])[0]
+        except ValueError:
+            pass
     return ('mini' if args.mini else 'inside' if args.inside else 'browse'), link
 
 
@@ -1845,13 +1851,16 @@ class NextApp(Adw.Application):
         else:
             self.activate()
         window = self.window
-        if link:
+        if link is not None:
+            # Whatever was given is handed over, even an empty or malformed link: Listen opens it, keeps it while
+            # a dialog is open, or says it is not a link it can open. Nothing is dropped silently.
+            window.listen.launch_link = link
             if fresh:
-                window.listen.launch_link = link  # the first snapshot opens it
+                # A fresh window opens it with its first snapshot (after the first-run doorway, when there is one),
+                # or soon after when the room service has not answered by then.
+                GLib.timeout_add(2500, lambda: window.listen.consider_launch_link() or False)
             else:
-                window.listen.launch_link = link
-                window.listen.launch_queued = True
-                GLib.idle_add(window.listen.open_launch_link)
+                window.listen.consider_launch_link()
         if mode == 'mini':
             window.open_mini()
         elif mode == 'inside' and window.snapshot.get('active'):

@@ -114,6 +114,8 @@ class SourcesMixin:
 
     def send_ambience(self, args, name):
         """Replace the room's ambience layer through the existing command."""
+        if self.needs_room('Ambience'):
+            return None
         undo = self.previous_ambience()
         return self.window.command('atmosphere', args, done=lambda _result: self.ambience_started(name, undo))
 
@@ -297,6 +299,8 @@ class SourcesMixin:
 
     def scene_from_video(self, item):
         """Show as scene (silent): only the picture layer changes, and nothing starts sound."""
+        if self.needs_room('A scene'):
+            return None
         room = (self.snapshot.get('active') or {})
         name = item.get('name') or 'The video'
         return self.window.command('link', {'url': item.get('url'), 'destination': 'picture'},

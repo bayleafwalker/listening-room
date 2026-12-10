@@ -106,7 +106,7 @@ def normalize(value):
     arc = value.get('arc', 'none')
     if arc not in ('none', 'wind_down', 'rise'):
         raise ValueError('Choose a supported program arc')
-    identity = value.get('id') or 'station-' + hashlib.sha256(name.encode()).hexdigest()[:16]
+    identity = value.get('id') or name_identity(name)
     if not isinstance(identity, str) or len(identity) > 100 or not identity:
         raise ValueError('Invalid station identity')
     generation = value.get('generation') or {'kind': 'collection'}
@@ -116,6 +116,44 @@ def normalize(value):
             'fallbacks': [_source(s) for s in fallbacks], 'preferences': clean_prefs,
             'end_policy': policy, 'arc': arc, 'generation': {'kind': generation['kind']},
             'presenter': presenter_settings, 'speech': primary_speech}
+
+
+def name_identity(name):
+    """The identity a station gets from its name when it carries none: two stations saved under one name are one
+    station, so a save under a name already taken replaces it (callers ask or rename first)."""
+    return 'station-' + hashlib.sha256(name.encode()).hexdigest()[:16]
+
+
+
+def same_station(station, stations):
+    """The saved station a save of ``station`` would replace or duplicate: the one with its identity (its own, or
+    the one its name gives), else one with the same name. None when it would be new."""
+    name = hub.clean((station or {}).get('name')) or ''
+    identity = (station or {}).get('id')
+    saved = [item for item in stations or [] if isinstance(item, dict)]
+    found = next((item for item in saved if item.get('id') == identity), None) if identity else None
+    return found or next((item for item in saved if str(item.get('name') or '').casefold() == name.casefold()), None)
+
+
+def beside(station, stations):
+    """``station`` as it is saved to stand beside ``stations``, replacing none of them: a name already taken gets
+    a number ("Evening 2"), and the identity is one no saved station has. A station that carries an identity
+    (an edit of a saved one) is returned as it is."""
+    if not isinstance(station, dict) or station.get('id'):
+        return station
+    saved = [item for item in stations or [] if isinstance(item, dict)]
+    names = {str(item.get('name') or '').casefold() for item in saved}
+    taken = {item.get('id') for item in saved}
+    base = hub.clean(station.get('name')) or 'Station'
+    name, number = base, 1
+    while name.casefold() in names:
+        number += 1
+        name = '%s %d' % (base, number)
+    identity, salt = name_identity(name), 0
+    while identity in taken:      # a renamed station still holds the identity of its first name
+        salt += 1
+        identity = name_identity('%s\n%d' % (name, salt))
+    return dict(station, name=name, id=identity)
 
 
 def identity(item):

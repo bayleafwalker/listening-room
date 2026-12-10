@@ -9,6 +9,7 @@ controls that stay on screen (kind choice, speaker choice, note entry) are built
 shown for their scope, so a refresh never takes the focus from them.
 """
 import threading
+import time
 
 import gi
 gi.require_version('Gtk', '4.0')
@@ -17,11 +18,23 @@ from gi.repository import Adw, Gtk
 
 import next_station
 from next_async import error_text, run_async
-from next_widgets import name_it
+from next_widgets import label, name_it
 
 LIBRARY_KINDS = (('albums', 'Albums'), ('playlists', 'Playlists'), ('recent', 'Recently added'), ('tracks', 'Tracks'))
 MA_KINDS = (('playlists', 'Playlists'), ('tracks', 'Tracks'), ('albums', 'Albums'))
+LIBRARY_SETUP = 'Connect Jellyfin in Preferences › Connections › Jellyfin to see the library.'
 MORE_SCOPES = (('speakers', 'Speakers'), ('remembered', 'History'))
+
+
+SHOWN_PLAYS = 8
+
+
+def plays_signature(snapshot):
+    """What the History scope draws of the play history: its newest plays, and the hour their "ago" words name."""
+    summary = (snapshot or {}).get('history')
+    plays = summary.get('plays') if isinstance(summary, dict) else None
+    now = (snapshot or {}).get('now') or time.time()
+    return [(plays or [])[:SHOWN_PLAYS + 1], int(now // 3600)]
 
 
 def configured(service, field='endpoint'):
@@ -185,12 +198,12 @@ class ServicesMixin:
     def kind_note(self):
         if self.kind == 'albums':
             return {'loading': 'Loading the library…', 'failed': 'The library could not be read.',
-                    'unavailable': 'Connect Jellyfin in Preferences to see the library.'}.get(self.library_state)
+                    'unavailable': LIBRARY_SETUP}.get(self.library_state)
         slot = self.kinds.get(self.kind, {'state': 'idle'})
         title = dict(LIBRARY_KINDS)[self.kind].lower()
         return {'idle': 'Loading ' + title + '…', 'loading': 'Loading ' + title + '…',
                 'failed': 'This could not be read.', 'empty': 'Nothing here yet.',
-                'unavailable': 'Connect Jellyfin in Preferences to see the library.'}.get(slot['state'])
+                'unavailable': LIBRARY_SETUP}.get(slot['state'])
 
     def open_album(self, item):
         """Look inside an album or playlist: its tracks, as rows with the track menu. Plays nothing."""
@@ -509,10 +522,27 @@ class ServicesMixin:
         return entries
 
     def render_remembered(self):
+        # History is what played (the play history), then what the listener bookmarked from it.
+        summary = self.history_summary()
+        plays = [play for play in summary.get('plays') or [] if isinstance(play, dict)]
+        now = (self.snapshot or {}).get('now') or time.time()
+        played = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        head.append(self.section_title('Played'))
+        head.append(self.link_button('All history', self.show_history))
+        played.append(head)
+        for play in plays[:SHOWN_PLAYS]:
+            played.append(self.play_row(play, now))
+        if not plays:
+            played.append(label('Nothing has played yet. What you tune in to is listed here.', ['section-note'], wrap=True))
+        elif len(plays) > SHOWN_PLAYS:
+            played.append(label('All history lists every play, and what was learned from the ones you chose.',
+                                ['section-note'], wrap=True))
+        self.index_body.append(played)
         local = self.memory['local']
         rows = self.remembered_entries(local or [])
-        note = 'Loading…' if local is None else None if rows else 'Nothing remembered yet. Remember what is playing from here.'
-        self.index_body.append(self.section('History', rows, note=note))
+        note = 'Loading…' if local is None else None if rows else 'No bookmarks yet. Remember what is playing from here.'
+        self.index_body.append(self.section('Bookmarks', rows, note=note))
         extra = self.memory['extra']
         if self.memory['busy']:
             self.index_body.append(self.section('ListenBrainz', [], note='Reading ListenBrainz…'))
@@ -529,5 +559,6 @@ class ServicesMixin:
                 [self.opened['item'].get('id'), self.opened['state'], len(self.opened['tracks'])] if self.opened else None,
                 [ma['state'], [(p['id'], p.get('state'), p['available']) for p in ma['players']], ma['speaker'],
                  {str(k): [v['state'], len(v['rows'])] for k, v in ma['items'].items()}],
-                [self.memory['busy'], len(self.memory['local'] or []),
+                [plays_signature(self.snapshot) if self.scope == 'remembered' else None,
+                 self.memory['busy'], len(self.memory['local'] or []),
                  [self.memory['extra']['title'], len(self.memory['extra']['rows'])] if self.memory['extra'] else None]]
