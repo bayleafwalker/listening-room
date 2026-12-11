@@ -65,14 +65,14 @@ RECIPES = (
     # Seasonal rooms (outcome XMAS): known all year, offered in their season (docs/plans/listening-room-christmas-rooms.md).
     {'id': 'advent-window', 'name': 'Advent window',
      'subtitle': 'Firelight and lounge carols', 'source_id': 'somafm-christmas-lounge',
-     'view_ids': ('room-advent-window', 'moonlit-lake'),
+     'view_ids': ('room-advent-window', 'moonlit-lake', 'room-northern-quiet'),
      'description': 'A window seat in a timber house on an Advent evening. Snow beyond the glass, a low fire and the '
                     'candles of the week on the sill. SomaFM Christmas Lounge keeps the carols soft and unhurried.',
      'tags': ['Christmas', 'Advent', 'fireside', 'lounge'],
      'bed': 'fireplace', 'season': {'from': 'advent', 'to': '01-06'}},
     {'id': 'jouluaatto', 'name': 'Jouluaatto',
      'subtitle': 'Christmas Eve in a Finnish farmhouse', 'source_id': 'yle-klassinen',
-     'view_ids': ('room-jouluaatto', 'northern-lake'),
+     'view_ids': ('room-jouluaatto', 'northern-lake', 'room-northern-quiet'),
      'description': 'Christmas Eve from a farmhouse window: the sauna lit by the frozen lake, candles in the snow and '
                     'a sheaf of oats for the birds. Yle Klassinen keeps the house quiet until Christmas comes.',
      'tags': ['Christmas', 'Finnish', 'joulu', 'Christmas Eve', 'sauna', 'Yle'],
@@ -82,7 +82,7 @@ RECIPES = (
                                'snow and a sheaf of oats for the birds. Yle Radio Suomi carries the Christmas days.'},)},
     {'id': 'blue-hour-snow', 'name': 'Blue hour',
      'subtitle': 'A snowed-in lane at kaamos', 'source_id': '181fm-christmas-soundtracks',
-     'view_ids': ('room-blue-hour-snow', 'northern-lake'),
+     'view_ids': ('room-blue-hour-snow', 'northern-lake', 'room-northern-quiet'),
      'description': 'A lane through a small wooden village in the short northern afternoon. Ice lanterns in the '
                     'snowbanks and windows lit early. Christmas Soundtracks from 181.FM brings orchestral carols and '
                     'winter scores.',
