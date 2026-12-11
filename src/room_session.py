@@ -1574,10 +1574,8 @@ class Controller:
     def _station_continuation(reference, seeds, cancel):
         """Related music a station goes on with after its own tracks (STS criterion 15): AudioMuse's similar tracks
         when AudioMuse is connected and answers, else Jellyfin's Instant Mix of the seed. A genre or an artist is an
-        Instant Mix already. A continuation that cannot be had leaves the station as it was; it never fails a start."""
+        Instant Mix already. One that cannot be had leaves the station as it was."""
         import online_services
-        if reference.get('type') not in ('Audio', 'MusicAlbum', 'Playlist'):
-            return None
         if online_services.audiomuse_configured():
             found, seen = [], set()
             for seed in [item for item in seeds if isinstance(item, dict) and item.get('type') == 'Audio'][:3]:
@@ -1653,11 +1651,6 @@ class Controller:
                         candidates = None
                     if not valid():
                         return
-                    continuation = None
-                    if candidates is not None and replay is None and station['generation']['kind'] == 'collection':
-                        continuation = self._station_continuation(reference, candidates, cancel)
-                        if not valid():
-                            return
                     if candidates is not None:
                         for candidate in candidates[:8]:
                             if self._metadata_needs_refresh(candidate):
@@ -1667,8 +1660,17 @@ class Controller:
                                     break
                         if station['preferences'].get('speech') == 'Likely instrumental':
                             self._schedule_analysis(candidates)
+                        # A song is its own seed, so the station goes on with related music from the start; an album or
+                        # a playlist asks for it only once its own tracks are used (Program.wants_more).
+                        goes_on = replay is None and station['generation']['kind'] == 'collection'
+                        continuation = (self._station_continuation(reference, candidates, cancel)
+                                        if goes_on and reference.get('type') == 'Audio' else None)
+                        if not valid():
+                            return
                         new_program = station_engine.Program(station, candidates, trusted_resolver=self._metadata_cached,
                                                              continuation=continuation)
+                        if goes_on and reference.get('type') in ('MusicAlbum', 'Playlist'):
+                            new_program.continue_from = {'reference': _copy(reference), 'seeds': _copy(candidates[:3])}
                         if replay is None:
                             memory = self.station_memory.get(station['id']) or {}
                             new_program.liked_artists = {x for x in memory.get('liked_artists', []) if isinstance(x, str)}
@@ -2780,6 +2782,26 @@ class Controller:
         self.worker.submit(advance)
         return {'accepted': True, 'message': 'Changing background track'}
 
+    def _go_on(self, program, step, automatic, generation):
+        """The station's own tracks are used: ask once, off the lock, for what it goes on with, then step again."""
+        pending, program.continue_from = program.continue_from, None
+        cancel = self.cancel
+
+        def fetch():
+            found = self._station_continuation(pending['reference'], pending['seeds'], cancel)
+            with self.lock:
+                if cancel.is_set() or self.program is not program or self.generation != generation:
+                    return
+                program.go_on_with(found)
+            try:
+                self.queue_step(step, automatic)
+            except SessionError as error:
+                with self.lock:
+                    self.errors['music'] = str(error)
+                self._changed()
+        self.worker.submit(fetch)
+        return {'accepted': True, 'message': 'Finding more music like this'}
+
     def queue_step(self, step, automatic=False):
         with self.lock:
             expected_generation = self.generation
@@ -2788,6 +2810,8 @@ class Controller:
             recipe = self._capture()
             music = recipe['music']
             if self.program and music.get('station') and step > 0:
+                if self.program.wants_more():
+                    return self._go_on(self.program, step, automatic, expected_generation)
                 next_program = _copy(self.program)
                 queued = next_program.override is not None
                 item = next_program.next()

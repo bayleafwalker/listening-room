@@ -182,6 +182,7 @@ class Program:
 
     `continuation` is related music (AudioMuse's similar tracks or Jellyfin's Instant Mix of the seed) that the
     station goes on with once its own tracks are used, so no station ends after its seed. It never repeats the seed.
+    `continue_from` names what to ask for it; the session asks only when the seed is used up (`wants_more`).
     """
     def __init__(self, station, candidates, seed=None, trusted_resolver=None, continuation=None):
         self.station = normalize(station)
@@ -199,6 +200,18 @@ class Program:
         self.disliked = set()
         self.hold = False
         self.replay = None
+        self.continue_from = None
+        self.refill()
+
+    def wants_more(self):
+        """Whether the seed is used up and the continuation is still to be asked for (before any repeat)."""
+        return self.continue_from is not None and self.override is None and not self.queue and self.replay is None
+
+    def go_on_with(self, items):
+        """Take the continuation that was asked for; nothing (an empty answer) leaves the station as it was."""
+        self.continue_from = None
+        own = {identity(x) for x in self.candidates}
+        self.continuation = [copy.deepcopy(x) for x in items or [] if isinstance(x, dict) and identity(x) not in own]
         self.refill()
 
     def _metadata(self, item):
@@ -358,6 +371,8 @@ class Program:
         self.override = ref
 
     def can_next(self):
+        if self.continue_from is not None and self.replay is None:
+            return True
         if any(self._eligible(x) for x in ([self.override] if self.override is not None else []) + self.queue + (self.replay or [])):
             return True
         if self.replay is not None or self.station['end_policy'] != 'repeat':
