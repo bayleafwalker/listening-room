@@ -435,43 +435,129 @@ def resolve(uri, service=None, token_file=None):
 
 # ---------------------------------------------------------------------------------------------- Continue on phone
 
+def station_ended(snapshot):
+    """Whether the room's station played its last track and stopped there (mpv paused at the end of the last one, or
+    the session found no next track). The station stays in the snapshot: it is the room's last music."""
+    station = (snapshot or {}).get('station')
+    if not isinstance(station, dict):
+        return False
+    if ((snapshot or {}).get('errors') or {}).get('music') == 'Station queue exhausted':
+        return True
+    media = (snapshot or {}).get('media') or {}
+    return media.get('eof_reached') is True and not station.get('can_next')
+
+
+def _library_reference(reference):
+    return {key: reference[key] for key in ('provider', 'id', 'type', 'name') if isinstance(reference.get(key), str)}
+
+
+def _playing_music(snapshot):
+    """(station definition, current reference) for library music that plays without a station (from Listen): a
+    generated station of what plays, the album or playlist when it is one, else the track."""
+    music = ((snapshot or {}).get('active') or {}).get('music') or {}
+    current = music.get('reference') if isinstance(music.get('reference'), dict) else {}
+    whole = music.get('collection_reference') if isinstance(music.get('collection_reference'), dict) else current
+    source = {'source_id': 'library', 'reference': _library_reference(whole)}
+    if not (station_engine.may_leave(source) and station_engine.may_leave({'reference': current})):
+        return None, {}
+    name = whole.get('name') or music.get('name') or 'Library music'
+    return {'name': name, 'sources': [source], 'end_policy': 'stop', 'generation': {'kind': 'audiomuse'}}, current
+
+
 def handoff_body(snapshot):
     """(request body, names of the sources left out) for "Continue on phone", from a session snapshot; the body is
-    None when no station plays or nothing in it may leave this machine. Only library references are named: a
-    local-only source (YouTube, Twitch, a stream), a setting or an account never enters the request."""
+    None when nothing that plays may leave this machine. Only library references are named: a local-only source
+    (YouTube, Twitch, a stream), a setting or an account never enters the request.
+
+    A station goes with its generation; library music without a station goes as a generated station of what plays.
+    A station that ended resumes as PHC D2 says: a generated one after its last track (the service reads a position
+    at its end as "start the next"), a collection one from its start."""
     station = (snapshot or {}).get('station') or {}
     definition = station.get('definition') or {}
+    current = station.get('current') or {}
     sources, left = [], []
+    if not station:
+        definition, current = _playing_music(snapshot)
+        if not definition:
+            return None, left
     for source in definition.get('sources') or []:
         reference = source.get('reference') if isinstance(source, dict) else None
         if isinstance(source, dict) and station_engine.may_leave(source):
-            sources.append({'source_id': 'library', 'reference': {
-                key: reference[key] for key in ('provider', 'id', 'type', 'name') if isinstance(reference.get(key), str)}})
+            sources.append({'source_id': 'library', 'reference': _library_reference(reference)})
         elif isinstance(source, dict):
             left.append(str(source.get('name') or (reference or {}).get('name') or 'a source'))
     if not sources:
         return None, left
+    generation = (definition.get('generation') or {}).get('kind') if isinstance(definition.get('generation'), dict) else None
     body = {'station': {'name': str(definition.get('name') or 'Station'), 'sources': sources,
-                        'end_policy': definition.get('end_policy') or 'stop'}}
+                        'end_policy': definition.get('end_policy') or 'stop',
+                        'generation': {'kind': 'audiomuse' if generation == 'audiomuse' else 'collection'}}}
     presenter = definition.get('presenter')
     if isinstance(presenter, dict) and isinstance(presenter.get('enabled'), bool):
         body['station']['presenter'] = {'enabled': presenter['enabled']}
         if isinstance(presenter.get('budget'), dict):
             body['station']['presenter']['budget'] = {key: presenter['budget'][key] for key in ('every_tracks', 'max_seconds')
                                                       if key in presenter['budget']}
-    current = station.get('current') or {}
+    if station and station_ended(snapshot) and generation != 'audiomuse':
+        return body, left           # it played its last track: the phone starts it again from the start
     music = ((snapshot or {}).get('layers') or {}).get('music') or {}
     if current.get('provider') == 'jellyfin' and isinstance(current.get('id'), str):
         body['item'] = {'provider': 'jellyfin', 'id': current['id']}
         position = music.get('position')
         if isinstance(position, (int, float)) and not isinstance(position, bool) and position >= 0:
             body['position'] = round(float(position), 1)
+        else:
+            body['position'] = 0.
     return body, left
 
 
-def handoff(body, service=None, token_file=None):
-    """POST the handoff to the service with the desktop token and return its answer ({station, name, links: {full,
-    music}, starts, skipped}). Changes nothing on this machine. ValueError says in words why there is no link."""
+def _music_url(snapshot):
+    """The address of what the room's music plays, when it is a stream: its own, its station source's, or the
+    catalogue's for its source id."""
+    music = ((snapshot or {}).get('active') or {}).get('music') or {}
+    if isinstance(music.get('url'), str):
+        return music['url']
+    source_id = music.get('source_id')
+    definition = ((snapshot or {}).get('station') or {}).get('definition') or {}
+    for source in list(definition.get('sources') or []) + list(station_engine.hub.sources()):
+        if isinstance(source, dict) and source_id and source_id in (source.get('source_id'), source.get('id')) \
+                and isinstance(source.get('url'), str):
+            return source['url']
+    return None
+
+
+def phone_offer(snapshot):
+    """What "Continue on phone" can do with what plays (PHC criteria 14, 15):
+    ('handoff', body, left): library music, handed to the service;
+    ('radio', address, name): public radio, which the phone opens at its own public address (no service, no token);
+    ('stays', words): nothing may leave, and the words say why, naming the kind of source."""
+    body, left = handoff_body(snapshot)
+    if body is not None:
+        return 'handoff', body, left
+    music = ((snapshot or {}).get('active') or {}).get('music') or {}
+    if not music:
+        return 'stays', 'Nothing plays in this room, so there is nothing to continue on a phone.'
+    seen = json.dumps(music).lower()
+    url = _music_url(snapshot)
+    host = (urllib.parse.urlsplit(url).hostname or '').lower() if isinstance(url, str) else ''
+    if 'youtube' in seen or 'youtu.be' in seen or host.endswith(('youtube.com', 'youtu.be')):
+        return 'stays', ('YouTube plays only on this machine: it does not continue on a phone. Library music and '
+                         'public radio can.')
+    if 'twitch' in seen or host.endswith('twitch.tv'):
+        return 'stays', ('Twitch plays only on this machine: it does not continue on a phone. Library music and '
+                         'public radio can.')
+    if music.get('kind') == 'radio' or url:
+        if url and station_engine.hub.valid_url(url) and not station_engine.hub.private_favorite({'url': url}):
+            return 'radio', url, str(music.get('name') or 'Radio')
+        if url:
+            return 'stays', ('This radio stream is private (its address carries a sign-in), so it stays on this '
+                             'machine.')
+    return 'stays', ('This music plays from this machine only, so it stays here. Library music and public radio can '
+                     'continue on a phone.')
+
+
+def _base(service=None, token_file=None):
+    """(service base URL, desktop token) from desktop-link.json; ValueError in words when it is not set up."""
     try:
         service, token_file = configured(service, token_file)
         parts = protocol.service_url(service)
@@ -480,35 +566,95 @@ def handoff(body, service=None, token_file=None):
         raise ValueError('Continue on phone needs the Listening Room service on your network, and it is not set up '
                          'on this desktop: %s' % error.message) from None
     scheme = 'https' if parts.scheme in ('https', 'wss') else 'http'
-    base = urllib.parse.urlunsplit((scheme, parts.netloc, parts.path.rstrip('/'), '', ''))
-    request = urllib.request.Request(base + '/desktop/handoff', data=json.dumps(body).encode(), method='POST',
-                                     headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json',
-                                              'Accept': 'application/json'})
+    return urllib.parse.urlunsplit((scheme, parts.netloc, parts.path.rstrip('/'), '', '')), token, parts.hostname
+
+
+class Unreachable(ValueError):
+    """The service could not be reached or did not answer in time."""
+
+
+def _desktop_request(method, path, body=None, timeout=HANDOFF_SECONDS, service=None, token_file=None):
+    """One request to the service's own-handoff routes with the desktop token in its header (never in the URL).
+    Returns (HTTP status, answer); an HTTP error status is returned with its JSON answer, not raised."""
+    base, token, host = _base(service, token_file)
+    headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}
+    data = None
+    if body is not None:
+        data, headers['Content-Type'] = json.dumps(body).encode(), 'application/json'
+    request = urllib.request.Request(base + path, data=data, method=method, headers=headers)
     import http_fetch
     try:
-        answer = http_fetch.fetch_json(request, HANDOFF_SECONDS, 1024 * 1024)
+        return 200, http_fetch.fetch_json(request, timeout, 1024 * 1024)
     except urllib.error.HTTPError as error:
         try:
-            said = json.loads(error.read(65536)).get('error')
+            said = json.loads(error.read(65536))
         except (ValueError, OSError, AttributeError):
-            said = None
+            said = {}
         finally:
             error.close()
-        if error.code == 401:
-            raise ValueError('The Listening Room service refused this desktop\'s token, so there is no link. Issue '
-                             'a new desktop token and save it in the token file.') from None
-        raise ValueError('The Listening Room service did not start the station, so there is no link: %s'
-                         % _scrub(str(said or 'HTTP %d' % error.code))[:300]) from None
+        return error.code, said if isinstance(said, dict) else {}
     except (OSError, ValueError) as error:
         if isinstance(error, TimeoutError) or isinstance(getattr(error, 'reason', None), TimeoutError):
+            raise Unreachable('The Listening Room service was reached but did not answer within %d s.' % timeout) from None
+        raise Unreachable('The Listening Room service at %s cannot be reached.' % host) from None
+
+
+def handoff(body, service=None, token_file=None):
+    """POST the handoff to the service with the desktop token and return its answer ({station, name, links: {full,
+    music}, starts, skipped}). Changes nothing on this machine. ValueError says in words why there is no link."""
+    try:
+        status, answer = _desktop_request('POST', '/desktop/handoff', body, HANDOFF_SECONDS, service, token_file)
+    except Unreachable as error:
+        if 'did not answer' in str(error):
             raise ValueError('The Listening Room service was reached but did not answer within %d s, so there is no '
                              'link. Its library may be slow; try again in a moment.' % HANDOFF_SECONDS) from None
-        raise ValueError('The Listening Room service at %s cannot be reached, so there is no link. Check that this '
-                         'desktop is on the home network or WireGuard.' % parts.hostname) from None
+        raise ValueError(str(error)[:-1] + ', so there is no link. Check that this desktop is on the home network '
+                         'or WireGuard.') from None
+    if status == 401:
+        raise ValueError('The Listening Room service refused this desktop\'s token, so there is no link. Issue '
+                         'a new desktop token and save it in the token file.')
+    if status != 200:
+        raise ValueError('The Listening Room service did not start the station, so there is no link: %s'
+                         % _scrub(str(answer.get('error') or 'HTTP %d' % status))[:300])
     links = answer.get('links') if isinstance(answer, dict) else None
     if not isinstance(links, dict) or not all(isinstance(links.get(name), str) and links[name].startswith(('https://', 'http://'))
                                               for name in ('full', 'music')):
         raise ValueError('The Listening Room service answered without stream links; it may be older than this app.')
+    return answer
+
+
+STATE_SECONDS = 4
+
+
+def handoff_state(service=None, token_file=None):
+    """The phone stream's state from GET /desktop/handoff: {'available': True, 'station', 'status': {...}} while it is
+    on air, else {'available': False, 'reason': words}. Unreachable when the service cannot be reached."""
+    status, answer = _desktop_request('GET', '/desktop/handoff', None, STATE_SECONDS, service, token_file)
+    if status == 200 and answer.get('available') is True and isinstance(answer.get('status'), dict):
+        return answer
+    if status == 200 and answer.get('available') is False:
+        return {'available': False, 'reason': _scrub(str(answer.get('reason') or 'it is no longer on air'))[:300]}
+    if status == 404:
+        return {'available': False, 'reason': _scrub(str(answer.get('error') or 'there is no phone stream'))[:300]}
+    if status == 401:
+        raise Unreachable('The Listening Room service refused this desktop\'s token.')
+    raise Unreachable('The Listening Room service answered HTTP %d.' % status)
+
+
+def handoff_next(service=None, token_file=None):
+    """POST /desktop/handoff/next: the next track for everyone on the phone stream. Returns the answer's status (or
+    None); ValueError in words when the service refused."""
+    status, answer = _desktop_request('POST', '/desktop/handoff/next', {}, HANDOFF_SECONDS, service, token_file)
+    if status != 200:
+        raise ValueError('The phone stream did not skip: %s' % _scrub(str(answer.get('error') or 'HTTP %d' % status))[:300])
+    return answer.get('status') if isinstance(answer.get('status'), dict) else None
+
+
+def handoff_stop(service=None, token_file=None):
+    """DELETE /desktop/handoff: end the phone stream for everyone listening."""
+    status, answer = _desktop_request('DELETE', '/desktop/handoff', None, HANDOFF_SECONDS, service, token_file)
+    if status not in (200, 404):
+        raise ValueError('The phone stream did not stop: %s' % _scrub(str(answer.get('error') or 'HTTP %d' % status))[:300])
     return answer
 
 

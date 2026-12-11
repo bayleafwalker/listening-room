@@ -36,7 +36,9 @@ until O18S fills it.
   - A *client token* (one per client: Claude Code, Claude Desktop) carries a set of grants from read, compose,
     perform and configure, and the perform targets (`desktop:<name>`, `station:<id>`).
   - A *desktop token* names one desktop session. It can open only the desktop link (and resolve the Play here links
-    that the session opens). It is refused on `/mcp`, and a client token is refused on the link.
+    that the session opens). It is refused on `/mcp`, and a client token is refused on the link. Since O18S and PHC
+    it also hands its session's station to a phone and acts on that one handoff only: `POST`, `GET` and
+    `DELETE /desktop/handoff` and `POST /desktop/handoff/next` (`handoff-<session>`; PHC decision D4).
   - On a client, the token sits in a file with mode 0600. The bridge and the link refuse a file that group or
     others can read.
 - **Tools and grants.** As in vuoro-cloud D-046:

@@ -45,6 +45,9 @@ Each decision gives its reason. A runtime finding can reopen one through "Escala
 7. **The handoff does not touch the desktop's playback.** The programme says not to assume that a device can be
    started remotely, so the phone starts when the listener opens the link. If the handoff stopped the desktop
    first, the room would be silent until then. The listener stops the desktop when the phone plays.
+   *Superseded 2026-12-11 by PHC decision D6 (`listening-room-phone-continuation.md`): a handoff is a move. The
+   desktop's music pauses (the room, its scene and its ambience stay); "Also keep playing here" keeps it playing,
+   and "Bring back here" on Now ends the phone stream and plays its track here at the phone's position.*
 8. **One handoff per desktop session.** A new handoff from the same session replaces the earlier station and its
    link. Reason: one listener on several devices comes first (Decision 1 of the programme), and a link that was
    shown on a screen should not live longer than its use.
@@ -95,8 +98,10 @@ The oracles call only what this section names. Everything else is the implemente
     max_seconds}}`, the app's own shape) and `end_policy` (`stop` or `repeat`).
   - `skipped` lists every source that may not leave, as `{source_id, name, reason}`, with a reason in plain words.
 - **Handoff.** `POST /desktop/handoff` with a desktop token and a JSON body of at most 64 KiB:
-  `{"station": {name, sources, presenter?, end_policy?}, "item": {"provider": "jellyfin", "id": "…"}, "position":
-  SECONDS}`. `item` and `position` are optional.
+  `{"station": {name, sources, presenter?, end_policy?, generation?}, "item": {"provider": "jellyfin", "id": "…"},
+  "position": SECONDS}`. `item` and `position` are optional. `generation` is `{"kind": "collection"|"audiomuse"}`
+  (absent means collection; PHC). An `audiomuse` station continues after its listed tracks with similar music
+  (AudioMuse-AI, then Jellyfin's Instant Mix) and ends with a reason in words only when nothing new is found.
   - The app sends only sources that may leave (library references). It names no local-only source in the request.
   - The answer is 200 with `{"station": ID, "name", "links": {"full": URL, "music": URL}, "starts": {"item",
     "position"}, "skipped": [...]}`. Each link is `BASE/stream/ID/VARIANT.mp3?token=…`.
@@ -106,6 +111,13 @@ The oracles call only what this section names. Everything else is the implemente
     the station or `position` is past its end, the station starts at its next track and `starts` says where.
   - If nothing in the definition may leave, the answer is 409 with `{"error", "skipped"}` and nothing starts.
   - `DELETE /desktop/handoff` stops this session's handoff station and its link.
+  - `GET /desktop/handoff` (PHC D4) answers `{"station": "handoff-<session>", "available": true, "status": {...}}`
+    with the station status keys while it is on air (`listeners` counts every open stream of both variants), and
+    `{"station", "available": false, "reason"}` with the reason in words after it ended or before any handoff.
+  - `POST /desktop/handoff/next` (PHC D4, body `{}` or none) moves this session's handoff to its next track for
+    everyone listening and answers its status.
+  - All four routes act on `handoff-<session>` of the desktop token's own session only, with the token in the
+    `Authorization` header; listener, client and query-string tokens are refused.
 - **On the desktop.** While a station plays, the Now page has a button whose label or tooltip is "Continue on phone".
   - Pressing it sends the handoff and shows the link as text and a QR code of the same link, dark on a light
     ground so that phone cameras read it.
@@ -192,7 +204,9 @@ Numbers in *italics* are bounds the acceptance author set. They are listed again
     - the link shown is one the service returned, and "Music only" is offered beside "Full";
     - the words say "same programme" and never "in sync";
     - the request carried the playing item and its position (within *3 s*), and no local-only source or setting;
-    - the desktop's music keeps playing, and no session action stops, pauses or changes it;
+    - the desktop's music keeps playing, and no session action stops, pauses or changes it (*superseded 2026-12-11
+      by PHC criteria 20 and 21: the handoff pauses the desktop's music; probe check H8 is a recorded known
+      failure*);
     - with no service configured, with the service down, or with a station that may not leave, the window says why
       and shows no link.
 
@@ -329,3 +343,12 @@ No criterion and no bound is weakened. A product defect that the oracle's fake c
   `test_c07_the_library_is_asked_as_jellyfin_requires` (scenario `library auth`) checks the track list and the audio
   fetch separately, and that a listener hears the library. Every other product scenario plays a library station, so
   on main c506f3c (2.13.0) all of them fail until the service authenticates.
+
+### 2026-12-11, PHC implementation: phone continuation (`docs/plans/listening-room-phone-continuation.md`)
+
+- Decision 7 and criterion 18's "the desktop's music keeps playing" are superseded by PHC D6 (a handoff is a move;
+  criteria 20 and 21). Public radio goes to the phone by its own public address (PHC D3, criterion 15), which
+  supersedes criterion 18's L1 answer for radio. The probe checks H8 and L1a-L1b are recorded as known failures in
+  `tests/probes/expected/o18s.checks` by the PHC acceptance author.
+- The interface contract names the handoff's `generation`, `GET /desktop/handoff` and `POST /desktop/handoff/next`
+  (PHC D4). No token gains reach beyond its own session's handoff.

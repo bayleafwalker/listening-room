@@ -268,6 +268,7 @@ on a server (`nix build .#listening-mcp`, or the OCI image
 listening-mcp serve --listen 0.0.0.0:8080 --state /var/lib/listening-mcp/state \
   --allow 192.168.1.0/24 --allow 10.8.0.0/24 --trusted-proxy 10.0.0.0/8
 # Jellyfin: JELLYFIN_URL, JELLYFIN_TOKEN (an API key) and JELLYFIN_USER_ID in the environment
+# Optional AudioMuse-AI for station continuation: AUDIOMUSE_URL (and AUDIOMUSE_TOKEN for a proxy's bearer)
 ```
 
 Without `--allow` only loopback is served. Behind a reverse proxy, name it with
@@ -286,7 +287,8 @@ request, and adding a name again replaces its token.
   and `configure` (rename or delete stations; correct a play's mark or the
   taste on a desktop the token names).
 - A *desktop token* names one desktop session and only opens its desktop link
-  (and hands a station over for Continue on phone).
+  (hands a station over for Continue on phone, and reads, skips and stops that
+  one handoff).
 - A *listener token* only plays station streams; see below.
 
 ```sh
@@ -370,17 +372,46 @@ presenter speaks in a stream when the station enables it (`presenter` in
 `PRESENTER_VOICE_URL` (the same two OpenAI-compatible requests as on the
 desktop); otherwise both variants are music.
 
-**Continue on phone.** While a station plays, Now has a *Continue on phone*
-button. It hands the station, the playing track and its position to the
-service and shows a link, as text and as a QR code, for Full or Music only.
-Open it on the phone: the stream starts there at the place the room had
-reached. Nothing changes on the desktop, so stop the room yourself when the
-phone plays. The link carries a listener token for that one station
+**Continue on phone.** Whenever something plays, Now has a *Continue on phone*
+button. Library music goes to the service: a station with its generation, the
+playing track and its position, or, for music started from Listen without a
+station, a generated station of what plays (the album, playlist or track; nothing
+is saved on the desktop). The dialog shows a link, as text and as a QR code, for
+Full or Music only. Open it on the phone: the stream starts there at the place
+the room had reached. Several phones may open the same link; they hear one
+programme. Public radio goes by its own public address instead (text and QR code;
+no service, no token); YouTube, Twitch and private streams stay on this machine,
+and the dialog says why before anything is attempted.
+
+A handoff is a move: the desktop's music pauses, while the room, its scene and
+its ambience stay. *Also keep playing here* in the dialog keeps it playing too.
+While the phone stream is on air, Now says *Playing on phone* with the station,
+the track and how many listen, and offers *Next* and *Stop* (they act for
+everyone listening) and *Bring back here*, which ends the phone stream and plays
+its track here from where the phone was. When the stream ends, or the service
+cannot be reached, Now says so in words. A station that played its last track on
+the desktop says it ended, and *Continue on phone* still offers it: a generated
+station resumes after its last track, a collection station from its start.
+
+On the service a station continues instead of going silent when its listed tracks
+run out, if its generation is *Keep adding similar tracks (AudioMuse)* (and
+always for library music handed over without a station): first AudioMuse-AI's
+similar tracks of a track that aired, each confirmed in the Jellyfin library as
+audio before it airs, then Jellyfin's Instant Mix when AudioMuse is not set,
+fails or finds nothing new. No track repeats within 40 aired tracks. When nothing
+new is found the station ends and its reason says so; a collection station set
+to stop ends after its last track and says it played its last track. Set
+`AUDIOMUSE_URL` (and `AUDIOMUSE_TOKEN` when a proxy in front of AudioMuse wants
+`Authorization: Bearer`) in the service's environment; without it the
+continuation uses Instant Mix only.
+
+The link carries a listener token for that one station
 (`handoff-<session>` in `token list`); a new handoff replaces it, and it dies
-when nobody has listened for `--idle-stop` seconds. It needs the
-`desktop-link.json` above, and the service started with
-`--public-url https://listening.example.lan` so the link names the address your
-phone can reach.
+when nobody has listened for `--idle-stop` seconds. The desktop token reads and
+controls only its own handoff: `POST`, `GET` and `DELETE /desktop/handoff` and
+`POST /desktop/handoff/next`. It needs the `desktop-link.json` above, and the
+service started with `--public-url https://listening.example.lan` so the link
+names the address your phone can reach.
 
 A desktop that is off, or whose link is down, shows as unavailable. Stations
 and rooms composed by a client come with a Play here link
