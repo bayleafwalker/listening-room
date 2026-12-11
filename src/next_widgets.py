@@ -1355,8 +1355,10 @@ class Scene(Gtk.Overlay):
     def show_room(self, assets, motion):
         import advent_candles
         patches = advent_candles.patches(assets)
-        key = (assets.get('still'), assets.get('loop'), bool(motion), len(patches))
+        key = (assets.get('still'), assets.get('loop'), bool(motion))
         if key == self.key:
+            if len(patches) != len(getattr(self.picture, 'patches', ())):     # a new week of Advent
+                self.picture.set_patches(patches)
             return
         self._finish_dissolve()
         dissolve = bool(motion and self.on_now and self.key is not None and self.mapped

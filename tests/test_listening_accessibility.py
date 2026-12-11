@@ -3,13 +3,16 @@ import unittest
 from unittest import mock
 
 import accessibility
+import room_catalogue
+
+SEASONAL = [r['id'] for r in room_catalogue.RECIPES if 'season' in r]
 
 
 class Descriptions(unittest.TestCase):
     def test_every_authored_text_is_plain_and_distinct(self):
         texts = list(accessibility.AUTHORED.values())
-        self.assertEqual(len(texts), 9)
-        self.assertEqual(len(set(texts)), 9)
+        self.assertEqual(len(texts), 9 + len(SEASONAL))      # XMAS: the year-round nine and the seasonal rooms
+        self.assertEqual(len(set(texts)), len(texts))     # XMAS: distinct, whatever the count
         for text in texts:
             self.assertTrue(80 <= len(text) <= 500, len(text))
             self.assertEqual(text, accessibility.clean(text))

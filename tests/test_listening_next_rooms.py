@@ -21,6 +21,8 @@ FORBIDDEN = ('Main audio', 'Background audio', 'Picture', 'Retry picture', 'Refr
 def catalogue():
     result = []
     for recipe in room_catalogue.RECIPES:
+        if 'season' in recipe:          # XMAS: the fixture is the nine year-round rooms, as rooms() offers in June
+            continue
         item = {key: value for key, value in recipe.items() if key != 'view_ids'}
         item.update(source_name=recipe['name'] + ' radio', source_kind='web' if recipe['id'] == 'finnish-discoveries' else 'radio',
                     view_id='view-' + recipe['id'], view_name='View of ' + recipe['name'], poster_path='/art/%s.jpg' % recipe['id'],
