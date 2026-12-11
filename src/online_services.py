@@ -516,6 +516,8 @@ def jellyfin_queue(item, cancel_event=None):
     identity = _id(item.get('id'))
     if item.get('type') == 'Audio':
         return [dict(item)]
+    if item.get('type') in ('MusicGenre', 'MusicArtist'):
+        return jellyfin_instant_mix(item, cancel_event=cancel_event)
     if item.get('type') not in ('MusicAlbum', 'Playlist'):
         raise ConnectionError('This Jellyfin item is not a music album or playlist')
     if item['type'] == 'Playlist':
@@ -571,7 +573,133 @@ def audiomuse_similar(item, cancel_event=None):
     return tracks
 
 
-def artwork(item):
+# ---- station starts: Instant Mix and what New station offers (reads only) --------------------------------------
+
+INSTANT_MIX_LIMIT = 200       # Jellyfin's MusicManager answers at most 200 in any case
+NO_MIX = {'MusicGenre': 'Jellyfin has no music in this genre, so there is nothing to play from it.',
+          'MusicArtist': 'Jellyfin has no music by this artist, so there is nothing to play from it.'}
+
+
+def jellyfin_user():
+    return _id(config()['jellyfin']['user_id'])
+
+
+def audiomuse_configured():
+    """Whether AudioMuse has an address: a station then continues with AudioMuse's similar tracks (when it answers)."""
+    return bool(config()['audiomuse'].get('endpoint'))
+
+
+def jellyfin_instant_mix(item, limit=INSTANT_MIX_LIMIT, cancel_event=None):
+    """Jellyfin's Instant Mix of a library item (a genre, an artist, an album, a playlist or a track): music of the
+    item's genres, in Jellyfin's own random order. Refused in words when Jellyfin answers nothing playable."""
+    if not isinstance(item, dict) or item.get('provider') != 'jellyfin':
+        raise ConnectionError('Select a Jellyfin library item')
+    identity = _id(item.get('id'))
+    data = _request('jellyfin', '/Items/' + identity + '/InstantMix',
+                    params={'UserId': jellyfin_user(), 'Limit': int(limit), 'Fields': 'Genres,Tags,RunTimeTicks',
+                            'EnableUserData': 'true'}, cancel_event=cancel_event)
+    if not isinstance(data, dict) or not isinstance(data.get('Items'), list):
+        raise ConnectionError('Jellyfin returned an invalid Instant Mix; try again')
+    result = [ref for row in data['Items'][:limit] if isinstance(row, dict) and row.get('Type') == 'Audio'
+              and (ref := _jf_item(row))]
+    if not result:
+        raise ConnectionError(NO_MIX.get(item.get('type'), 'Jellyfin found no music related to this item, so there is nothing to play.'))
+    return result
+
+
+def jellyfin_playlists(cancel_event=None, limit=2000):
+    """The listener's music playlists, favourites first: [reference]. One bounded listing (names only)."""
+    data = _request('jellyfin', '/Items', params={
+        'UserId': jellyfin_user(), 'IncludeItemTypes': 'Playlist', 'MediaTypes': 'Audio', 'Recursive': 'true',
+        'Limit': limit, 'SortBy': 'SortName', 'Fields': 'ChildCount', 'EnableUserData': 'true',
+        'EnableTotalRecordCount': 'false'}, cancel_event=cancel_event)
+    if not isinstance(data, dict) or not isinstance(data.get('Items'), list):
+        raise ConnectionError('Jellyfin returned an invalid playlist listing')
+    rows = [ref for row in data['Items'][:limit] if isinstance(row, dict) and row.get('Type') == 'Playlist'
+            and (ref := _jf_item(row))]
+    return sorted(rows, key=lambda ref: not ref.get('favorite'))
+
+
+def jellyfin_playable(item, cancel_event=None):
+    """Whether a playlist holds a music track (a playlist of videos only cannot be a station)."""
+    data = _request('jellyfin', '/Playlists/' + _id(item.get('id')) + '/Items',
+                    params={'UserId': jellyfin_user(), 'Limit': 20, 'EnableTotalRecordCount': 'false'},
+                    cancel_event=cancel_event)
+    if not isinstance(data, dict) or not isinstance(data.get('Items'), list):
+        raise ConnectionError('Jellyfin returned an invalid playlist')
+    return any(isinstance(row, dict) and row.get('Type') == 'Audio' for row in data['Items'])
+
+
+def jellyfin_names(kind, cancel_event=None, limit=1000):
+    """The library's genres ('MusicGenre') or artists ('MusicArtist') that have music, most music first:
+    [reference with 'songs' when Jellyfin counted them]."""
+    if kind not in ('MusicGenre', 'MusicArtist'):
+        raise ConnectionError('Choose genres or artists')
+    params = {'UserId': jellyfin_user(), 'Recursive': 'true', 'Limit': limit, 'SortBy': 'SortName',
+              'Fields': 'ItemCounts', 'EnableUserData': 'false', 'EnableTotalRecordCount': 'false'}
+    if kind == 'MusicGenre':
+        params['IncludeItemTypes'] = 'Audio'
+    data = _request('jellyfin', '/Genres' if kind == 'MusicGenre' else '/Artists', params=params, cancel_event=cancel_event)
+    if not isinstance(data, dict) or not isinstance(data.get('Items'), list):
+        raise ConnectionError('Jellyfin returned an invalid listing')
+    found = []
+    for row in data['Items'][:limit]:
+        if not isinstance(row, dict) or not isinstance(row.get('Id'), str) or not row.get('Name'):
+            continue
+        try:
+            reference = {'provider': 'jellyfin', 'id': _id(row['Id']), 'type': kind, 'name': str(row['Name'])[:300],
+                         'image_id': row['Id']}
+        except ConnectionError:
+            continue
+        songs = row.get('SongCount')
+        if isinstance(songs, int) and not isinstance(songs, bool):
+            if songs <= 0:
+                continue          # listed, but nothing to play from it
+            reference['songs'] = songs
+        found.append(reference)
+    return sorted(found, key=lambda ref: -ref.get('songs', 0))
+
+
+def jellyfin_tracks_named(name, cancel_event=None):
+    """Library tracks called `name` (as a play remembers it): [reference with 'artist_ids']."""
+    data = _request('jellyfin', '/Items', params={
+        'UserId': jellyfin_user(), 'IncludeItemTypes': 'Audio', 'Recursive': 'true', 'SearchTerm': str(name)[:200],
+        'Limit': 40, 'Fields': 'Genres,RunTimeTicks', 'EnableTotalRecordCount': 'false'}, cancel_event=cancel_event)
+    if not isinstance(data, dict) or not isinstance(data.get('Items'), list):
+        raise ConnectionError('Jellyfin returned an invalid library listing')
+    found = []
+    for row in data['Items'][:40]:
+        if not isinstance(row, dict) or row.get('Type') != 'Audio' or str(row.get('Name') or '').casefold() != str(name).casefold():
+            continue
+        try:
+            reference = _jf_item(row)
+        except ConnectionError:
+            continue
+        if reference:
+            performers = row.get('ArtistItems') or row.get('AlbumArtists') or []
+            reference['artist_ids'] = [(entry['Id'], str(entry.get('Name') or '')) for entry in performers
+                                       if isinstance(entry, dict) and isinstance(entry.get('Id'), str)][:3]
+            found.append(reference)
+    return found
+
+
+def jellyfin_artist_named(name, cancel_event=None):
+    """The library artist called `name` (case aside), or None."""
+    data = _request('jellyfin', '/Artists', params={'UserId': jellyfin_user(), 'SearchTerm': str(name)[:200],
+                                                   'Limit': 20, 'EnableTotalRecordCount': 'false'}, cancel_event=cancel_event)
+    if not isinstance(data, dict) or not isinstance(data.get('Items'), list):
+        raise ConnectionError('Jellyfin returned an invalid listing')
+    for row in data['Items'][:20]:
+        if isinstance(row, dict) and str(row.get('Name') or '').casefold() == str(name).casefold():
+            try:
+                return {'provider': 'jellyfin', 'id': _id(row.get('Id')), 'type': 'MusicArtist',
+                        'name': str(row['Name'])[:300], 'image_id': row['Id']}
+            except ConnectionError:
+                return None
+    return None
+
+
+def artwork(item, cancel_event=None):
     """Fetch authenticated artwork to a private local cache; no token URLs."""
     identity = _id(item.get('image_id') or item.get('id'))
     cache = _state_dir() / 'artwork'
@@ -579,7 +707,8 @@ def artwork(item):
     key = hashlib.sha256((config()['jellyfin']['endpoint'] + ':' + identity).encode()).hexdigest()
     path = cache / (key + '.jpg')
     if not path.is_file():
-        body = _request('jellyfin', '/Items/' + identity + '/Images/Primary', params={'MaxWidth': 640, 'Format': 'jpg'}, raw=True)
+        body = _request('jellyfin', '/Items/' + identity + '/Images/Primary', params={'MaxWidth': 640, 'Format': 'jpg'}, raw=True,
+                        cancel_event=cancel_event)
         if not body.startswith(b'\xff\xd8'):
             raise ConnectionError('Jellyfin did not return JPEG artwork for this item')
         fd, name = tempfile.mkstemp(dir=cache, prefix='.artwork-')

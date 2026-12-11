@@ -16,6 +16,10 @@ import presenter
 MAX_QUEUE = 8
 MAX_RECENT = 40
 PREFERENCES = ('energy', 'familiarity', 'speech', 'stay_close')
+# Library items a station can start from: a track, an album or a playlist plays its own tracks (then related music);
+# a genre or an artist plays Jellyfin's Instant Mix of it. `type` is Jellyfin's BaseItemKind.
+LIBRARY_TYPES = ('Audio', 'Playlist', 'MusicAlbum', 'MusicGenre', 'MusicArtist')
+MIX_TYPES = ('MusicGenre', 'MusicArtist')
 PREFERENCE_VALUES = {'energy': ('Any', 'Low', 'High'), 'familiarity': ('Any', 'Familiar', 'New'),
                      'speech': ('Any', 'Less speech', 'Speech welcome', 'Likely instrumental', 'Strict instrumental'),
                      'stay_close': ('Any', 'Stay close', 'Explore')}
@@ -30,7 +34,7 @@ def _source(value):
         if not isinstance(reference, dict) or reference.get('provider') != 'jellyfin' or not reference.get('id'):
             raise ValueError('Choose a Jellyfin library item or direct source')
         if (not isinstance(reference.get('id'), str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', reference['id'])
-                or reference.get('type') not in ('Audio', 'Playlist', 'MusicAlbum')):
+                or reference.get('type') not in LIBRARY_TYPES):
             raise ValueError('Choose a valid Jellyfin library item')
         result['reference'] = {'provider': 'jellyfin', 'id': reference['id'], 'type': reference['type']}
         for key in ('name', 'artist', 'album'):
@@ -174,11 +178,17 @@ def instrumental_score(metadata):
 
 
 class Program:
-    """In-memory queue; refills select only from the chosen collection."""
-    def __init__(self, station, candidates, seed=None, trusted_resolver=None):
+    """In-memory queue; refills select from the chosen collection, then from its continuation.
+
+    `continuation` is related music (AudioMuse's similar tracks or Jellyfin's Instant Mix of the seed) that the
+    station goes on with once its own tracks are used, so no station ends after its seed. It never repeats the seed.
+    """
+    def __init__(self, station, candidates, seed=None, trusted_resolver=None, continuation=None):
         self.station = normalize(station)
         self.trusted_resolver = trusted_resolver
         self.candidates = [copy.deepcopy(x) for x in candidates if isinstance(x, dict)]
+        own = {identity(x) for x in self.candidates}
+        self.continuation = [copy.deepcopy(x) for x in continuation or [] if isinstance(x, dict) and identity(x) not in own]
         self.random = random.Random(seed)
         self.queue = []
         self.override = None
@@ -221,9 +231,20 @@ class Program:
                     self.queue.append(item)
                     count -= 1
             return
+        self.queue.extend(self._ranked(self.candidates)[:MAX_QUEUE - len(self.queue)])
+        if len(self.queue) < MAX_QUEUE and self.continuation:
+            self.queue.extend(self._ranked(self.continuation)[:MAX_QUEUE - len(self.queue)])
+
+    def seed_left(self):
+        """Whether a track of the station's own seed is queued (not only its continuation)."""
+        own = {identity(x) for x in self.candidates}
+        return any(identity(x) in own for x in self.queue)
+
+    def _ranked(self, pool):
+        """Copies of the unused, allowed items of `pool`, best first for the station's preferences."""
         used = self.consumed | {identity(x) for x in self.queue}
         strict = self.station['preferences'].get('speech') == 'Strict instrumental'
-        choices = [x for x in self.candidates if identity(x) not in used and identity(x) not in self.disliked
+        choices = [x for x in pool if identity(x) not in used and identity(x) not in self.disliked
                    and (not strict or self._eligible(x))]
         self.random.shuffle(choices)
         prefs = self.station['preferences']
@@ -263,7 +284,7 @@ class Program:
                 value -= 1
             return value
         choices.sort(key=score, reverse=True)
-        self.queue.extend(copy.deepcopy(choices[:MAX_QUEUE - len(self.queue)]))
+        return copy.deepcopy(choices[:MAX_QUEUE])
 
     def explain(self, item):
         metadata = self._metadata(item) or {}
@@ -344,4 +365,4 @@ class Program:
         strict = self.station['preferences'].get('speech') == 'Strict instrumental'
         return any(identity(x) not in self.disliked and
                    (not strict or self._eligible(x))
-                   for x in self.candidates)
+                   for x in self.candidates + self.continuation)

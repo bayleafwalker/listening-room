@@ -1570,6 +1570,33 @@ class Controller:
         self._changed()
         return {'accepted': True, 'message': 'Entering ' + recipe['name'], 'id': generation}
 
+    @staticmethod
+    def _station_continuation(reference, seeds, cancel):
+        """Related music a station goes on with after its own tracks (STS criterion 15): AudioMuse's similar tracks
+        when AudioMuse is connected and answers, else Jellyfin's Instant Mix of the seed. A genre or an artist is an
+        Instant Mix already. A continuation that cannot be had leaves the station as it was; it never fails a start."""
+        import online_services
+        if reference.get('type') not in ('Audio', 'MusicAlbum', 'Playlist'):
+            return None
+        if online_services.audiomuse_configured():
+            found, seen = [], set()
+            for seed in [item for item in seeds if isinstance(item, dict) and item.get('type') == 'Audio'][:3]:
+                try:
+                    rows = online_services.audiomuse_similar(seed, cancel_event=cancel)
+                except (OSError, ValueError, hub.HubError):
+                    if cancel.is_set():
+                        return None
+                    break           # AudioMuse is not answering (or has not analysed this music): the Instant Mix
+                found += [row for row in rows if row.get('id') not in seen and not seen.add(row.get('id'))]
+                if len(found) >= 20:
+                    break
+            if found:
+                return found
+        try:
+            return online_services.jellyfin_instant_mix(reference, limit=100, cancel_event=cancel)
+        except (OSError, ValueError, hub.HubError):
+            return None
+
     def _enter(self, recipe, source, generation, cancel, program_next=None, chime=False, starter=None):
         strict_guard = None
         strict_started = False
@@ -1626,6 +1653,11 @@ class Controller:
                         candidates = None
                     if not valid():
                         return
+                    continuation = None
+                    if candidates is not None and replay is None and station['generation']['kind'] == 'collection':
+                        continuation = self._station_continuation(reference, candidates, cancel)
+                        if not valid():
+                            return
                     if candidates is not None:
                         for candidate in candidates[:8]:
                             if self._metadata_needs_refresh(candidate):
@@ -1635,7 +1667,8 @@ class Controller:
                                     break
                         if station['preferences'].get('speech') == 'Likely instrumental':
                             self._schedule_analysis(candidates)
-                        new_program = station_engine.Program(station, candidates, trusted_resolver=self._metadata_cached)
+                        new_program = station_engine.Program(station, candidates, trusted_resolver=self._metadata_cached,
+                                                             continuation=continuation)
                         if replay is None:
                             memory = self.station_memory.get(station['id']) or {}
                             new_program.liked_artists = {x for x in memory.get('liked_artists', []) if isinstance(x, str)}
@@ -1646,7 +1679,7 @@ class Controller:
                                         for track in reversed(entry.get('tracks') or []) if isinstance(track, dict)][:station_engine.MAX_QUEUE]
                             new_program.consumed = {station_engine.identity(x) for x in previous}
                             new_program.retune()
-                            while not new_program.queue and previous:
+                            while not new_program.seed_left() and previous:
                                 new_program.consumed.discard(station_engine.identity(previous.pop()))
                                 new_program.retune()
                         if replay is not None:
@@ -3448,6 +3481,29 @@ class Controller:
             self.program.hold = args['hold']
             return {'message': 'Mood held' if self.program.hold else 'Program arc resumed'}
 
+    @action('station.seeds')
+    def _act_station_seeds(self, args):
+        """What New station's "From what you've been playing" starts from, for this machine's window only: recent
+        plays of library music (name, artist and the play's private item key, newest first, the listener's own and
+        the stations' picks, not someone else's) and the artists the listener gave "More like this"."""
+        with self.lock:
+            removed = set(self.history.removed)
+            plays, seen = [], set()
+            for play in self.history._newest_first():
+                if (play['mark'] == 'someone_else' or not play.get('may_leave') or not play.get('name') or not play.get('item')
+                        or play['item'] in seen or (play.get('artist') or '').casefold() in removed):
+                    continue
+                seen.add(play['item'])
+                plays.append({key: play.get(key) for key in ('name', 'artist', 'item', 'mark', 'time')})
+                if len(plays) >= 40:
+                    break
+            liked = []
+            for memory in self.station_memory.values():
+                for artist in (memory or {}).get('liked_artists') or [] if isinstance(memory, dict) else []:
+                    if isinstance(artist, str) and artist.strip() and artist.casefold() not in liked + list(removed):
+                        liked.append(artist.casefold())
+            return {'plays': plays, 'liked_artists': liked[:20]}
+
     @action('history.list')
     def _act_history_list(self, args):
         limit = args.get('limit')
@@ -3496,6 +3552,12 @@ class Controller:
         with self.lock:
             history = next((s for s in self.station_history if s['id'] == args.get('id')), None) if replay else None
             station = history['station'] if history else next((s for s in self.stations() if s['id'] == args.get('id')), None)
+            if not station and not replay and not args.get('id') and isinstance(args.get('station'), dict):
+                # An unsaved run (STS decision 4): it plays like a station and enters Your stations only when saved.
+                try:
+                    station = station_engine.normalize(args['station'])
+                except ValueError as error:
+                    raise SessionError(str(error)) from None
             if not station:
                 raise SessionError('Station not found')
             if replay and (not history or not history.get('tracks')):
