@@ -7,7 +7,7 @@ supports. Previewing is local and starts nothing.
 import os
 import urllib.parse
 
-from remote_sources import host, non_public  # noqa: F401  (GTK-free, shared with the desktop link)
+from remote_sources import host, non_public, stream_preview, unclassified  # noqa: F401  (GTK-free, shared)
 
 import gi
 gi.require_version('Gtk', '4.0')
@@ -17,6 +17,8 @@ from gi.repository import Adw, GLib, Gtk
 DESTINATIONS = (('music', 'Play'), ('atmosphere', 'Play as ambience'),
                 ('picture', 'Show as scene'), ('original', 'Open elsewhere'))
 BROWSER_NOTE = 'This link opens in its original service.'
+CHOOSE_NOTE = 'Choose what to do with this link. Nothing starts until you choose.'
+CHECKING_NOTE = 'Asking the server whether this link is a stream…'
 ENTRY_HINT = 'Paste a public link from YouTube, Twitch or a radio stream.'
 
 
@@ -45,6 +47,22 @@ def _uri_url(value):
     if parsed.scheme != 'listening-room' or parsed.netloc != 'open':
         return None
     return urllib.parse.parse_qs(parsed.query).get('url', [''])[0] or None
+
+
+public_link = _public
+
+
+def not_audio_note(name, content_type):
+    said = {'text/html': 'a web page', 'application/xhtml+xml': 'a web page'}.get(content_type) or content_type
+    return ('%s answered with %s, not audio, so Listening Room cannot play this link. It can open in its original '
+            'service.' % (name, said) if said else
+            '%s did not say this link is audio, so Listening Room cannot play it. It can open in its original '
+            'service.' % name)
+
+
+def unreachable_note(name):
+    return ('%s could not be asked whether this link is a stream, so Listening Room cannot play it yet. '
+            'It can open in its original service.' % name)
 
 
 def play_here(value):
@@ -152,25 +170,14 @@ class LinkSheet(Adw.Dialog):
         heading.append(url)
         heading.append(_text(detail(preview), 'caption'))
         body.append(heading)
-        offered = sheet_destinations(preview)
-        if any(key != 'original' for key, _text_ in offered):
-            note = _text('Choose what to do with this link. Nothing starts until you choose.',
-                         'caption')
-        else:
-            note = _text(BROWSER_NOTE, 'caption')
-        note.set_wrap(True)
-        body.append(note)
-        buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        for key, text in offered:
-            button = Gtk.Button(label=text)
-            if key == 'video':
-                button.set_tooltip_text('Watch with sound in its own window')
-            if key == 'music':
-                button.add_css_class('suggested-action')
-                button.add_css_class('pill')
-            button.connect('clicked', lambda _b, destination=key: self._chosen(destination, choose, preview))
-            buttons.append(button)
-        body.append(buttons)
+        self.choose, self.closed = choose, False
+        self.connect('closed', lambda *_: setattr(self, 'closed', True))
+        self.note = _text('', 'caption')
+        self.note.set_wrap(True)
+        body.append(self.note)
+        self.buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        body.append(self.buttons)
+        self.offer(preview)
         close = Gtk.Button(label='Cancel')
         close.add_css_class('flat')
         close.connect('clicked', lambda *_: self.close())
@@ -179,6 +186,26 @@ class LinkSheet(Adw.Dialog):
         footer.append(close)
         body.append(footer)
         self.set_child(body)
+
+    def offer(self, preview):
+        """Show the destinations of ``preview`` (again, when its server said what the link is)."""
+        while self.buttons.get_first_child():
+            self.buttons.remove(self.buttons.get_first_child())
+        offered = sheet_destinations(preview)
+        self.note.set_text(CHOOSE_NOTE if any(key != 'original' for key, _words in offered) else BROWSER_NOTE)
+        for key, text in offered:
+            button = Gtk.Button(label=text)
+            if key == 'video':
+                button.set_tooltip_text('Watch with sound in its own window')
+            if key == 'music':
+                button.add_css_class('suggested-action')
+                button.add_css_class('pill')
+            button.connect('clicked', lambda _b, destination=key: self._chosen(destination, self.choose, preview))
+            self.buttons.append(button)
+
+    def explain(self, text):
+        """Say, under the link, why it offers what it offers."""
+        self.note.set_text(text)
 
     def _chosen(self, destination, choose, preview):
         self.close()

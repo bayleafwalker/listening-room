@@ -21,6 +21,10 @@ from next_widgets import label, name_it
 MODES = (('link', 'Stream link'), ('search', 'Search'), ('builtin', 'Built-in radio'))
 SEARCH_SCOPES = (('radio', 'Radio'), ('library', 'Library'), ('channels', 'Live channels'), ('youtube', 'YouTube'))
 SEARCH_LIMIT = 12
+LIBRARY_SETUP = 'Connect Jellyfin in Preferences › Connections › Jellyfin to search your library.'
+TWITCH_SETUP = 'Connect Twitch in Preferences › Connections › Twitch to search live channels.'
+RADIO_OFFLINE = 'World radio couldn’t be reached. These are the stations that come with Listening Room.'
+RADIO_OFFLINE_EMPTY = 'World radio couldn’t be reached, and no built-in station matches. Try again when you are online.'
 
 
 def library_detail(item):
@@ -30,10 +34,20 @@ def library_detail(item):
 
 def seed_rows(scope, query, host, cancel):
     """Rows for one search scope: {'title', 'detail', 'source'}; ``source`` feeds station_from_source."""
-    rows = []
+    return seed_search(scope, query, host, cancel)[0]
+
+
+def seed_search(scope, query, host, cancel):
+    """(rows, note): the rows of ``seed_rows`` and, when the scope could not answer in full, why. A scope whose
+    service is not connected says where to connect it; Radio keeps the built-in matches when the world directory
+    cannot be reached."""
+    rows, note = [], None
     text = (query or '').strip()
     if scope == 'radio':
-        found = hub.search_radio(text) if text else []
+        try:
+            found = hub.search_radio(text) if text else []
+        except Exception:      # offline: the stations that ship with the app need no network
+            found, note = [], RADIO_OFFLINE
         local = [item for item in host.window.radio if isinstance(item, dict) and item.get('kind') == 'radio'
                  and text.casefold() in ' '.join([str(item.get('name') or ''), ' '.join(map(str, item.get('tags') or []))]).casefold()]
         seen = set()
@@ -46,7 +60,7 @@ def seed_rows(scope, query, host, cancel):
                          'source': item})
     elif scope == 'library':
         if not host.library_configured():
-            return []
+            return [], LIBRARY_SETUP
         for kind in ('albums', 'playlists', 'tracks'):
             if cancel.is_set():
                 break
@@ -54,6 +68,8 @@ def seed_rows(scope, query, host, cancel):
                 if isinstance(item, dict) and item.get('type') in ('MusicAlbum', 'Playlist', 'Audio'):
                     rows.append({'title': item.get('name') or 'Library item', 'detail': library_detail(item), 'source': item})
     elif scope == 'channels':
+        if not host.channels and (getattr(host, 'twitch', None) or {}).get('state') in ('setup', 'attention'):
+            return [], TWITCH_SETUP
         for item in host.channels:
             if text.casefold() in ' '.join([str(item.get('name') or ''), str(item.get('login') or ''),
                                             str(item.get('title') or '')]).casefold():
@@ -63,7 +79,7 @@ def seed_rows(scope, query, host, cancel):
     elif scope == 'youtube':
         for item in youtube_search.search(text, cancel):
             rows.append({'title': item['name'], 'detail': host.video_detail(item), 'source': next_station.source_from_video(item)})
-    return rows[:SEARCH_LIMIT * 3 if scope == 'library' else SEARCH_LIMIT]
+    return rows[:SEARCH_LIMIT * 3 if scope == 'library' else SEARCH_LIMIT], note
 
 
 class NewStationDialog(Adw.Dialog):
@@ -98,6 +114,10 @@ class NewStationDialog(Adw.Dialog):
         name_it(self.name, 'Station name')
         self.name.connect('changed', self.name_changed)
         body.append(self.name)
+        self.name_note = label('', ['section-note'], wrap=True)
+        self.name_note.set_visible(False)
+        name_it(self.name_note, 'About this name', None)
+        body.append(self.name_note)
         body.append(label('Start from', ['listen-title']))
         self.modes = Adw.ToggleGroup(halign=Gtk.Align.START, homogeneous=False)
         name_it(self.modes, 'Start from', '')
@@ -280,6 +300,19 @@ class NewStationDialog(Adw.Dialog):
         self.mood_note.set_text('' if library or not seed else
                                 'Instrumental only needs library tracks, so it is off for this start.')
         self.create.set_sensitive(bool(seed and self.name.get_text().strip()))
+        typed = ' '.join(self.name.get_text().split())
+        saved_as = self.saved_name(typed) if typed else typed
+        self.name_note.set_visible(saved_as != typed)
+        self.name_note.set_text('' if saved_as == typed else
+                                'You already have a station called %s. This one will be saved beside it as %s.'
+                                % (typed, saved_as))
+
+    def saved_name(self, name):
+        """The name a station typed as ``name`` is saved under: a name already taken gets a number, so a new
+        station never replaces a saved one."""
+        import station_engine
+        stations = getattr(self.host, 'saved_stations', lambda: [])()
+        return station_engine.beside({'name': name}, stations)['name']
 
     # ---- link ---------------------------------------------------------------------
 
@@ -348,11 +381,11 @@ class NewStationDialog(Adw.Dialog):
         cancel = threading.Event()
         self.cancel = cancel
         serial = self.serial
-        run_async(lambda: seed_rows(scope, text, self.host, cancel),
-                  lambda rows: self.show_results(serial, scope, rows, None),
+        run_async(lambda: seed_search(scope, text, self.host, cancel),
+                  lambda found: self.show_results(serial, scope, found[0], None, found[1]),
                   lambda error: self.show_results(serial, scope, [], error_text(error)), self.host.executor)
 
-    def show_results(self, serial, scope, rows, error):
+    def show_results(self, serial, scope, rows, error, note=None):
         if serial != self.serial or self.closed_flag:
             return False
         self.clear_results('')
@@ -360,9 +393,9 @@ class NewStationDialog(Adw.Dialog):
             self.results_note.set_text('That search did not finish. Try again.')
             return False
         if not rows:
-            self.results_note.set_text('Nothing found.')
+            self.results_note.set_text(RADIO_OFFLINE_EMPTY if note == RADIO_OFFLINE else note or 'Nothing found.')
             return False
-        self.results_note.set_text('Choose one result to start from.')
+        self.results_note.set_text((note + ' ' if note else '') + 'Choose one result to start from.')
         for row in rows:
             self.results.append(self.result_row(row))
         return False

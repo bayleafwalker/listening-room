@@ -3648,7 +3648,7 @@ class Controller:
         url = args.get('url')
         destination = args.get('destination', 'music')
         import online_services
-        descriptor = online_services.preview_link(url)
+        descriptor = online_services.playable_link(url)     # an extensionless stream plays when its server says audio
         if destination not in descriptor['actions']:
             raise SessionError('This link cannot be sent to ' + destination + '; open its original service')
         url = descriptor['url']

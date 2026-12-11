@@ -24,6 +24,36 @@ All notable changes are recorded here. The format follows
   password, a query), shown under the address field.
 - After a Jellyfin sign-in the library check runs by itself, so the connection reaches "Signed in · library ready".
 
+### Fixed
+- Launch links and Listen, from the exploratory test of 2026-12-10 (UXQ-L).
+  - A **Play here** link (`listening-room://play?…`) no longer fails without a word: it asks "Play …?", or says why
+    the link could not be opened.
+  - A link given while a dialog is open (Preferences, Shortcuts, Add a link, Other players, About, the first-run
+    doorway) is kept. A toast says it is waiting, and its sheet opens when the dialog closes.
+  - `listening-room --mini <link>` shows the full window for the link's sheet instead of opening it on a hidden one.
+  - A launch argument that is not a link the app opens (free text, an unknown `listening-room://` address, a
+    `file:` or `ftp:` address, an empty `listening-room://open`) gets "That is not a link Listening Room can open."
+    Only a link to a device on your own network gets the private-network message.
+  - Saving a station never replaces another one. **Save as station** on a source that is already a station
+    changes nothing and offers **Open**; its **Undo** removes only a station it has just created. **New station**
+    under a name already taken says so before you create it and saves the new one beside it ("Evening 2").
+  - **Play as ambience** and **Show as scene** with no room are refused with "Enter a room first…", from rows and
+    from a link's sheet, instead of starting a layer nothing showed or stopped.
+  - A stream link without a file extension: the sheet asks the link's server what it serves. When the answer is
+    audio the sheet offers **Play** and **Play as ambience**; otherwise it says what the server answered, or that
+    it could not be asked.
+  - Library without Jellyfin says "Connect Jellyfin in Preferences › Connections › Jellyfin to see the library."
+    with **Open Preferences**, for every kind and with a search typed.
+  - **Back** after **Try again** on a failed Tune in returns to Listen, and the Mix button no longer reads
+    "Connecting…" under the failed card.
+  - A search you stopped says **Search stopped** with **Search again**, not "Nothing matched". A scope that cannot
+    search (no yt-dlp, no Jellyfin) no longer adds "Nothing matched" under its own explanation.
+  - The **History** chip lists what played, with **All history**, above your **Bookmarks**.
+  - **New station › Search** says where to connect Jellyfin or Twitch when they are not connected, and lists the
+    built-in radio stations that match when World radio cannot be reached.
+  - A station run of a deleted station offers **Save as station** and says "station deleted", instead of a
+    **Tune in** that could only fail.
+
 ## [2.14.0] - 2026-12-10
 
 ### Added

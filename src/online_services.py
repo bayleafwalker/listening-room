@@ -1233,6 +1233,21 @@ def preview_link(value):
     return {'kind': 'browser', 'name': host, 'url': value, 'actions': ['original']}
 
 
+def playable_link(value):
+    """``preview_link``, and for a link the address alone does not classify (no file extension, such as an Icecast
+    mount) what its server says: when it answers with audio the link is a stream that plays. This asks the link's
+    server, so it is for a link the listener chose to play, never for classifying on the GTK thread."""
+    import remote_sources
+    descriptor = preview_link(value)
+    if not remote_sources.unclassified(descriptor):
+        return descriptor
+    try:
+        answer = remote_sources.stream_answer(descriptor['url'])
+    except OSError:
+        return descriptor
+    return remote_sources.stream_preview(descriptor) if answer.get('audio') else descriptor
+
+
 def paired_devices():
     """Only paired, reachable KDE Connect devices; no pairing changes."""
     executable = shutil.which('kdeconnect-cli')

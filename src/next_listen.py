@@ -25,8 +25,10 @@ import next_model
 import next_new_station
 import next_station
 import session_client
+import station_engine
 import youtube_search
-from next_listen_more import MORE_SCOPES, ServicesMixin
+import link_protocol
+from next_listen_more import LIBRARY_SETUP, MORE_SCOPES, ServicesMixin
 from next_listen_plays import PlaysMixin
 from next_listen_sources import SourcesMixin
 from next_listen_twitch import TwitchShelfMixin
@@ -42,6 +44,14 @@ AMBIENCE_SCOPES = (('sounds', 'Sounds'), ('radio', 'Radio'), ('library', 'Librar
 NETWORK_SCOPES = {'all': ('world',), 'world': ('world',), 'library': ('library',), 'channels': ('channels',),
                   'youtube': ('youtube',), 'speakers': ('speakers',)}
 DEBOUNCE_MS = 500
+SEARCH_STOPPED = 'You stopped this search, so the list may be incomplete.'
+SEARCH_STOPPED_EMPTY = 'You stopped this search before it answered.'
+NOT_A_LINK = 'That is not a link Listening Room can open.'
+NO_LINK = 'Listening Room was asked to open a link, but none was given.'
+PRIVATE_LINK = ('That link points to a device on your own network, so it was not opened. '
+                'Paste it into Listen if you meant to play it.')
+LINK_WAITING = 'A link is waiting. It opens when you close this dialog.'
+NEEDS_ROOM = 'Enter a room first. %s plays inside a room, where the Mix shows it and can stop it.'
 SHELF_LIMIT = 6
 FULL_LIMIT = 20
 REVIEW_PAGES = 50
@@ -94,6 +104,18 @@ LISTEN_CSS = '''
 .next .error { color: #ffb4a6; }
 '''
 
+
+def saved_twin(station, stations):
+    """The saved station ``station`` already is: the one with its identity, else one playing the same first source.
+    A name alone is no match: another stream called the same is saved beside it."""
+    saved = [item for item in stations or [] if isinstance(item, dict)]
+    identity = (station or {}).get('id')
+    if identity:
+        return next((item for item in saved if item.get('id') == identity), None)
+    url = next_station.first_source(station).get('url')
+    return next((item for item in saved if url and next_station.first_source(item).get('url') == url), None)
+
+
 def _clear(box):
     child = box.get_first_child()
     while child:
@@ -104,6 +126,21 @@ def _clear(box):
 
 def _looks_like_url(value):
     return isinstance(value, str) and value.strip().lower().startswith(('http://', 'https://'))
+
+
+def ask_play_here(window, resolved):
+    """Ask before a resolved Play here link plays; Not now is the default and what closing means."""
+    name = resolved['name']
+    dialog = Adw.AlertDialog(heading='Play ' + name + '?',
+                             body='Composed with Listening Room on your network. Nothing plays until you choose Play.')
+    dialog.add_response('cancel', 'Not now')
+    dialog.add_response('play', 'Play')
+    dialog.set_response_appearance('play', Adw.ResponseAppearance.SUGGESTED)
+    dialog.set_default_response('cancel')
+    dialog.set_close_response('cancel')
+    dialog.connect('response', lambda _dialog, response: response == 'play'
+                   and window.start('enter', resolved['enter'], name))
+    dialog.present(window)
 
 
 class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
@@ -159,10 +196,16 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.volume_timer = None
         self.launch_link = next_links.launch_link(getattr(sys, 'argv', []))
         self.launch_queued = False
+        self.launch_told = False        # the "a link is waiting" toast was shown for the dialog now open
+        self.play_here_ready = None     # a resolved Play here link that waits for an open dialog to close
+        self.stopped_query = None       # the query whose search the listener stopped
         self.executor = pool('listen', 3)
         self.save_executor = pool('listen-save')    # one worker, so the last choice lands last
         install_css(Gdk.Display.get_default(), LISTEN_CSS)
         self.widget = self.build()
+        if hasattr(window, 'connect'):
+            # A launch link never opens over another dialog: it waits, and this is how it hears the dialog close.
+            window.connect('notify::visible-dialog', lambda *_: self.consider_launch_link())
         self.widget.add_tick_callback(self.adapt_geometry)
         self.install_shortcuts()
         self.install_drop_targets()
@@ -698,6 +741,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         if text == self.query:
             return
         self.query = text
+        self.stopped_query = None
         self.schedule_search()
         self.refresh()
 
@@ -726,6 +770,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
 
     def schedule_search(self):
         self.cancel_debounce()
+        self.stopped_query = None
         if self.query and self.scope in NETWORK_SCOPES and not _looks_like_url(self.query):
             self.debounce = GLib.timeout_add(DEBOUNCE_MS, self.debounce_fired)
         else:
@@ -749,6 +794,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         if _looks_like_url(self.query):
             return  # a link may carry tokens; it is never sent to a provider as a query
         self.request_id += 1
+        self.stopped_query = None
         request = self.request_id
         event = threading.Event()
         self.cancel_event = event
@@ -776,7 +822,13 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     def cancel_search(self):
         """The listener asked the running search to stop; its answer is ignored."""
         self.stop_search()
+        self.stopped_query = self.query
+        self.index_sig = None
         self.refresh()
+
+    def search_again(self):
+        self.cancel_debounce()
+        self.start_search()
 
     def search_world(self, query, _cancel):
         rows = hub.search_radio(query)
@@ -822,9 +874,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.refresh()
         self.refresh_station()
         self.refresh_history()
-        if self.launch_link and not self.launch_queued:
-            self.launch_queued = True
-            GLib.idle_add(self.open_launch_link)
+        self.consider_launch_link()
 
     def refresh_favorites(self):
         if time.monotonic() - self.favorites_at < FAVORITES_REFRESH_S:
@@ -1000,7 +1050,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         if self.scope == 'all' and not self.query:
             # The shelves: each one is compared on its own inputs (shelf_parts).
             return ('shelves', self.mode, self.searching, youtube_search.available())
-        return (self.scope, self.query, self.mode, self.searching, youtube_search.available(),
+        return (self.scope, self.query, self.mode, self.searching, self.stopped_query, youtube_search.available(),
                 snapshot.get('stations'), snapshot.get('station_recent'),
                 self.window.radio, sorted(self.favorites), self.library_state, self.library,
                 self.channels, self.twitch['state'], self.channel_key(), self.sounds, self.world_cache,
@@ -1127,8 +1177,11 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
                 self.render_opened()
             elif self.kind == 'albums' and self.library_state == 'loading':
                 self.index_body.append(self.section('Library', [], note='Loading the library…'))
+            elif self.library_state == 'unavailable':
+                self.index_body.append(self.section('Library', [], note=LIBRARY_SETUP,
+                                                    trailing=self.library_setup_button()))
             elif self.kind == 'albums' and not self.library:
-                self.index_body.append(self.section('Library', [], note='The library is not available yet.'))
+                self.index_body.append(self.section('Library', [], note=self.library_note()))
             else:
                 rows = self.kind_entries()[:FULL_LIMIT]
                 self.index_body.append(self.section('Library', rows, note=None if rows else self.kind_note()))
@@ -1146,6 +1199,16 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
                 'Search by station name, country:FI, language:Finnish or tag:jazz.' if not rows else None)))
         else:
             self.render_shelves()
+
+    def library_setup_button(self):
+        """Library with no Jellyfin connected: the button that goes where it is connected."""
+        return self.link_button('Open Preferences', lambda: self.window.open_preferences('jellyfin'))
+
+    def library_note(self):
+        """Why the Library scope lists nothing, in words that say what to do or what is happening."""
+        return {'unavailable': LIBRARY_SETUP, 'loading': 'Loading the library…',
+                'failed': 'The library could not be read.', 'empty': 'No albums in the library yet.',
+                'ready': None}.get(self.library_state, 'Checking the library…')
 
     def recent_world(self):
         cached = self.world_cache
@@ -1177,16 +1240,19 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         if link is not None:
             groups.append(('Link', [link], None))
         scope = self.scope
+        explained = False       # a section already says why nothing is listed: "Nothing matched" would be untrue
         if scope in ('all', 'stations'):
             groups.append(('Your stations', self.matching(self.station_entries()), None))
         if scope in ('all', 'radio'):
             groups.append(('Radio', self.matching(self.radio_entries()), None))
         if scope in ('all', 'library'):
-            note = ('Loading the library…' if self.library_state == 'loading' else
-                    'The library is not available yet.' if scope == 'library' and not self.library else None)
+            unavailable = self.library_state == 'unavailable'
+            note = self.library_note() if scope == 'library' and (unavailable or not self.library) else (
+                'Loading the library…' if self.library_state == 'loading' else None)
             remote = self.remote_rows('library')
             base = self.kind_entries() if scope == 'library' else self.library_entries()
             rows = self.merged(self.matching(base), [self.library_entries_for(remote)])
+            explained = explained or (scope == 'library' and unavailable)
             groups.append(('Library', rows, note))
         if scope == 'sounds':
             groups.append(('Sounds', self.matching(self.sound_entries()), None))
@@ -1203,6 +1269,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
             rows = [self.youtube_entry(item) for item in remote.get('rows') or [] if isinstance(item, dict)] if fresh else []
             if not youtube_search.available():
                 note = youtube_search.MISSING
+                explained = True
             else:
                 note = ('Searching YouTube…' if self.searching else
                         'YouTube search did not finish. Try again.' if fresh and remote.get('error') else None)
@@ -1220,9 +1287,16 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
                 continue
             trailing = self.link_button('Stop', self.cancel_search) \
                 if self.searching and title in ('World radio', 'YouTube') else None
+            if note == LIBRARY_SETUP:
+                trailing = self.library_setup_button()
             self.index_body.append(self.section(title, rows, note=note, trailing=trailing))
             shown += len(rows)
-        if not shown and not self.searching:
+        if self.stopped_query == self.query and not self.searching and scope in NETWORK_SCOPES:
+            # The listener stopped the search: say so, never that nothing matched.
+            self.index_body.append(self.section(
+                'Search stopped', [], note=SEARCH_STOPPED if shown else SEARCH_STOPPED_EMPTY,
+                trailing=self.link_button('Search again', self.search_again)))
+        elif not shown and not self.searching and not explained:
             self.index_body.append(self.section('Nothing matched', [],
                                                 note='Try another word, scope or a public link.'))
 
@@ -1643,19 +1717,37 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
                                        'name': item.get('name') or 'Radio'}, item.get('name') or 'Radio')
 
     def show_as_scene(self, url):
-        self.window.command('link', {'url': url, 'destination': 'picture'},
+        if self.needs_room('A scene'):
+            return None
+        return self.window.command('link', {'url': url, 'destination': 'picture'},
                             done=lambda _result: self.window.toast('Scene opened'))
 
+    def saved_stations(self):
+        return [station for station in (self.snapshot or {}).get('stations') or [] if isinstance(station, dict)]
+
     def save_as_station(self, item):
+        """Save a source (or a station from the history) as a station. One that is already saved is left as it is
+        and offered to open; a new one is saved beside the others, and only then can Undo remove it."""
         if isinstance(item, dict) and item.get('sources'):
             station = dict(item)
         else:
             station = next_station.station_from_source(item)
-        self.window.command('station.save', {'station': station},
-                            done=lambda result: self.window.toast(
-                                'Saved ' + next_station.name(result.get('station') or station) + ' as a station',
-                                'Undo', lambda: self.window.command(
-                                    'station.delete', {'id': (result.get('station') or {}).get('id')})))
+        stations = self.saved_stations()
+        existing = saved_twin(station, stations)
+        if existing is None and station.get('id') and station_engine.same_station(dict(station, id=None), stations):
+            station = dict(station, id=None)        # a deleted station whose name was taken since: saved beside it
+        if existing is not None:
+            self.window.toast(next_station.name(existing) + ' is already one of your stations. Nothing was changed.',
+                              'Open', lambda: self.show_station(existing))
+            return None
+        station = station_engine.beside(station, stations)
+
+        def saved(result):
+            created = (result or {}).get('station') or {}
+            self.window.toast('Saved ' + next_station.name(created or station) + ' as a station', 'Undo',
+                              (lambda: self.window.command('station.delete', {'id': created['id']}))
+                              if created.get('id') else None)
+        return self.window.command('station.save', {'station': station}, done=saved)
 
     def toggle_favourite(self, item):
         url = item.get('url') or ''
@@ -1697,7 +1789,9 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         if self.window.get_visible_dialog() is not None:
             return
         dialog = next_new_station.NewStationDialog(
-            self, lambda station: self.window.command('station.save', {'station': station}, done=self.new_station_saved))
+            self, lambda station: self.window.command(
+                'station.save', {'station': station_engine.beside(station, self.saved_stations())},
+                done=self.new_station_saved))
         dialog.present(self.window)
 
     def audiomuse_ready(self):
@@ -2234,9 +2328,11 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
 
     def render_history(self):
         rows = self.history_rows()
-        if rows == self.history_sig:
+        # A row offers Tune in or "station deleted" by the saved stations, so they are part of what it shows.
+        sig = (rows, sorted(str(station.get('id')) for station in self.saved_stations()))
+        if sig == self.history_sig:
             return
-        self.history_sig = rows
+        self.history_sig = sig
         self.rebuilds['history'] += 1
         _clear(self.history_body)
         self.runs_title.set_visible(bool(rows))
@@ -2245,11 +2341,16 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
 
     def history_entry(self, row):
         entry = {'kind': 'history', 'name': row['name'], 'detail': row['detail']}
+        save = ('Save as station', lambda row=row: self.save_as_station(row['station']))
+        menu = [save]
         if row['action'] == 'replay':
             entry['action'] = ('Replay', lambda row=row: self.replay_history(row))
-        else:
+        elif any(station.get('id') == row.get('station_id') for station in self.saved_stations()):
             entry['action'] = ('Tune in', lambda row=row: self.tune_history(row))
-        menu = [('Save as station', lambda row=row: self.save_as_station(row['station']))]
+        else:
+            # The station was deleted since: tuning in could only fail, so the row offers to save it again.
+            entry['detail'] = row['detail'] + ' · station deleted'
+            entry['action'], menu = save, []
         url = next_station.first_source(row['station']).get('url')
         if hub.valid_url(url or ''):
             menu.append(('Open elsewhere', lambda url=url: self.open_external(url)))
@@ -2285,6 +2386,38 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
             return
         sheet = next_links.LinkSheet(preview, self.choose_destination)
         sheet.present(self.window)
+        if next_links.unclassified(preview):
+            self.ask_server(sheet, preview)
+
+    def ask_server(self, sheet, preview):
+        """A link the address alone does not classify (no file extension): ask its server what it serves. When
+        it says audio the sheet offers Play and Play as ambience (the session asks again when one is chosen);
+        otherwise the sheet says why it cannot."""
+        import remote_sources
+        url = preview.get('url') or ''
+        name = next_links.host(url) or 'The server'
+        sheet.explain(next_links.CHECKING_NOTE)
+
+        def answered(answer):
+            if self.closed or sheet.closed:
+                return
+            if answer.get('audio'):
+                sheet.offer(next_links.stream_preview(preview))
+            else:
+                sheet.explain(next_links.not_audio_note(name, answer.get('type')))
+
+        def failed(_error):
+            if not self.closed and not sheet.closed:
+                sheet.explain(next_links.unreachable_note(name))
+        run_async(lambda: remote_sources.stream_answer(url), answered, failed, self.executor)
+
+    def needs_room(self, what):
+        """Ambience and scenes are layers of a room: with no room nothing would show them or stop them, so the
+        request is refused in words. True when it was refused."""
+        if (self.snapshot or {}).get('active'):
+            return False
+        self.window.toast(NEEDS_ROOM % what, urgent=True)
+        return True
 
     def choose_destination(self, destination, url):
         if destination == 'original':
@@ -2296,53 +2429,84 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         if destination == 'music':
             self.window.start('link', {'url': url, 'destination': 'music'}, next_links.host(url) or 'the link')
             return
+        if self.needs_room('Ambience' if destination == 'atmosphere' else 'A scene'):
+            return
         if destination == 'atmosphere':
             self.window.go_to_now()
         self.window.command('link', {'url': url, 'destination': destination},
                             done=(lambda _result: self.window.toast('Scene opened'))
                             if destination == 'picture' else None)
 
+    def consider_launch_link(self):
+        """Open the link a launch asked for as soon as that is possible: called for each snapshot, for a second
+        launch, and when a dialog closes."""
+        if self.closed or self.launch_queued or (self.launch_link is None and self.play_here_ready is None):
+            return
+        self.launch_queued = True
+        GLib.idle_add(self.open_launch_link)
+
     def open_launch_link(self):
-        url, self.launch_link = self.launch_link, None
-        if not url or self.closed:
+        """The link from a launch (a URI, --preview-link, a Play here link). It is kept while a dialog is open
+        (Preferences, the first-run doorway, another link) and opens when that closes; anything that is not a
+        link this app opens is said so, never dropped silently."""
+        self.launch_queued = False
+        if self.closed or (self.launch_link is None and self.play_here_ready is None):
             return False
+        window = self.window
+        if not window.get_visible():
+            window.set_visible(True)    # started as the mini player alone: the answer needs the full window
+        if window.get_visible_dialog() is not None:
+            if not self.launch_told:
+                self.launch_told = True
+                window.toast(LINK_WAITING, urgent=True)
+            return False
+        self.launch_told = False
+        window.present()
+        if self.play_here_ready is not None:
+            resolved, self.play_here_ready = self.play_here_ready, None
+            ask_play_here(window, resolved)
+            return False
+        url, self.launch_link = self.launch_link, None
         if next_links.play_here(url):
             self.open_play_here(url)
             return False
+        if next_links.public_link(url) is None:
+            window.show_listen()
+            window.toast(NOT_A_LINK if url else NO_LINK, urgent=True)
+            return False
         if next_links.non_public(url):
             # Started from outside the app: never offer to play something on this machine or a private network.
-            self.window.show_listen()
-            self.window.toast('That link points to a device on your own network, so it was not opened. '
-                              'Paste it into Listen if you meant to play it.')
+            window.show_listen()
+            window.toast(PRIVATE_LINK, urgent=True)
             return False
         if not (self.snapshot or {}).get('active'):
-            self.window.show_listen()
+            window.show_listen()
         self.open_link(url)
         return False
 
     def open_play_here(self, uri):
         """A Play here link: fetch what it names over the desktop link's service, then ask. Nothing plays until
-        the listener chooses Play."""
+        the listener chooses Play. Resolved under an open dialog, the question waits for that dialog to close."""
         import desktop_link
 
         def ask(resolved):
-            if self.closed or self.window.get_visible_dialog() is not None:
+            if self.closed:
                 return
-            name = resolved['name']
-            dialog = Adw.AlertDialog(heading='Play ' + name + '?',
-                                     body='Composed with Listening Room on your network. Nothing plays until you choose Play.')
-            dialog.add_response('cancel', 'Not now')
-            dialog.add_response('play', 'Play')
-            dialog.set_response_appearance('play', Adw.ResponseAppearance.SUGGESTED)
-            dialog.set_default_response('cancel')
-            dialog.set_close_response('cancel')
-            dialog.connect('response', lambda _dialog, response: response == 'play'
-                           and self.window.start('enter', resolved['enter'], name))
-            dialog.present(self.window)
+            if self.window.get_visible_dialog() is not None:
+                self.play_here_ready = resolved     # open_launch_link asks when the dialog closes
+                self.launch_told = True
+                self.window.toast(LINK_WAITING, urgent=True)
+                return
+            ask_play_here(self.window, resolved)
         self.window.show_listen()
-        run_async(lambda: desktop_link.resolve(uri), ask,
-                  lambda error: self.window.toast(error_text(error) or 'This Play here link could not be opened',
-                                                  urgent=True))
+        def resolve():
+            try:
+                return desktop_link.resolve(uri)
+            except link_protocol.ConfigError:     # its words are for the command line and may quote the service URL
+                raise RuntimeError('the desktop link is not set up; pair this desktop with the service first') from None
+        run_async(resolve, ask,
+                  lambda error: self.window.toast('This Play here link could not be opened: ' + error_text(error),
+                                                  urgent=True), getattr(self, 'executor', None))
 
     # ---- pages and lifecycle -----------------------------------------------
 

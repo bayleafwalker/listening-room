@@ -52,6 +52,64 @@ def non_public(value):
     return not address.is_global
 
 
+# ---------------------------------------------------------------------------------- what a pasted link answers with
+
+AUDIO_TYPES = ('audio/', 'application/ogg', 'application/vnd.apple.mpegurl', 'application/x-mpegurl',
+               'application/pls+xml', 'application/x-scpls')
+
+
+def audio_type(content_type):
+    """True when a Content-Type names sound or a playlist of it."""
+    return str(content_type or '').split(';', 1)[0].strip().lower().startswith(AUDIO_TYPES)
+
+
+def unclassified(preview):
+    """True for a previewed link whose address says nothing about what it is (no file extension, not YouTube or
+    Twitch): only its server can say whether it is a stream."""
+    preview = preview if isinstance(preview, dict) else {}
+    return bool(preview.get('kind') == 'browser' and preview.get('url')
+                and not host(preview['url']).endswith(('youtube.com', 'youtu.be', 'twitch.tv')))
+
+
+def stream_preview(preview):
+    """The preview of a link whose server answered with audio: it plays, like a stream with an extension."""
+    return dict(preview, kind='stream', original=preview.get('url'), actions=['music', 'atmosphere', 'original'])
+
+
+def stream_answer(url, timeout=6):
+    """Ask the link's server what it serves, reading the answer's headers only: {'audio': bool, 'type': text}.
+    For a link without a file extension, which the address alone cannot classify. A redirect is followed only to
+    another HTTP(S) address, and never from a public host to a private one. Raises OSError when the server cannot
+    be asked. Starts nothing."""
+    import http.client
+    import urllib.error
+    import urllib.request
+    private_start = non_public(url)
+
+    class Careful(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, fp, code, message, headers, new_url):
+            if urllib.parse.urlsplit(new_url).scheme not in ('http', 'https') or (non_public(new_url) and not private_start):
+                return None
+            return super().redirect_request(request, fp, code, message, headers, new_url)
+
+    request = urllib.request.Request(url, headers={'User-Agent': 'ListeningRoom', 'Icy-MetaData': '1', 'Accept': '*/*'})
+    try:
+        with urllib.request.build_opener(Careful()).open(request, timeout=timeout) as response:
+            kind = response.headers.get('Content-Type') or ''
+            icy = any(name.lower().startswith('icy-') for name in response.headers.keys())
+    except http.client.BadStatusLine as error:
+        if str(error).strip('\'" ').startswith('ICY 200'):     # an old Shoutcast server: a stream, in its own words
+            return {'audio': True, 'type': 'audio/mpeg'}
+        raise OSError('the server did not answer in HTTP') from None
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise OSError('the server answered %s' % error.code) from None
+    except (ValueError, http.client.HTTPException) as error:
+        raise OSError(str(error) or 'the server could not be asked') from None
+    kind = kind.split(';', 1)[0].strip().lower()
+    return {'audio': audio_type(kind) or (icy and not kind.startswith(('text/', 'video/'))), 'type': kind}
+
+
 def _link(source_id, url):
     """True for an https link on the source's own host (youtube.com, youtu.be, twitch.tv), never a private one."""
     try:
