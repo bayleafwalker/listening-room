@@ -108,6 +108,14 @@ class Timers(unittest.TestCase):
         self.controller.dispatch('layer', {'layer': 'music', 'action': 'stop'})
         self.assertEqual(self.timers(), {'dim'})
 
+    def test_a_pause_during_a_leave_keeps_the_leave_in_view_until_it_stops(self):
+        # Review 2026-12-11: a pause cleared the leave from the snapshot while its fade ran on to the stop.
+        self.start()
+        self.controller.dispatch('leave', {'fade_seconds': 2})
+        self.controller.dispatch('quiet', {})
+        self.assertEqual((self.controller.snapshot()['transition'] or {}).get('kind'), 'leave')
+        self.assertTrue(until(lambda: self.controller.snapshot()['active'] is None, 6))
+
     def test_a_new_room_and_stop_still_end_every_timer(self):
         self.start()
         self.controller.dispatch('layer', {'layer': 'picture', 'action': 'sequence', 'minutes': 30})

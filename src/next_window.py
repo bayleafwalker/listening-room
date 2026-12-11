@@ -352,7 +352,9 @@ class NextWindow(Adw.ApplicationWindow):
             self.start_detail.set_text('Nothing plays until it is ready.')
         else:
             previous = (self.snapshot.get('active') or {}).get('name')
-            self.start_title.set_text('Couldn’t start ' + pending['name'])
+            # A start past its grace may still connect: its bar says so, not that it failed.
+            self.start_title.set_text(('Still connecting to %s…' if pending.get('timed_out') else 'Couldn’t start %s')
+                                      % pending['name'])
             self.start_detail.set_text(pending.get('error', '') + (' ' + previous + ' is still there.' if previous else ''))
 
     def build_section_error(self):
@@ -696,6 +698,7 @@ class NextWindow(Adw.ApplicationWindow):
             return
         if pending.get('id') is None and pending['inflight']:
             pending['cancel_requested'] = True
+            pending['cancelling'] = True        # the bar keeps "Cancelling…" until the reply lets it go out
             return
         pending['cancel_requested'] = False
         pending['cancelling'] = True

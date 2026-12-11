@@ -1520,7 +1520,8 @@ class Controller:
                     self.lighting_timer = None
                 self.timer_ends.clear()
                 self.transition = None
-            elif (self.transition or {}).get('kind') != 'wind_down':
+            elif (self.transition or {}).get('kind') not in ('wind_down', 'leave'):
+                # A leave fade runs on to its stop (leaving ends everything), so the room keeps showing it.
                 self.transition = None
             self._silence_chimes()
             self._presenter_release_slot()
