@@ -121,6 +121,8 @@ def _endpoint(value):
         raise AddressError('A server address cannot contain spaces' + example)
     scheme, separator, _rest = value.partition('://')
     if not separator:
+        if re.match(r'(?i)https?:', value):
+            raise AddressError('The server address has a broken scheme: start it with http:// or https://')
         value = 'https://' + value.lstrip('/')
     elif scheme.lower() not in ('http', 'https'):
         raise AddressError('The server address must be HTTP or HTTPS: start it with http:// or https://, not '

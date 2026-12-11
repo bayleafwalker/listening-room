@@ -470,6 +470,17 @@ class SignInPage(Base):
         source = Path(next_prefs.__file__).read_text()
         self.assertIn("nav.connect('hidden', lambda *_: self.jellyfin_quick_cancel())", source)
 
+    def test_a_password_failure_leaves_a_newer_quick_connect_waiting_and_cancellable(self):
+        # Review 2026-12-11: a password attempt that failed after Quick Connect began cleared the wait
+        # without stopping it, so it polled on unseen and could still save a token.
+        dialog = page(self.jellyfin.url)
+        dialog.jellyfin_quick_waiting(waiting := threading.Event())
+        dialog.jellyfin_work(lambda: online.jellyfin_login('known', 'wrong'), dialog.jellyfin_signed_in)
+        self.assertIs(dialog.jellyfin_quick, waiting)
+        self.assertTrue(dialog.jellyfin_quick_cancel_button.visible)
+        dialog.jellyfin_quick_cancel()
+        self.assertTrue(waiting.is_set())
+
     def test_closing_the_dialog_cancels_a_waiting_quick_connect(self):
         dialog = page(self.jellyfin.url)
         dialog.jellyfin_quick = waiting = threading.Event()
@@ -579,6 +590,23 @@ class NeverSilent(Base):
         dialog = page(self.jellyfin.url)
         row = self.press(dialog, lambda: dialog.test_connection('jellyfin', dialog.connection_fields))
         self.assert_said(dialog, row, 'Add a token')
+
+    def test_the_http_hint_survives_saving_the_address_the_page_shows_back(self):
+        # Review 2026-12-11: Save rewrote a bare host to https://, and the next Save or Test sent that back
+        # as if typed in full, so the hint for a guessed HTTPS was gone from the second action on.
+        dialog = page(self.jellyfin.url.split('://')[1])
+        dialog.connection_fields['token'].set_text('fixture0token')
+        self.assertTrue(dialog.save_connection('music_assistant', dialog.connection_fields))
+        self.assertTrue(dialog.connection_fields['endpoint'].text.startswith('https://'))
+        for _ in range(2):
+            row = self.press(dialog, lambda: dialog.test_connection('music_assistant', dialog.connection_fields))
+            self.assert_said(dialog, row, 'could not be reached', 'type http://')
+
+    def test_a_broken_scheme_is_refused_rather_than_taken_for_a_host(self):
+        for typed in ('https:/media.example.org', 'http:media.example.org', 'HTTPS:media.example.org'):
+            with self.assertRaises(online.AddressError, msg=typed) as caught:
+                online.save_connection('music_assistant', {'endpoint': typed})
+            self.assertIn('broken scheme', str(caught.exception))
 
     def test_twitch_and_lighting_steps_say_what_is_missing(self):
         dialog = page('')

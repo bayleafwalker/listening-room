@@ -714,8 +714,12 @@ class PreferencesDialog(Adw.PreferencesDialog):
         try:
             values = {'token_file': fields['token_file'].get_text()}
             if 'endpoint' in fields:
-                values['endpoint'] = fields['endpoint'].get_text()
                 self.address_notice.set_visible(False)
+                # The entry shows the saved form (a bare host gained https://): sending that back unchanged
+                # would read as typed in full and drop the http:// hint for a guessed HTTPS.
+                typed = fields['endpoint'].get_text()
+                if typed.strip() != online.config()[service]['endpoint']:
+                    values['endpoint'] = typed
             saved = online.save_connection(service, values)
             if 'endpoint' in fields and saved['endpoint']:
                 fields['endpoint'].set_text(saved['endpoint'])      # as saved: a bare host gained https://
@@ -769,9 +773,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
             return False
         return self.save_connection('jellyfin', fields, quiet=True, say=self.jellyfin_say)
 
-    def jellyfin_work(self, work, done, current=lambda: True):
+    def jellyfin_work(self, work, done, current=lambda: True, failed=lambda: None):
         """Run one sign-in step off the interface thread; whatever fails is said in words, never dropped.
-        `current` is false once the attempt was replaced or cancelled, and then nothing is said."""
+        `current` is false once the attempt was replaced or cancelled, and then nothing is said;
+        `failed` tidies up after a failure of this attempt only."""
         def guarded():
             try:
                 return work(), None
@@ -784,7 +789,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             if not current():
                 return
             if pair[1]:
-                self.jellyfin_quick_waiting(None)
+                failed()
                 self.jellyfin_say(pair[1])
             else:
                 done(pair[0])
@@ -839,7 +844,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
         def approved(result):
             self.jellyfin_quick_waiting(None)
             self.jellyfin_signed_in(result)
-        self.jellyfin_work(lambda: online.jellyfin_quick_connect(show_code, cancel), approved, current)
+        self.jellyfin_work(lambda: online.jellyfin_quick_connect(show_code, cancel), approved, current,
+                           lambda: self.jellyfin_quick_waiting(None))
 
     @staticmethod
     def later(call):
