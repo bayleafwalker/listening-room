@@ -1,14 +1,16 @@
 # STS acceptance (tests/probes/listening-sts-acceptance.py), written by the independent acceptance author from
 # docs/plans/listening-room-station-starts.md.
-# This is the TARGET: every check passes on the finished outcome. P1-P3 are the probe's premises and the "C ..."
+# This is the TARGET: every check passes on the finished outcome. P1-P5 are the probe's premises and the "C ..."
 # checks say each scenario ran without crashing. W1 and W2 are listed once per scenario that checks them.
-# Against main fe4ec97 (New station opens on "Stream link", no shelves; stations managed only through "More actions"):
-# 45 of 151 pass. What passes there: P1-P3, the C checks, B3 (no search field on opening), B6 (moods in the dialog),
+# Against main 1f3d026 (New station opens on "Stream link", no shelves; stations managed only through "More actions"):
+# 49 of 164 pass. What passes there: P1-P5, the C checks, B3 (no search field on opening), B6 (moods in the dialog),
 # B4 (Library search still makes a playing station), G1-G3 (link, built-in radio and radio search still make stations),
 # M1 (no garbled markup, trivially while nothing is shown), W1, W2, X2-X5 (closing the dialog stays quiet, trivially while
 # nothing loads) and H2 (no stall, trivially). V1 is not reached on main (its flow cannot choose a shelf item).
 # Author-set limits: 3 s for the shelves (5 s huge), 6 s for a start, 3 s for a message, 1 s worst stall, 0.6 s after
 # Cancel, 12 choices per shelf. How the window is read: the probe's docstring. Not exercised: the plan's "Not encoded".
+# Revision 2026-12-11 (coordinator decisions 1-4, see the plan): Y1, Y2, P4, P5, L3-L5 added; A1 (AudioMuse off) requires
+# the mixes to be offered.
 P1 the fixture: Jellyfin and AudioMuse are connected and the history has the three library plays (probe premise)
 B1 New station opens on shelves: "Your playlists" is shown without typing or pressing anything
 B1 New station opens on shelves: "AudioMuse mixes" is shown without typing or pressing anything
@@ -47,6 +49,9 @@ W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and
 C shelves ran its checks without crashing
 L1 Listen > Library shows "Start a station" for an album without opening a menu
 L2 it starts a station from that album within 6 s
+L3 it is an unsaved run: it is not in Your stations while it plays, on Now and on Listen
+L4 changing a setting of the run saves nothing, or says it saved it and offers Undo, which removes it again
+L5 the listener can save the run (Save as station), and only then is it in Your stations, once
 C library_start ran its checks without crashing
 F1-a a station is made from "Your playlists", with the mood chosen in the dialog
 F1-b it plays within 6 s
@@ -99,6 +104,16 @@ F5-d it is a running station: more than one track to play
 W1 every Jellyfin request carried the MediaBrowser Authorization header and no token in the URL
 W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and asked to change nothing
 C start_history ran its checks without crashing
+P4 the history holds two plays in the 2.14.0 format and nothing else (probe premise)
+Y1-a plays recorded by 2.14.0 (no Jellyfin id) are matched: "From what you've been playing" offers a start
+Y1-b its station plays within 6 s
+Y1-c it plays only from the matched play, never a same-named track whose id does not match the stored hash
+C start_legacy ran its checks without crashing
+P5 the history holds only a radio play, and one station has learned an artist (probe premise)
+Y2-a with no library play but an artist given "More like this", "From what you've been playing" offers a start
+Y2-b its station plays within 6 s
+Y2-c it plays only that artist, its Instant Mix or AudioMuse's similar tracks
+C start_liked ran its checks without crashing
 Z1 a playlist with no playable track is not offered, or the listener is told in words that it cannot play, and nothing plays
 C nothing_playable ran its checks without crashing
 Z2 a genre with no tracks is not offered, or the listener is told in words that it cannot play, and nothing plays
@@ -118,7 +133,7 @@ E1 an empty "A genre" says why: it says what is missing, and does not call it a 
 E1 an empty "An artist" says why: it says what is missing, and does not call it a failure
 E1 an empty "From what you've been playing" says why: it says what is missing, and does not call it a failure
 C empty_library ran its checks without crashing
-A1 without AudioMuse connected, its shelf lists the mixes found in Jellyfin or says where to connect AudioMuse
+A1 without AudioMuse connected, its shelf still offers the AudioMuse mixes found in Jellyfin (decision 3)
 A2 without AudioMuse connected, its mixes are still not on "Your playlists"
 A3 without AudioMuse, a station from what was played still plays from the history
 C audiomuse_off ran its checks without crashing

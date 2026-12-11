@@ -1,7 +1,7 @@
 """STS acceptance in the real window: New station opens on shelves (browse-first), and stations can be managed.
 
 Written by the independent acceptance author from docs/plans/listening-room-station-starts.md, before the
-implementation. Every product check states what the listener must see or hear; on main (2.14.0 + fixes, fe4ec97) the
+implementation. Every product check states what the listener must see or hear; on main (2.14.0 + fixes, 1f3d026) the
 New station dialog opens on "Stream link" with no shelves, and deleting or renaming a station hides behind a row's
 "More actions" menu, so those checks fail there for that reason.
 
@@ -67,7 +67,7 @@ OBJECT = {'playlists': r'(?i)playlist', 'audiomuse': r'(?i)audiomuse|\bmix', 'hi
 EMPTY = r'(?i)\bno\b|\bnone\b|nothing|empty|\byet\b|\bzero\b|any\b'
 FAILURE = r'(?i)could not|couldn.t|can.t|cannot|failed|\berror|unreach|not (be )?reach|try again|did not answer|not answer|unavailable|went wrong|problem'
 CHROME = r'^(Nothing chosen yet\.|Starts from:.*|Mood|Start from|Name it,.*)$'
-SCENARIOS = ('shelves', 'library_start', 'start_playlist', 'start_mix', 'start_genre', 'start_artist', 'start_history', 'nothing_playable',
+SCENARIOS = ('shelves', 'library_start', 'start_playlist', 'start_mix', 'start_genre', 'start_artist', 'start_history', 'start_legacy', 'start_liked', 'nothing_playable',
              'empty_genre', 'no_jellyfin', 'empty_library', 'audiomuse_off', 'audiomuse_down', 'jellyfin_fails',
              'jellyfin_down', 'cancel_loading', 'huge', 'manage')
 HISTORY_TITLES = ('Harbour lights', 'Low tide', 'Night ferry')
@@ -393,6 +393,8 @@ class Fixture:
     """The fake servers and what the scenario connected."""
 
     def __init__(self, env, jellyfin='normal', audiomuse='ok', history=True):
+        """`history`: True (three library plays and a radio play through the session), 'legacy' (plays in the 2.14.0
+        format: no Jellyfin id), 'liked' (only a radio play, and an artist given "More like this"), or False."""
         import test_listening_sts_oracles as sts
         self.sts, self.env = sts, env
         online = env.online_services
@@ -409,9 +411,13 @@ class Fixture:
             sts.connect(online, audiomuse=self.audiomuse)
         elif audiomuse == 'down':
             sts.connect(online, audiomuse=sts.closed_port())
-        self.history = []
-        if history and self.jellyfin is not None:
+        self.history, self.liked = [], []
+        if history is True and self.jellyfin is not None:
             self.seed_history()
+        elif history == 'legacy':
+            self.seed_legacy()
+        elif history == 'liked':
+            self.seed_liked()
         if self.jellyfin is not None:
             if jellyfin == 'fails':
                 self.jellyfin.fault = (500, b'"Error processing request."')
@@ -431,12 +437,41 @@ class Fixture:
         env.service.execute('leave', {'fade_seconds': 0})
         env.settle(.5)
 
+    def seed_legacy(self):
+        """Decision 2: plays recorded by 2.14.0 (name, artist, hash of the id). One matches a library track; the other
+        names a track that exists under the same name and artist but with another id (re-added), so its hash does not
+        match and it must not be used."""
+        controller, lib, sts = self.env.controller, self.library, self.sts
+        harbour, ghost = lib.track('Harbour lights'), lib.track('Lost track')
+        with controller.lock:
+            now = controller.clock()
+            controller.history.record(sts.legacy_play(harbour), 'chosen', now - 600)
+            controller.history.record(sts.legacy_play(ghost, identity=sts.gid('track', 'deleted original')), 'chosen', now - 300)
+            controller.history.save()
+        self.history = [harbour]
+
+    def seed_liked(self):
+        """Decision 1: no library play, only a radio play and an artist the listener gave "More like this"."""
+        env = self.env
+        env.start_station_room()
+        env.service.execute('leave', {'fade_seconds': 0})
+        env.settle(.5)
+        station = next(s for s in env.controller.stations() if s['name'] == 'Morning lift')
+        with env.controller.lock:
+            env.controller.station_memory[station['id']] = {'liked_artists': ['bay choir'], 'disliked': [], 'reset_at': -1}
+            env.controller._persist()
+        self.liked = [self.library.named('MusicArtist', 'Bay Choir')]
+
     def related(self):
         """Every track a station seeded from the history may play: the plays, their artists' tracks, their Instant
         Mix, and what AudioMuse calls similar to them."""
         lib = self.library
         ids = {t['Id'] for t in self.history}
-        artists = {t['ArtistId'] for t in self.history}
+        artists = {t['ArtistId'] for t in self.history} | {a['Id'] for a in self.liked}
+        for artist in self.liked:
+            ids |= lib.mix_ids(artist)
+            if self.audiomuse is not None:
+                ids |= self.audiomuse.similar_ids([t for t in lib.tracks() if t['ArtistId'] == artist['Id']])
         ids |= {t['Id'] for t in lib.tracks() if t['ArtistId'] in artists}
         for track in self.history:
             ids |= lib.mix_ids(track)
@@ -823,6 +858,42 @@ def s_start_history(s):
     wire(s)
 
 
+def history_flow(s, label, names):
+    """Choose the history shelf's first start, create, and judge what plays against the fixture's related set."""
+    expected = s.fx.related()
+    if label == 'Y1':
+        check('P4 the history holds two plays in the 2.14.0 format and nothing else (probe premise)', history_count(s) == 2,
+              'plays %d' % history_count(s))
+    else:
+        memory = s.inspect().get('station_learned') or {}
+        check('P5 the history holds only a radio play, and one station has learned an artist (probe premise)',
+              history_count(s) == 1 and any(memory.values()), 'plays %d; learned %r' % (history_count(s), memory))
+    with Steps(*names) as st:
+        start(s)
+        dialog, shelves = read_shelves(s)
+        choose_first(s, shelves, 'history')
+        st.check(names[0], True)
+        new, seconds, said = create_and_start(s, dialog)
+        st.check(names[1], seconds is not None, 'errors %r; said %r' % (s.errors(), said[:8]))
+        played = s.played()
+        st.check(names[2], played and set(played) <= expected,
+                 'played %r' % [s.fx.library.items.get(i, {}).get('Name', i) for i in played])
+
+
+def s_start_legacy(s):
+    """Decision 2: plays recorded by 2.14.0 are matched by name and artist and confirmed against the stored hash."""
+    history_flow(s, 'Y1', ['Y1-a plays recorded by 2.14.0 (no Jellyfin id) are matched: "From what you\'ve been playing" offers a start',
+                           'Y1-b its station plays within %g s' % START_S,
+                           'Y1-c it plays only from the matched play, never a same-named track whose id does not match the stored hash'])
+
+
+def s_start_liked(s):
+    """Decision 1: an artist given "More like this" seeds the history shelf, with no library play at all."""
+    history_flow(s, 'Y2', ['Y2-a with no library play but an artist given "More like this", "From what you\'ve been playing" offers a start',
+                           'Y2-b its station plays within %g s' % START_S,
+                           'Y2-c it plays only that artist, its Instant Mix or AudioMuse\'s similar tracks'])
+
+
 def choose_first(s, shelves, shelf):
     """Choose the first thing the shelf offers (a shelf whose items the probe cannot name in advance)."""
     region = shelves.region(shelf)
@@ -871,7 +942,10 @@ def refused_in_words(s, shelf, name, label, what):
 def s_library_start(s):
     """Criterion 17 (UX review O-SS A2, A5): Listen > Library offers "Start a station" on its pages; playing saves nothing."""
     names = ['L1 Listen > Library shows "Start a station" for an album without opening a menu',
-             'L2 it starts a station from that album within %g s' % START_S]
+             'L2 it starts a station from that album within %g s' % START_S,
+             'L3 it is an unsaved run: it is not in Your stations while it plays, on Now and on Listen',
+             'L4 changing a setting of the run saves nothing, or says it saved it and offers Undo, which removes it again',
+             'L5 the listener can save the run (Save as station), and only then is it in Your stations, once']
     with Steps(*names) as st:
         start(s)
         back_to_listen(s)
@@ -906,8 +980,57 @@ def s_library_start(s):
                       and re.search(r'(?i)^(start|create)', s.caption(b))]
             if create:
                 s.click(create[-1])
+        before = [x['id'] for x in s.stations()]
         ok = s.until(lambda: (s.station_state().get('current') or {}).get('id') in set(album['Tracks']), START_S)
         st.check(names[1], ok, 'current %r; errors %r' % ((s.station_state().get('current') or {}).get('name'), s.errors()))
+        for page in ('win.show-now', 'win.show-listen'):
+            s.window_action(page)
+            s.pump(.8)
+        added = [x['name'] for x in s.stations() if x['id'] not in before]
+        st.check(names[2], ok and not added, 'saved without asking: %r' % added)
+        if not ok:
+            raise Missing('the run did not start')
+        # A setting of the run: a mood choice shown on Listen (the run's page) or Now.
+        said, changed = [], False
+        for page in ('win.show-listen', 'win.show-now'):
+            s.window_action(page)
+            calm = [b for b in s.buttons('Lively') + s.buttons('Calm') if b.get_sensitive()]
+            if calm:
+                said = s.said(lambda: s.click(calm[0]), SAID_S)
+                changed = True
+                break
+        added = [x for x in s.stations() if x['id'] not in before]
+        undo = [w for w in s.mapped() if isinstance(w, s.Gtk.Button) and s.caption(w) == 'Undo']
+        if not changed or not added:
+            st.check(names[3], True, 'nothing saved' + ('' if changed else ' (no setting of the run is shown)'))
+        else:
+            told = any(re.search(r'(?i)saved', t) for t in said)
+            if undo:
+                s.click(undo[0])
+                s.env.settle(.8)
+            removed = not [x for x in s.stations() if x['id'] not in before]
+            st.check(names[3], told and undo and removed, 'said %r; undo %d; removed %s' % (said, len(undo), removed))
+        before = [x['id'] for x in s.stations()]
+        offered = None
+        for page in ('win.show-now', 'win.show-listen'):
+            s.window_action(page)
+            offered = next((w for w in s.mapped() if isinstance(w, s.Gtk.Button)
+                            and re.search(r'(?i)^save( as)?( a)? station$', s.caption(w) or w.get_tooltip_text() or '')), None)
+            if offered is None:
+                for menu in [w for w in s.mapped() if isinstance(w, s.Gtk.MenuButton) and 'Vespers' in (w.get_tooltip_text() or '')]:
+                    popover = menu.get_popover()
+                    offered = next((w for w in (s.env.widgets(popover) if popover else []) if isinstance(w, s.Gtk.Button)
+                                    and re.search(r'(?i)save as station', s.caption(w))), None)
+                    if offered is not None:
+                        break
+            if offered is not None:
+                break
+        if offered is None:
+            raise Missing('no "Save as station" for the run on Now or Listen')
+        offered.emit('clicked')
+        s.env.settle(.8)
+        added = [x for x in s.stations() if x['id'] not in before]
+        st.check(names[4], len(added) == 1, [x['name'] for x in added])
 
 
 def s_nothing_playable(s):
@@ -1001,10 +1124,8 @@ def s_audiomuse_off(s):
     start(s)
     dialog, shelves = read_shelves(s)
     texts = shelves.texts('audiomuse')
-    lists = texts is not None and all(any(m in t for t in texts) for m in ('Chill Evening', 'Late Night Drive'))
-    says = texts is not None and any(sentence(t, r'(?i)audiomuse', r'(?i)preferences|connections') for t in texts)
-    check('A1 without AudioMuse connected, its shelf lists the mixes found in Jellyfin or says where to connect AudioMuse',
-          lists or says, texts)
+    lists = texts is not None and any('Chill Evening' in t or 'Late Night Drive' in t for t in texts)
+    check('A1 without AudioMuse connected, its shelf still offers the AudioMuse mixes found in Jellyfin (decision 3)', lists, texts)
     check('A2 without AudioMuse connected, its mixes are still not on "Your playlists"', shelves.texts('playlists') is not None
           and not any(m in t for t in shelves.texts('playlists') for m in ('Chill Evening', 'Late Night Drive')), shelves.texts('playlists'))
     s.close_dialog()
@@ -1232,7 +1353,7 @@ FIXTURES = {   # scenario -> (jellyfin, audiomuse, history)
     'no_jellyfin': (None, None, False), 'empty_library': ('empty', 'ok', False), 'audiomuse_off': ('normal', None, True),
     'audiomuse_down': ('normal', 'down', True), 'jellyfin_fails': ('fails', 'ok', False),
     'jellyfin_down': ('down', 'ok', False), 'cancel_loading': ('slow', 'ok', False), 'huge': ('huge', 'ok', False),
-    'manage': (None, None, False),
+    'manage': (None, None, False), 'start_legacy': ('normal', 'ok', 'legacy'), 'start_liked': ('normal', 'ok', 'liked'),
 }
 
 

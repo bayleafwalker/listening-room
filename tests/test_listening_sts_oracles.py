@@ -101,6 +101,13 @@ AUDIOMUSE_WRITES = ('/api/create_playlist', '/api/clustering/start', '/api/analy
                     '/api/chatPlaylist', '/api/cancel/', '/api/cancel_all/')
 
 
+def legacy_play(track, name=None, artist=None, identity=None):
+    """A play as 2.14.0 recorded it (play_history.describe): name, artist and a hash of the Jellyfin id; no id."""
+    key = 'ref:jellyfin:%s' % (identity or track['Id'])
+    return {'name': name or track['Name'], 'artist': artist or track.get('Artist'), 'station': None, 'may_leave': True,
+            'item': hashlib.sha256(key.encode()).hexdigest()[:16]}
+
+
 def audiomuse_mix(name):
     """The listener-facing name of an AudioMuse 0.8.8 playlist, or None for a playlist AudioMuse did not make."""
     found = AUDIOMUSE_NAME.match(name or '')
@@ -135,11 +142,13 @@ class Library:
         self.genre('Metal')
         self.genre('Post-rock')
         self.genre('Spoken Silence')       # listed by Jellyfin, but no track has it
+        self.genre('Polka')
         self.album('Aino Sea', 'Harbour', 'Ambient', ['Harbour lights', 'Low tide', 'Fog horn'])
         self.album('Kalle Coast', 'Ferries', 'Ambient', ['Night ferry', 'Pier at dawn', 'Gulls'])
         self.album('Bay Choir', 'Vespers', 'Choral', ['Evensong', 'Kyrie of the bay', 'Lauds'])
         self.album('Metal Unit', 'Riffs', 'Metal', ['Thunder riff', 'Steel rain', 'Overdrive'])
         self.album(MARKUP_ARTIST, 'Glass & <Steel>', 'Post-rock', ['Hopelandic <live>', 'Untitled & 1'])
+        self.album('Ghost Artist', 'Re-added', 'Polka', ['Lost track'])   # its id differs from the one a 2.14.0 play hashed
         self.playlist('Evening wind-down', ['Harbour lights', 'Night ferry', 'Pier at dawn'])
         self.playlist('automatic for the people', ['Evensong', 'Lauds'])         # the listener's: no suffix
         self.playlist('Road trip instant', ['Thunder riff', 'Overdrive'])        # the listener's: no underscore
@@ -521,7 +530,8 @@ class FakeAudioMuse(Recorder):
     /api/playlists answers the automatic playlists by name. Any route 0.8.8 lacks is a 404 and is recorded.
     """
     name = 'fake-audiomuse'
-    SIMILAR = {'Ambient': 'Choral', 'Choral': 'Ambient', 'Post-rock': 'Ambient', 'Metal': 'Metal', 'Drone': 'Drone'}
+    SIMILAR = {'Ambient': 'Choral', 'Choral': 'Ambient', 'Post-rock': 'Ambient', 'Metal': 'Metal', 'Drone': 'Drone',
+               'Polka': 'Polka'}
 
     def __init__(self, library):
         self.library = library
@@ -833,6 +843,9 @@ class Oracle(Case):
         made = {name: audiomuse_mix(name) for name in names if audiomuse_mix(name)}
         self.assertEqual(made, {'Chill Evening_automatic': 'Chill Evening', 'Chill Evening_automatic (2)': 'Chill Evening (2)',
                                 'Late Night Drive_instant': 'Late Night Drive'})
+        self.assertEqual(legacy_play(self.library.track('Low tide'))['item'],
+                         __import__('play_history').describe({'reference': self.library.reference(self.library.track('Low tide'))},
+                                                             True)['item'], 'the 2.14.0 play format is play_history.describe\'s')
         for own in ('automatic for the people', 'Road trip instant', 'My_automatic_backup', 'Evening wind-down'):
             self.assertIsNone(audiomuse_mix(own), own)
 

@@ -21,7 +21,7 @@ to the acceptance author (see "Escalation"), never into a workaround.
 - UX review 2026-12-11 (`/projects/dev/_artifacts/listening-room/ux-review-2026-12-11/review.md`, section 5 "O-SS",
   findings B2, B4, D1, E3, FL-1, flows F2 and F3). What was adopted is listed under "UX review adoption".
 
-The state of main (`fe4ec97`, 2.14.0 with fixes): New station opens on "Stream link"; the library is reached only by
+The state of main (`1f3d026`, 2.14.0 with fixes): New station opens on "Stream link"; the library is reached only by
 Search > Library with typed text; a station from one song plays the song and stops ("Keep adding similar tracks
 (AudioMuse)" is an unchecked box); a playlist or album station stops after its last track ("Station queue
 exhausted"); a Jellyfin genre or artist cannot be a station source (`station_engine._source` accepts only Audio,
@@ -59,17 +59,23 @@ Each criterion states what the listener sees or hears. Accepted alternatives are
    technical endings (`Chill Evening`, `Chill Evening (2)`, `Late Night Drive`), and a station made from one is named
    that way.
 5. **From what you've been playing** offers at least one start built from the local play history (2.14.0
-   `play_history`: plays the listener chose, and recent plays). The station it makes plays only tracks that were
-   played, tracks by their artists, their Jellyfin Instant Mix, or tracks AudioMuse 0.8.8's `similar_tracks` returns
-   for them. Plays of radio, YouTube or Twitch in the history do not break it. It works without AudioMuse.
+   `play_history`): recent library plays, plays the listener chose, and artists the listener gave "More like this"
+   (decision 1). The station it makes plays only tracks that were played, tracks by those artists, their Jellyfin
+   Instant Mix, or tracks AudioMuse 0.8.8's `similar_tracks` returns for them. Plays of radio, YouTube or Twitch in the
+   history do not break it. It works without AudioMuse.
+   a. An artist given "More like this" is enough: with no library play at all, the shelf offers a start from it.
+   b. Plays recorded by 2.14.0 (name, artist and a hash of the Jellyfin id, no id) count: they are matched to library
+      tracks by name and artist and confirmed against the stored hash (decision 2). A track with the same name and
+      artist whose id does not match the hash (re-added to the library) is not used.
 6. **A genre or an artist** offers genres and artists of the library. A station from one plays Jellyfin's Instant
    Mix of it (a running mix, not a fixed list), and Jellyfin was asked for that mix.
 
 ### Never silent
 
 7. **Not connected.** Without Jellyfin, every shelf says where to connect it (mentions Jellyfin and Preferences or
-   Connections). Without AudioMuse, its shelf either still offers the mixes found in Jellyfin or says where to connect
-   AudioMuse; either way they never move to "Your playlists". A station from what was played still works.
+   Connections). Without AudioMuse connected, its shelf still offers the AudioMuse mixes found in Jellyfin (they are
+   Jellyfin playlists; decision 3), and they never move to "Your playlists". A station from what was played still
+   works.
 8. **Empty.** In an empty library with no history, each shelf says what is missing (a sentence with "no", "none",
    "nothing", "yet" or "empty", naming playlists, mixes, plays, genres or artists) and does not call it a failure.
    A playlist with no playable track and a genre with no tracks are either not offered, or choosing or starting them
@@ -113,8 +119,11 @@ Each criterion states what the listener sees or hears. Accepted alternatives are
 16. **Create also starts the station** (review A3): after Create station the new station plays without another press.
 17. **Library pages offer "Start a station"** (review A2): Listen > Library shows a "Start a station" control (words
     "start a station" or "station from") beside an album, without opening a menu, and it starts a station from that
-    album within 6 s.
-18. **No "Save as station" on a saved station** (review A5): while a saved station plays, neither Now nor Listen nor
+    album within 6 s. That station is an unsaved run (decision 4).
+18. **No implicit saves** (review A5, decision 4). An unsaved run enters Your stations only when the listener saves
+    it: with "Save as station" (offered for the run on Now or Listen, or in the menu of its item), or by changing a
+    setting on its page, which then says it saved it and offers Undo (as main `1f3d026` does); Undo removes it again.
+    Playing it, and visiting Now and Listen, saves nothing. While a saved station plays, neither Now nor Listen nor
     its card's menu offers "Save as station".
 19. **Nothing leaves that should not.** Every Jellyfin request carries the MediaBrowser Authorization header and no
     token in the URL. AudioMuse is never sent the Jellyfin token, is asked only routes 0.8.8 has, and is never asked to
@@ -175,15 +184,15 @@ library "Start a station" saves or asks, how continuation is represented) is the
 
 Adopted (review section 5, O-SS): A1 no station ends after its seed (criterion 15); A2 "Start a station" visible on
 library pages (17); A3 Create also starts it (16); A4 every station card has a menu with Delete and Rename (14);
-A5 no "Save as station" on a saved station (18); New station does not open on "Stream link" (1); F3's shelves (1-6).
+A5 no "Save as station" on a saved station and no implicit saves (18, after decision 4); New station does not open on "Stream link" (1); F3's shelves (1-6).
 
 Left out, with reasons:
 - A6, music with no room lands in a purpose-matched room: the coordinator put it in a later ambiance outcome; it is
   not trivial (room choice by purpose and time of day is a design of its own).
 - A4's "Delete in a header menu on the station page": placement is the implementer's; criterion 14 judges
   discoverability where stations are listed.
-- A5's "no settings change saves implicitly" and F3's "Not saved" tag for unsaved runs: only the "Save as station"
-  part is encoded (V1). An implicit-save oracle needs a defined "unsaved run" first; see "Decisions".
+- F3's "Not saved" tag for unsaved runs: how an unsaved run looks is the implementer's; criterion 18 judges what is
+  saved and when.
 - F3's "Play on…" (phone): outcome O-PC. The glossary renames (IA-2): not this outcome.
 
 ## Escalation
@@ -194,29 +203,33 @@ Raise with the acceptance author (through the coordinator), do not work around:
 - a Jellyfin or AudioMuse behaviour the fakes get wrong (with the source line that shows it);
 - the operator decisions below, if the implementation needs one settled before they are.
 
-## Decisions for the operator
+## Decisions
 
-1. **What "liked" means for "From what you've been playing".** 2.14.0 has no "liked" mark on plays. It has the
-   `chosen` mark (the listener named the item; taste "From what I chose") and per-station "More like this" artists.
-   Options: (A) chosen plays plus "More like this" artists; no new data (recommended); (B) add a "liked" mark to plays
-   (a history schema change, and a control to set it); (C) Jellyfin favourites (`UserData.IsFavorite`), a different
-   source. Criterion 5 accepts any of them; "liked" is not encoded until this is decided.
-2. **Plays recorded by 2.14.0.** They hold the name, the artist and a hash of the Jellyfin id, not the id. A history
-   shelf can match them to library tracks by name and artist and confirm the hash, or count only plays recorded after
-   the upgrade. The probe records its plays through the running session, so either passes; recommended: match old
-   plays, so the shelf is not empty on the first day.
-3. **AudioMuse mixes without AudioMuse connected.** Criterion 7 accepts showing them (they are Jellyfin playlists) or
-   pointing to AudioMuse's connection. Recommended: show them.
-4. **"Start a station" from a library page: saved or not.** Review F3 suggests an unsaved run with a "Not saved" tag
-   and an explicit Save. Criterion 17 judges only that it starts. Recommended: start an unsaved run, and encode
-   "no implicit saves" once that is decided.
+Taken 2026-12-11 by the coordinator from the operator's stated direction (ambiance first, few decisions), after the
+acceptance author raised them as open questions.
+
+1. **"Liked" means the plays the listener chose plus the artists given "More like this"** (option A). Reason: no
+   new data or control; 2.14.0 already records both. No "liked" mark is added to plays. Encoded: criterion 5a, probe
+   scenario `start_liked` (Y2), in which the history holds no library play at all.
+2. **Plays recorded by 2.14.0 are matched to library tracks by name and artist and confirmed against the stored hash.**
+   Reason: the shelf is not empty on the first day after the upgrade, and the hash keeps a re-added or same-named
+   track from being taken for the one that was played. Encoded: criterion 5b, probe scenario `start_legacy` (Y1),
+   which writes 2.14.0-format plays (the oracle suite checks the format is `play_history.describe`'s) and a decoy
+   whose hash names another id.
+3. **AudioMuse mixes are shown even when AudioMuse is not connected**, because they are Jellyfin playlists. Reason:
+   fewer dead ends; the listener's mixes do not vanish with a connection. Encoded: criterion 7, probe A1, which no
+   longer accepts "says where to connect AudioMuse" instead (a strengthening).
+4. **"Start a station" from a library page is an unsaved run**, and with that defined, no implicit saves: an unsaved
+   run enters Your stations only when the listener saves it (Save as station, or a setting changed on its page that
+   says it saved it, with Undo, as main `1f3d026` does). Reason: the review's A5 and F3; the operator lost track of
+   stations that appeared on their own. Encoded: criteria 17 and 18, probe L3-L5.
 
 ## Acceptance
 
 - Oracle suite: `tests/test_listening_sts_oracles.py` (criteria 2, 6, 8, 9, 10, 11, 13, 15, 19 at the session, with
   the fakes and the fixture library the probe also uses). Run: `scripts/listening-dev.sh test test_listening_sts_oracles`.
 - Window probe: `tests/probes/listening-sts-acceptance.py`, manifest name `sts`, target `tests/probes/expected/sts.checks`.
-  Run: `scripts/listening-dev.sh acceptance OUTDIR sts` (17 scenarios, each in its own process; about 6 minutes).
+  Run: `scripts/listening-dev.sh acceptance OUTDIR sts` (20 scenarios, each in its own process; about 6 minutes).
   Screenshots `sts-shelves.png` and `sts-now-F*.png` are written for the reviewer's look at art and names.
 
 | Criterion | Probe checks | Oracles |
@@ -225,7 +238,7 @@ Raise with the acceptance author (through the coordinator), do not work around:
 | 2 | B4, G1, G2, G3 | StillWorks.test_the_existing_seed_kinds_still_make_stations |
 | 3 | S1a, S1b, A2 | Oracle.test_the_audiomuse_naming_rule_is_audiomuse_0_8_8s |
 | 4 | S2a-S2d, F2-e | |
-| 5 | S3a, F5-a..d, A3, D3 | |
+| 5 | S3a, F5-a..d, Y1-a..c (2.14.0 plays), Y2-a..c ("More like this"), A3, D3 | Oracle 2.14.0 play format |
 | 6 | S4a, S4b, F3, F4 (-g Instant Mix asked) | InstantMix (genre, artist, restart) |
 | 7 | N1 (five shelves), A1, A3 | |
 | 8 | E1 (five shelves), Z1, Z2 | StillWorks nothing playable; InstantMix genre without tracks |
@@ -238,7 +251,7 @@ Raise with the acceptance author (through the coordinator), do not work around:
 | 15 | A1 (dialog) | Continues (playlist, album, song with and without AudioMuse) |
 | 16 | F1-h .. F4-h | |
 | 17 | L1, L2 | |
-| 18 | V1 | |
+| 18 | L3, L4, L5, V1 | |
 | 19 | W1, W2 | StillWorks.test_audiomuse_never_sees_the_jellyfin_token, InstantMix wire |
 
 Guards that pass on main and must keep passing: the oracle class StillWorks, probe checks P1-P3 (premises), B3, B6,
@@ -246,16 +259,22 @@ G1-G3, B4 (search fallback), M1, W1, W2 and the "C ..." checks.
 
 ## Not encoded
 
-- "Liked" plays (decision 1) and old-format plays (decision 2) as separate checks.
 - Art on Now beyond the station's name: the room's own scene is always a picture there, so a picture proves nothing;
   the reviewer looks at `sts-now-F*.png`.
 - Mood-led shelves beyond "the moods are beside the shelves": whether a shelf is ordered or titled by mood is a
   design judgement for review, not an oracle.
-- Implicit saves other than "Save as station" (decision 4).
+- Criterion 18 for a setting change when the run shows no setting on Listen or Now: L4 then passes on "nothing
+  saved" and says so in its detail; a reviewer checks the run's page if the design shows its settings elsewhere.
 - Keyboard-only operation and the screen reader's reading of shelves.
 - A real Jellyfin or AudioMuse server: the integration owner's live check.
 
 ## Acceptance revisions
 
-None yet. Revisions are recorded here with their date, source and the original failure; criteria are strengthened,
-never weakened.
+Revisions are recorded here with their date, source and the original failure; criteria are strengthened, never
+weakened.
+
+- 2026-12-11, before any implementation (source: the coordinator's decisions 1-4 above). Criterion 5 gains 5a and 5b
+  (probe scenarios `start_liked`, `start_legacy`; checks Y1, Y2; a "Ghost Artist / Lost track / Polka" decoy in the
+  fixture library). Criterion 7: A1 requires the mixes to be offered (the alternative "says where to connect
+  AudioMuse" is withdrawn). Criteria 17-18: the library run is unsaved and no saves are implicit (L3-L5). The branch
+  was rebased onto main `1f3d026`; the evidence was rerun there.
