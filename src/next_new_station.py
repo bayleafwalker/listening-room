@@ -1,8 +1,10 @@
-"""New station: a name, a seed and the mood choices, made from scratch.
+"""New station: a few evocative starts on shelves, a mood, and Create station (which starts it playing).
 
-The seed is one of: a stream link the listener pastes, a result of the same searches Listen
-runs (radio, library, live channels, YouTube), or one of the radio stations that ship with
-the app. Searching reads only; nothing plays and nothing is saved until Create station.
+It opens on shelves of the listener's library (docs/plans/listening-room-station-starts.md): what was played lately,
+their own playlists, the mixes AudioMuse saved, a genre and an artist, each a few choices with artwork, read off the
+GTK thread (station_shelves) and said in words when there is nothing to offer, Jellyfin is not connected or does not
+answer. Search (radio, library, live channels, YouTube), a pasted stream link and the built-in radio stay one press
+away. Nothing plays and nothing is saved until Create station; closing the dialog stops every request it started.
 """
 import threading
 
@@ -14,21 +16,38 @@ from gi.repository import Adw, Gtk
 import listening_hub as hub
 import next_links
 import next_station
+import session_client
+import station_shelves
 import youtube_search
-from next_async import error_text, run_async
-from next_widgets import label, name_it
+from next_async import error_text, pool, run_async
+from next_widgets import install_css, label, name_it, show_texture
 
-MODES = (('link', 'Stream link'), ('search', 'Search'), ('builtin', 'Built-in radio'))
+MODES = (('browse', 'Browse'), ('search', 'Search'), ('link', 'Stream link'), ('builtin', 'Built-in radio'))
 SEARCH_SCOPES = (('radio', 'Radio'), ('library', 'Library'), ('channels', 'Live channels'), ('youtube', 'YouTube'))
 SEARCH_LIMIT = 12
 LIBRARY_SETUP = 'Connect Jellyfin in Preferences › Connections › Jellyfin to search your library.'
 TWITCH_SETUP = 'Connect Twitch in Preferences › Connections › Twitch to search live channels.'
 RADIO_OFFLINE = 'World radio couldn’t be reached. These are the stations that come with Listening Room.'
 RADIO_OFFLINE_EMPTY = 'World radio couldn’t be reached, and no built-in station matches. Try again when you are online.'
+# The shelves, in the order shown. Their headings are the plan's words.
+SHELVES = (('history', 'From what you’ve been playing'), ('playlists', 'Your playlists'), ('mixes', 'AudioMuse mixes'),
+           ('genres', 'A genre'), ('artists', 'An artist'))
+LOADING = 'Loading…'
+TILE = 112
+NEW_STATION_CSS = '''
+.shelf-choice { padding: 6px; border-radius: 14px; }
+.shelf-choice.chosen { background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); }
+.shelf-art { border-radius: 12px; }
+.shelf-tile { border-radius: 12px; font-size: 26px; font-weight: 700; }
+.shelf-name { font-size: 14px; font-weight: 600; }
+.shelf-detail { font-size: 12px; opacity: .66; }
+.station-title-entry { font-size: 20px; }
+'''
 
 
 def library_detail(item):
-    kind = {'MusicAlbum': 'Album', 'Playlist': 'Playlist', 'Audio': 'Track'}.get(item.get('type'), 'Library item')
+    kind = {'MusicAlbum': 'Album', 'Playlist': 'Playlist', 'Audio': 'Track', 'MusicGenre': 'Genre',
+            'MusicArtist': 'Artist'}.get(item.get('type'), 'Library item')
     return ' · '.join(part for part in (kind, item.get('artist')) if part) + ' · Jellyfin'
 
 
@@ -83,34 +102,41 @@ def seed_search(scope, query, host, cancel):
 
 
 class NewStationDialog(Adw.Dialog):
-    """Collect a name, a seed and moods, then hand a station to ``save``."""
+    """Collect a start, moods and a name, then hand a station to ``save`` (which saves and starts it)."""
 
     def __init__(self, host, save):
         super().__init__()
         self.host, self.save = host, save
         self.set_title('New station')
-        self.set_content_width(560)
-        self.set_content_height(640)
+        self.set_content_width(640)
+        self.set_content_height(720)
+        install_css(host.window.get_display(), NEW_STATION_CSS)
         self.seed = None            # the chosen source, as station_from_source reads it
         self.seed_text = ''
+        self.seed_button = None     # the shelf choice that is the start, shown as chosen
         self.moods = {}             # preference key -> value, only for choices the listener made
         self.name_touched = False
         self.cancel = None
         self.serial = 0
         self.closed_flag = False
         self.mood_groups = {}
-        self.mode = 'link'
+        self.mode = 'browse'
         self.search_scope = 'radio'
         self.builtin = self.builtin_choices()
+        # The shelves' own workers and stop signal: closing the dialog stops every request it started.
+        self.shelf_pool = pool('new-station', 4)
+        self.shelf_cancel = threading.Event()
+        self.shelves = {}
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
         toolbar.add_top_bar(header)
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=8, margin_bottom=16,
                        margin_start=20, margin_end=20)
-        body.append(label('Name it, choose where it starts, and set the mood. Nothing plays until you tune in.',
+        body.append(label('Choose where it starts and how it feels. Create station starts it right away.',
                           ['section-note'], wrap=True))
         self.name = Gtk.Entry(placeholder_text='Station name')
+        self.name.add_css_class('station-title-entry')
         name_it(self.name, 'Station name')
         self.name.connect('changed', self.name_changed)
         body.append(self.name)
@@ -118,6 +144,15 @@ class NewStationDialog(Adw.Dialog):
         self.name_note.set_visible(False)
         name_it(self.name_note, 'About this name', None)
         body.append(self.name_note)
+        body.append(label('Mood', ['listen-title']))
+        body.append(self.build_mood(next_station.MOODS[0]))
+        finer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8)
+        for mood in next_station.MOODS[1:]:
+            finer.append(self.build_mood(mood))
+        expander = Gtk.Expander(label='More mood choices', child=finer)
+        body.append(expander)
+        self.mood_note = label('', ['section-note'], wrap=True)
+        body.append(self.mood_note)
         body.append(label('Start from', ['listen-title']))
         self.modes = Adw.ToggleGroup(halign=Gtk.Align.START, homogeneous=False)
         name_it(self.modes, 'Start from', '')
@@ -127,21 +162,15 @@ class NewStationDialog(Adw.Dialog):
         self.modes.connect('notify::active', self.mode_changed)
         body.append(self.modes)
         self.pages = Gtk.Stack(vhomogeneous=False)
-        self.pages.add_named(self.build_link(), 'link')
+        self.pages.add_named(self.build_shelves(), 'browse')
         self.pages.add_named(self.build_search(), 'search')
+        self.pages.add_named(self.build_link(), 'link')
         self.pages.add_named(self.build_builtin(), 'builtin')
+        self.pages.set_visible_child_name('browse')
         body.append(self.pages)
         self.chosen = label('Nothing chosen yet.', ['section-note'], wrap=True)
         name_it(self.chosen, 'Chosen start', None)
         body.append(self.chosen)
-        self.similar = Gtk.CheckButton(label='Keep adding similar tracks (AudioMuse)')
-        self.similar.set_visible(False)
-        body.append(self.similar)
-        body.append(label('Mood', ['listen-title']))
-        for mood in next_station.MOODS:
-            body.append(self.build_mood(mood))
-        self.mood_note = label('', ['section-note'], wrap=True)
-        body.append(self.mood_note)
         scroller.set_child(body)
         toolbar.set_content(scroller)
         footer = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=8, margin_bottom=12, margin_end=20)
@@ -159,6 +188,127 @@ class NewStationDialog(Adw.Dialog):
         self.set_default_widget(self.create)
         self.connect('closed', lambda *_: self.close_dialog())
         self.sync()
+        self.load_shelves()
+
+    # ---- shelves --------------------------------------------------------------------
+
+    def build_shelves(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        for key, title in SHELVES:
+            shelf = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            shelf.add_css_class('station-shelf')
+            shelf.append(label(title, ['listen-title']))
+            note = label(LOADING, ['section-note'], wrap=True)
+            shelf.append(note)
+            flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=2,
+                               max_children_per_line=6, column_spacing=6, row_spacing=6)
+            flow.set_visible(False)
+            # Activating a tile's cell (the keyboard, or a reader) is choosing it, like pressing the tile.
+            flow.connect('child-activated', lambda _flow, child: child.get_child().emit('clicked'))
+            shelf.append(flow)
+            more = Gtk.Button(label='Show others', halign=Gtk.Align.END)
+            more.add_css_class('flat')
+            more.set_visible(False)
+            more.connect('clicked', lambda *_, key=key: self.show_others(key))
+            shelf.append(more)
+            self.shelves[key] = {'note': note, 'flow': flow, 'more': more, 'data': None}
+            box.append(shelf)
+        return box
+
+    def load_shelves(self):
+        """Ask for every shelf at once, off the GTK thread; each answer fills its shelves when it comes."""
+        cancel = self.shelf_cancel
+
+        def history():
+            try:
+                seeds = session_client.request('station.seeds', {}, 5)
+            except Exception:       # no session: the shelf says there is nothing yet
+                seeds = {}
+            return station_shelves.history(seeds, cancel)
+        for job in (history, lambda: station_shelves.playlists(cancel), lambda: station_shelves.names(cancel)):
+            run_async(job, self.shelves_loaded, lambda _error: None, self.shelf_pool)
+
+    def shelves_loaded(self, found):
+        if self.closed_flag:
+            return False
+        for key, data in found.items():
+            if key in self.shelves:
+                self.shelves[key]['data'] = data
+                self.render_shelf(key)
+        return False
+
+    def render_shelf(self, key):
+        parts = self.shelves[key]
+        data = parts['data'] or {}
+        flow, note, more = parts['flow'], parts['note'], parts['more']
+        while flow.get_first_child() is not None:
+            flow.remove(flow.get_first_child())
+        if self.seed_button is not None and self.seed_button.get_root() is None:
+            self.seed_button = None
+        note.set_text(data.get('note') or '')
+        note.set_visible(bool(data.get('note')))
+        for choice in data.get('choices') or []:
+            flow.append(self.choice_tile(choice))
+        flow.set_visible(bool(data.get('choices')))
+        more.set_visible(bool(data.get('more')))
+
+    def show_others(self, key):
+        data = self.shelves[key]['data']
+        if not data or not data.get('more'):
+            return
+        shown = station_shelves.HISTORY_SHOWN if key == 'history' else station_shelves.SHOWN
+        rest = data['more'] + data['choices']
+        self.shelves[key]['data'] = dict(data, choices=rest[:shown], more=rest[shown:])
+        self.render_shelf(key)
+
+    def choice_tile(self, choice):
+        button = Gtk.Button()
+        button.add_css_class('flat')
+        button.add_css_class('shelf-choice')
+        button.set_tooltip_text(choice['title'])
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        art = Gtk.Overlay()
+        art.set_size_request(TILE, TILE)
+        art.set_halign(Gtk.Align.CENTER)
+        tile = label(next_station.initials(choice['title']), ['shelf-tile', 'tint-%d' % next_station.tint_index(choice['title'])])
+        tile.set_xalign(.5)
+        tile.set_size_request(TILE, TILE)
+        art.set_child(tile)
+        picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True)
+        picture.add_css_class('shelf-art')
+        picture.set_overflow(Gtk.Overflow.HIDDEN)
+        picture.set_size_request(TILE, TILE)
+        picture.set_visible(False)
+        art.add_overlay(picture)
+        inner.append(art)
+        title = label(choice['title'], ['shelf-name'], xalign=.5, ellipsize=True)
+        title.set_max_width_chars(14)
+        title.set_width_chars(12)
+        inner.append(title)
+        detail = label(choice.get('detail') or '', ['shelf-detail'], xalign=.5, ellipsize=True)
+        detail.set_max_width_chars(14)
+        inner.append(detail)
+        button.set_child(inner)
+        button.connect('clicked', lambda *_: self.choose_shelf(button, choice))
+        if choice.get('art'):
+            self.load_art(choice['art'], picture)
+        return button
+
+    def load_art(self, identity, picture):
+        import online_services
+        cancel = self.shelf_cancel
+
+        def shown(path):
+            if not self.closed_flag and path and picture.get_root() is not None and show_texture(picture, path) is not None:
+                picture.set_visible(True)
+            return False
+        run_async(lambda: online_services.artwork({'image_id': identity}, cancel_event=cancel), shown,
+                  lambda _error: None, self.shelf_pool)
+
+    def choose_shelf(self, button, choice):
+        self.choose(choice['source'], choice['title'])
+        self.seed_button = button
+        button.add_css_class('chosen')
 
     # ---- seed pages ---------------------------------------------------------
 
@@ -254,6 +404,8 @@ class NewStationDialog(Adw.Dialog):
         self.stop()
         if self.mode == 'builtin':
             self.use_builtin()
+        elif self.mode == 'search':
+            self.query.grab_focus()
 
     def scope_changed(self, *_):
         index = self.scopes.get_active()
@@ -278,6 +430,9 @@ class NewStationDialog(Adw.Dialog):
     def choose(self, source, text):
         """Make this the start; the name follows it until the listener types one."""
         self.seed, self.seed_text = dict(source), text
+        if self.seed_button is not None:
+            self.seed_button.remove_css_class('chosen')
+            self.seed_button = None
         if not self.name_touched:
             self.name.handler_block_by_func(self.name_changed)
             self.name.set_text(source.get('name') or (source.get('reference') or {}).get('name') or 'Station')
@@ -288,7 +443,6 @@ class NewStationDialog(Adw.Dialog):
         seed = self.seed
         library = bool(seed and (seed.get('reference') or seed.get('provider') == 'jellyfin'))
         self.chosen.set_text('Starts from: ' + self.seed_text if seed else 'Nothing chosen yet.')
-        self.similar.set_visible(bool(seed and seed.get('type') == 'Audio' and self.host.audiomuse_ready()))
         strict = self.mood_groups['speech']
         toggles = [strict.get_toggle(i) for i in range(strict.get_n_toggles())]
         for toggle in toggles:
@@ -418,12 +572,13 @@ class NewStationDialog(Adw.Dialog):
     def finish(self):
         if not self.seed or not self.name.get_text().strip():
             return
-        station = next_station.new_station(self.name.get_text(), self.seed, self.moods,
-                                           similar=self.similar.get_visible() and self.similar.get_active())
+        station = next_station.new_station(self.name.get_text(), self.seed, self.moods)
         self.close()
         self.save(station)
 
     def close_dialog(self):
         self.closed_flag = True
         self.stop()
+        self.shelf_cancel.set()
+        self.shelf_pool.shutdown(wait=False, cancel_futures=True)
 

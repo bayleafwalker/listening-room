@@ -131,10 +131,13 @@ class Library:
         return urllib.request.Request(url, headers=jellyfin_headers(self.token))
 
     def tracks(self, reference, timeout=8):
-        """The Audio items a library reference stands for: itself, an album's tracks or a playlist's."""
+        """The Audio items a library reference stands for: itself, an album's tracks or a playlist's, or a genre's or
+        an artist's Instant Mix (as the desktop plays it)."""
         identity, kind = item_id(reference.get('id')), reference.get('type')
         fields = {'UserId': self.user, 'Limit': 200, 'Fields': 'Genres,Tags,RunTimeTicks', 'EnableUserData': 'true',
                   'EnableTotalRecordCount': 'false'}
+        if kind in station_engine.MIX_TYPES:
+            return self.instant_mix(identity, timeout)
         if kind == 'Audio':
             request = self._request('/Items', dict(fields, Ids=identity))
         elif kind == 'Playlist':

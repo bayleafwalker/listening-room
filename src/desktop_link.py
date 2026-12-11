@@ -490,6 +490,11 @@ def handoff_body(snapshot):
     if not sources:
         return None, left
     generation = (definition.get('generation') or {}).get('kind') if isinstance(definition.get('generation'), dict) else None
+    # The phone's stream goes on after the listed tracks for a generated station; a song, album or playlist station
+    # goes on here too (station_engine.goes_on, STS criterion 15), so it is handed off as one.
+    if generation in (None, 'collection') and any(station_engine.goes_on({'generation': {'kind': 'collection'}}, s['reference'])
+                                                  for s in sources):
+        generation = 'audiomuse'
     body = {'station': {'name': str(definition.get('name') or 'Station'), 'sources': sources,
                         'end_policy': definition.get('end_policy') or 'stop',
                         'generation': {'kind': 'audiomuse' if generation == 'audiomuse' else 'collection'}}}

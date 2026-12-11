@@ -9,6 +9,14 @@
 # R2 follows RADIO_POLICY in the probe ('link': public radio's own public address, settled D1).
 # Author-set limits: STATE_S 6, UNREACHABLE_S 12, REQUEST_S 3, LINK_S 5, POSITION_S 3.
 # Not exercised: KDE Connect share and the player page (PHC-2), a real service, a real phone.
+# Revision 2026-12-11 (source: STS implementer escalation, feat/sts 88ba605; coordinator decision: STS criterion 15
+# supersedes PHC decision D1(a), "PHC-1(a)"). A one-song station goes on with related music and is handed off from
+# its playing item. Replaced checks, and how they failed on feat/sts 88ba605 with the handoff following STS 15:
+#   E1 when One song ends, Now says it ended and why, in words  (failed: Now showed "Quiet study", the next track)
+#   E2 "Continue on phone" is still offered after the station ended  (renamed: it is offered while it goes on)
+#   E3 the phone resumes the station again from its start  (failed: sent track-2 at 7.7 s as AudioMuse)
+# "Ended in words" and the resume rules now run on stations that truly end (X, EG, GX); E checks it goes on.
+# The counts against main fe4ec97 above predate this revision; X0 and GX0 need STS (a genre station) as premises.
 P0 a one-track AudioMuse station plays and Now is shown (probe premise)
 G1 the handoff request carries the station's generation (AudioMuse)
 G2 the link is shown, as before (O18S 18)
@@ -34,15 +42,25 @@ G17 the room stays while the service is away
 G18 every request carries the desktop token in its header and none in its URL
 G19 the window uses the handoff routes only
 E0 One song plays (probe premise)
-E1 when One song ends, Now says it ended and why, in words
-E2 "Continue on phone" is still offered after the station ended
-E3 the phone resumes the station again from its start
+E1 a one-song station goes on after its song with related music, and Now does not say it ended
+E2 "Continue on phone" is offered while it goes on
+E3 the phone takes it as a continuing station from the playing item and position
 E4 the link is shown
+X0 Last song plays (probe premise)
+X1 when Last song ends, Now says it ended and why, in words
+X2 "Continue on phone" is still offered after the station ended
+X3 the phone resumes after its last track, with its continuation (never the song again)
+X4 the link is shown
 EG0 One song mix plays (probe premise)
 EG1 when One song mix ends, Now says it ended and why, in words
 EG2 "Continue on phone" is still offered after the station ended
-EG3 the phone resumes after its last track, with its continuation
+EG3 the phone resumes after its last track, with its continuation (never the song again)
 EG4 the link is shown
+GX0 Ambient genre plays (probe premise)
+GX1 when Ambient genre ends, Now says it ended and why, in words
+GX2 "Continue on phone" is still offered after the station ended
+GX3 the phone resumes the station again from its start
+GX4 the link is shown
 L0 Nocturne in C plays from Listen without a station (probe premise)
 L1 "Continue on phone" is offered for library music without a station
 L2 the request is a generated station of what plays

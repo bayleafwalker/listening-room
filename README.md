@@ -28,8 +28,14 @@ double-click or Enter, or Enter room in the preview, is the only thing that star
 
 **Listen.** Search first. Radio, library albums, pasted links, live channels and
 YouTube results sit on shelves and scopes; selecting one is inert, Tune in is the
-action. New station makes a station from scratch: a name, a stream link or any
-search result to start from, and the mood choices.
+action. New station opens on a few starts with artwork, no typing needed: what
+you have been playing, your playlists, AudioMuse's mixes, a genre or an artist
+(the last two play Jellyfin's Instant Mix). Pick one and a mood; Create station
+starts it. Search, a stream link and the built-in radio are one press away. A
+station from a song, an album or a playlist keeps going after its own tracks
+with related music (AudioMuse's similar tracks, else Jellyfin's Instant Mix).
+Library pages offer Start a station, which plays without saving; Save as station
+keeps it. Your stations lists Rename and Delete beside each station.
 
 ![Listen, with shelves](docs/screenshots/04-listen.png)
 

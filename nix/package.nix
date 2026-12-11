@@ -138,6 +138,7 @@ stdenvNoCC.mkDerivation {
       ../docs/plans/listening-room-programme.md   # note and the flake's listening-mcp output
       ../docs/plans/listening-room-public-mcp.md  # the O19O plan oracle reads it
       ../docs/plans/listening-room-jellyfin-quick-connect.md   # the JQC oracles check the plan travels with them
+      ../docs/plans/listening-room-station-starts.md   # the STS oracles check the plan travels with them
       ../flake.nix
       ../docs/plans/listening-room-arrival.md     # the O16R oracles read its own plan and the programme's P1 note
       ../docs/plans/listening-room-history.md     # the O19H oracles check that their plan travels with them
