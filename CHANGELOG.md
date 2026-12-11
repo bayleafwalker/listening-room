@@ -16,6 +16,11 @@ All notable changes are recorded here. The format follows
   third and all four from the fourth Sunday to Epiphany. SomaFM Christmas Lounge plays (Jolly Ol' Soul is in Listen),
   over a low fireplace bed, with its own glass-lead score and arrival chime. Around the season's evenings,
   "Find me a room" proposes it.
+- **Jouluaatto**, offered with Advent window and first on Rooms from 23 to 26 December: Christmas Eve from a
+  Finnish farmhouse window, with a straw himmeli, a candle arch on the sill, the sauna lit by the frozen lake and
+  its chimney smoking, candles on the far hillside and a sheaf of oats for the birds. Yle Klassinen plays until
+  Christmas Eve and Yle Radio Suomi over the Christmas days (24-26 December), over a low fireplace bed, with a
+  bell-and-choir score of its own. Yle Radio Suomi and Yle Vega are new in Listen.
 
 ### Fixed
 - At 360 px Rooms no longer lays out wider than the window: "Find me a room" and "Surprise me" now flow after the

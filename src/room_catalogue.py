@@ -70,6 +70,16 @@ RECIPES = (
                     'candles of the week on the sill. SomaFM Christmas Lounge keeps the carols soft and unhurried.',
      'tags': ['Christmas', 'Advent', 'fireside', 'lounge'],
      'atmosphere': 'fireplace', 'season': {'from': 'advent', 'to': '01-06'}},
+    {'id': 'jouluaatto', 'name': 'Jouluaatto',
+     'subtitle': 'Christmas Eve in a Finnish farmhouse', 'source_id': 'yle-klassinen',
+     'view_ids': ('room-jouluaatto', 'northern-lake'),
+     'description': 'Christmas Eve from a farmhouse window: the sauna lit by the frozen lake, candles in the snow and '
+                    'a sheaf of oats for the birds. Yle Klassinen keeps the house quiet until Christmas comes.',
+     'tags': ['Christmas', 'Finnish', 'joulu', 'Christmas Eve', 'sauna', 'Yle'],
+     'atmosphere': 'fireplace', 'season': {'from': 'advent', 'to': '01-06'}, 'featured': {'from': '12-23', 'to': '12-26'},
+     'dated': ({'from': '12-24', 'to': '12-26', 'source_id': 'yle-radio-suomi',
+                'description': 'Christmas Eve from a farmhouse window: the sauna lit by the frozen lake, candles in the '
+                               'snow and a sheaf of oats for the birds. Yle Radio Suomi carries the Christmas days.'},)},
 )
 # Recipe fields that say when, not what: they never reach a room item.
 CALENDAR = ('season', 'featured', 'dated')

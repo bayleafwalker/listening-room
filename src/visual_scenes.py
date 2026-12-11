@@ -82,6 +82,14 @@ SCENES = {
         'unlit_candles': ((0.406699, 0.4644, 0.442584, 0.553666), (0.441388, 0.4644, 0.477273, 0.553666),
                           (0.476077, 0.4644, 0.511962, 0.553666), (0.510167, 0.4644, 0.546053, 0.553666)),
     },
+    'room-jouluaatto': {
+        'title': 'Jouluaatto', 'accent': '#f0c878',
+        'description': 'Christmas Eve from a farmhouse window: a candle arch on the sill, the sauna lit by the frozen lake.',
+        'motion': 'The table candle flickers, the candle arch glows, the sauna window breathes and its chimney smokes.',
+        'audio_tone': 'Quiet classical, then Christmas radio from Yle; a low fire in the room.',
+        'plate': 'jouluaatto.jpg',
+        'effects': [{'kind': 'candle', 'rect': (0.4, 0.63, 0.43, 0.73)}],
+    },
 }
 
 

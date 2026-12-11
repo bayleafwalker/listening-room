@@ -57,6 +57,12 @@ AUTHORED = {
         'under a blue dusk sky, with an apple tree, a fence and one lit window far off. Four beeswax candles stand '
         'on the sill beside a bowl of lingonberries. To the right a stone stove glows behind its door glass and a '
         'paper star lamp hangs on the wall. A knitted blanket, a steaming mug and an open book lie in front.'),
+    'jouluaatto': (
+        'A farmhouse room on Christmas Eve night. A straw himmeli hangs from the log ceiling at the left. On the table '
+        'in front a white candle burns in a brass holder beside a plate of star-shaped pastries and a bowl of '
+        'lingonberries. A seven-light candle arch glows on the sill of a tall small-paned window. Beyond lie a snowy '
+        'yard with a sheaf of oats on a pole, a red log sauna with a lit window and smoking chimney by a frozen lake, '
+        'and a far hillside of tiny candle lights.'),
 }
 
 DESCRIPTION_MAX = 600

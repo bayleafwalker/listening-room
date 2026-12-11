@@ -179,6 +179,26 @@
       "tags": ["Christmas", "seasonal", "soul", "R&B"]
     },
     {
+      "id": "yle-radio-suomi",
+      "name": "Yle Radio Suomi",
+      "group": "Finnish discovery",
+      "kind": "radio",
+      "url": "https://icecast.live.yle.fi/radio/YleRS/icecast.audio",
+      "website": "https://yle.fi/radiosuomi",
+      "description": "Yle's general Finnish channel; over Christmas mostly Christmas programming. Play the live Yle stream or open its Areena page.",
+      "tags": ["Finland", "Finnish", "Christmas", "talk", "music"]
+    },
+    {
+      "id": "yle-vega",
+      "name": "Yle Vega",
+      "group": "Finnish discovery",
+      "kind": "radio",
+      "url": "https://icecast.live.yle.fi/radio/YleVega/icecast.audio",
+      "website": "https://areena.yle.fi/audio/ohjelmat/yle-vega",
+      "description": "Yle's Swedish-language channel. Play the live Yle stream or open its Areena page.",
+      "tags": ["Finland", "Swedish", "talk", "music"]
+    },
+    {
       "id": "youtube-music",
       "name": "YouTube Music",
       "group": "Apps and discovery",

@@ -163,11 +163,15 @@ stays yours all year.
 
 | | |
 |---|---|
-| ![Advent window](docs/rooms/advent-window.jpg)<br>Advent window · first Sunday of Advent to 6 January | |
+| ![Advent window](docs/rooms/advent-window.jpg)<br>Advent window · first Sunday of Advent to 6 January | ![Jouluaatto](docs/rooms/jouluaatto.jpg)<br>Jouluaatto · Advent to 6 January, first 23-26 December |
 
 **Advent window.** A window seat by the stove on an Advent evening, with snow
 in the garden beyond the panes. The candles on the sill count the weeks of
 Advent. SomaFM Christmas Lounge keeps the carols soft.
+
+**Jouluaatto.** Christmas Eve from a Finnish farmhouse window: a himmeli, a
+candle arch, the sauna lit by the frozen lake. Yle Klassinen, then Yle Radio
+Suomi on the Christmas days.
 
 The room art and scene inputs are **AI-generated** and released under
 [CC0-1.0](LICENSES/CC0-1.0.txt) (see `src/artwork/LICENSE`); the prompts are in `src/artwork/`.
