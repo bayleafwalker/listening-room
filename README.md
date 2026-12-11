@@ -551,7 +551,7 @@ Everything works without an account. Each provider adds a little:
 |---|---|
 | Radio Browser, laut.fm, SomaFM, Yle | Radio stations in Listen, direct streams |
 | YouTube | Search in Listen (no account, through yt-dlp), and audio from pasted links; Tune in, Play as ambience or Open elsewhere |
-| Jellyfin | Your albums and playlists on a Library shelf, track details |
+| Jellyfin | Your albums and playlists on a Library shelf, track details. Sign in with a password, or with Quick Connect when the account signs in through SSO |
 | Music Assistant | Play on your speakers; room output follows |
 | AudioMuse | Station mixes from your library's own sound |
 | Home Assistant | Room lighting that follows the room |
@@ -563,6 +563,17 @@ Everything works without an account. Each provider adds a little:
 
 Set them up under Menu > Preferences > Connections (all start as "Not set up"). See
 [`docs/runbooks/`](docs/runbooks) for each one.
+
+A server address may be typed without a scheme: `jellyfin.example.org` or `speakers.lan:8095` is saved as
+`https://…`. HTTP is never guessed, so type `http://` yourself for a server without HTTPS. Whatever a Save, Test
+or sign-in could not do is said beside the button you pressed and as a toast.
+
+**Jellyfin with SSO (Quick Connect).** An account that signs in through SSO (Authentik, Keycloak and the like)
+has no Jellyfin password, so the password sign-in cannot work for it. Use Quick Connect instead: enter the server
+address under Preferences > Connections > Jellyfin and press **Get a code**. The page shows a short code. In
+Jellyfin (web or app) open your profile, choose Quick Connect and enter the code. The app waits for up to five
+minutes (Cancel, or leaving the page, stops it), then signs in, keeps the access token in its private token file
+and checks the library. Quick Connect must be turned on in the Jellyfin server's settings.
 
 ### Presenter
 
@@ -652,6 +663,12 @@ the current workspace ("Here") unless you chose another placement.
 **I do not use Jellyfin.** Skip it. Radio, links, rooms and layers work without
 any account. If you do use it, connect it under Preferences > Connections, or
 build with `jellyfinUrl` to prefill the Feishin launcher.
+
+**My Jellyfin account signs in through SSO and has no password.** Use Quick
+Connect: Preferences > Connections > Jellyfin > Get a code, then enter the code
+in Jellyfin under your profile > Quick Connect. See
+[Optional providers](#optional-providers). A password sign-in for such an
+account fails with "did not accept this account or password".
 
 **A station will not load.** Choose another, or open its website from the
 station page. A failed load never opens a browser by itself. `listening-hub

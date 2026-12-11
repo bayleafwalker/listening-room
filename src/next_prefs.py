@@ -317,6 +317,29 @@ def paragraph(text):
     return row
 
 
+QUICK_CONNECT_NOTE = ('For an account without a Jellyfin password, such as one that signs in through SSO. '
+                      'Shows a short code to approve in Jellyfin.')
+
+
+def sentence(message):
+    """An error as a sentence for a row or a toast."""
+    text = str(message).strip() or 'This did not work; check the connection and try again'
+    return text if text[-1] in '.!?…' else text + '.'
+
+
+def jellyfin_account_line(values):
+    """What the sign-in row says before anything is tried."""
+    if values.get('user_id'):
+        return 'Signed in' + (' as ' + values['username'] if values.get('username') else '') + '.'
+    return 'Not signed in. Enter the server address, then sign in with a password or with Quick Connect.'
+
+
+def quick_connect_prompt(code):
+    """Where the Quick Connect code goes, and how long it is waited for."""
+    return ('Code ' + code + '. In Jellyfin (web or app) open your profile, choose Quick Connect and enter this code. '
+            'Waiting for approval, for up to ' + str(max(1, round(online.QUICK_CONNECT_SECONDS / 60))) + ' minutes…')
+
+
 def button_row(title, label, callback, subtitle=None, suggested=False):
     """A row whose suffix button performs one explicit action."""
     row = Adw.ActionRow(title=title, subtitle=subtitle, activatable=False)
@@ -341,6 +364,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.cancel = threading.Event()
         self.twitch_login = None
         self.twitch_validated = False
+        self.jellyfin_quick = None
+        self.pressed = None         # the connection-page row whose button is being handled
         self.failures = {}
         self.jobs = []
         self.acoustid_ready = False
@@ -374,6 +399,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         if self.twitch_login is not None:
             self.twitch_login.cancel()
             self.twitch_login = None
+        if self.jellyfin_quick is not None:
+            self.jellyfin_quick.set()
+            self.jellyfin_quick = None
         self.executor.shutdown(wait=False, cancel_futures=True)
 
     def toast(self, title, undo_label=None, undo=None):
@@ -387,24 +415,65 @@ class PreferencesDialog(Adw.PreferencesDialog):
         """Run one bounded operation off the interface thread."""
         if self.closed:
             return
-        run_async(work, lambda result: self.finished(result, None, done, notice, failed),
+        row = self.pressed
+        run_async(work, lambda result: self.finished(result, None, done, notice, failed, row),
                   # value-free wording for the row
                   lambda exc: self.finished(None, str(exc) or 'This did not work; check the connection and try again.',
-                                            done, notice, failed),
+                                            done, notice, failed, row),
                   self.executor)
 
-    def finished(self, result, error, done, notice, failed=None):
+    def finished(self, result, error, done, notice, failed=None, row=None):
         if self.closed:
             return False
-        if error:
-            if failed is not None:
-                failed(error)
-            if notice is not None:
-                notice.set_subtitle(error)
-            else:
-                self.toast(error)
-        elif done is not None:
-            done(result)
+        self.pressed = row          # what `done` starts or reports still belongs to the pressed control
+        try:
+            if error:
+                if failed is not None:
+                    failed(error)
+                if row is not None or (notice is not None and notice is getattr(self, 'connection_notice', None)):
+                    self.fail(error)
+                elif notice is not None:
+                    notice.set_subtitle(error)
+                else:
+                    self.toast(error)
+            elif done is not None:
+                done(result)
+        finally:
+            self.pressed = None
+        return False
+
+    # A Connections page is never silent: whatever an action could not do is said beside the control that was
+    # pressed, in the page's Status row and as a toast. Every action there reports through `fail`.
+
+    def connection_button(self, title, label, callback, subtitle=None, suggested=False):
+        """A `button_row` for a connection page: a failure of its action is shown in the row itself."""
+        row = button_row(title, label, lambda: self.press(row, callback), subtitle, suggested)
+        row.set_use_markup(False)
+        row.note = subtitle or ''
+        return row
+
+    def press(self, row, callback):
+        row.set_subtitle(row.note)
+        row.remove_css_class('error')
+        self.pressed = row
+        try:
+            callback()
+        finally:
+            self.pressed = None
+
+    def fail(self, message, row=None):
+        """Say a failed connection action: beside its control (`row`, or the pressed one), in Status and as a toast."""
+        message = sentence(message)
+        row = row or self.pressed
+        if row is not None:
+            row.add_css_class('error')
+            if hasattr(row, 'set_subtitle'):        # an entry row has none: it is marked, and the toast says why
+                row.set_use_markup(False)
+                row.set_subtitle(message)
+        notice = getattr(self, 'connection_notice', None)
+        if notice is not None and notice is not row:
+            notice.set_subtitle(message)
+        self.toast(message)
         return False
 
     def settings(self):
@@ -541,21 +610,35 @@ class PreferencesDialog(Adw.PreferencesDialog):
             endpoint.set_tooltip_text('The final HTTP or HTTPS address, including any installation subpath.')
             connection.add(endpoint)
             fields['endpoint'] = endpoint
+            # What is wrong with the address, right under the field; hidden while there is nothing to say.
+            self.address_notice = Adw.ActionRow(title='Server address', activatable=False, use_markup=False, visible=False)
+            self.address_notice.add_css_class('error')
+            connection.add(self.address_notice)
         if service == 'jellyfin':
             fields['username'] = Adw.EntryRow(title='Jellyfin username')
             fields['password'] = Adw.PasswordEntryRow(title='Jellyfin password')
             connection.add(fields['username'])
             connection.add(fields['password'])
             connection.add(button_row('Sign in to Jellyfin', 'Sign in', self.jellyfin_sign_in, suggested=True))
+            quick = button_row('Quick Connect', 'Get a code', self.jellyfin_quick_connect, subtitle=QUICK_CONNECT_NOTE)
+            self.jellyfin_quick_cancel_button = Gtk.Button(label='Cancel', valign=Gtk.Align.CENTER, visible=False)
+            self.jellyfin_quick_cancel_button.connect('clicked', lambda *_: self.jellyfin_quick_cancel(say=True))
+            quick.add_suffix(self.jellyfin_quick_cancel_button)
+            connection.add(quick)
+            # Every sign-in outcome is said here, beside the controls that caused it, and as a toast.
+            self.jellyfin_notice = Adw.ActionRow(title='Sign-in', activatable=False, use_markup=False,
+                                                 subtitle=jellyfin_account_line(values))
+            self.jellyfin_notice.set_subtitle_selectable(True)
+            connection.add(self.jellyfin_notice)
         if service == 'twitch':
             fields['client_id'] = Adw.EntryRow(title='Twitch application client ID')
             connection.add(fields['client_id'])
-            connection.add(button_row('Device sign-in', 'Begin sign-in', self.twitch_begin,
+            connection.add(self.connection_button('Device sign-in', 'Begin sign-in', self.twitch_begin,
                                       subtitle='Twitch shows a short code; enter it on Twitch, then finish here.'))
             self.twitch_code = Adw.ActionRow(title='Sign-in code', subtitle='No sign-in has been started.', activatable=False)
             connection.add(self.twitch_code)
-            connection.add(button_row('Finish sign-in', 'Finish', self.twitch_finish))
-            connection.add(button_row('Check a saved sign-in', 'Check', self.twitch_check))
+            connection.add(self.connection_button('Finish sign-in', 'Finish', self.twitch_finish))
+            connection.add(self.connection_button('Check a saved sign-in', 'Check', self.twitch_check))
         page.add(connection)
 
         if service != 'twitch':
@@ -574,8 +657,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.connection_notice = Adw.ActionRow(title='Status', subtitle='Not checked yet.', activatable=False)
         actions.add(self.connection_notice)
         if service != 'twitch':
-            actions.add(button_row('Save these settings', 'Save', lambda: self.save_connection(service, fields)))
-            actions.add(button_row('Test the connection', 'Test', lambda: self.test_connection(service, fields),
+            actions.add(self.connection_button('Save these settings', 'Save', lambda: self.save_connection(service, fields)))
+            actions.add(self.connection_button('Test the connection', 'Test', lambda: self.test_connection(service, fields),
                                    subtitle='A test opens nothing and plays nothing.'))
         page.add(actions)
         if service == 'twitch':
@@ -584,7 +667,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         if service == 'home_assistant':
             page.add(self.build_lighting())
         self.connection_fields = fields
-        self.push_page(page, NAMES[service])
+        nav = self.push_page(page, NAMES[service])
+        if service == 'jellyfin':
+            nav.connect('hidden', lambda *_: self.jellyfin_quick_cancel())     # leaving the page ends the wait
 
     def build_twitch_channels(self):
         """The channels Listen › Live channels offers without signing in, and the ones never suggested."""
@@ -614,8 +699,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
             style = 'asmr' if key == 'asmr' else 'music'
             twitch_channels.save_preferences(style, values[style], values['excluded'])
         except (ValueError, OSError) as error:
-            self.connection_notice.set_subtitle(str(error))
+            self.fail(error, rows[key])
             return
+        rows[key].remove_css_class('error')
 
         def undo():
             twitch_channels.save_preferences(style, before[style], before['excluded'])
@@ -623,19 +709,31 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 row.set_text(' '.join(before[name]))
         self.toast('Channels saved', 'Undo', undo)
 
-    def save_connection(self, service, fields, quiet=False):
+    def save_connection(self, service, fields, quiet=False, say=None):
+        """Save the page's settings. A refusal goes to `say` (the Status row unless a flow has its own place)."""
         try:
             values = {'token_file': fields['token_file'].get_text()}
             if 'endpoint' in fields:
-                values['endpoint'] = fields['endpoint'].get_text()
-            online.save_connection(service, values)
+                self.address_notice.set_visible(False)
+                # The entry shows the saved form (a bare host gained https://): sending that back unchanged
+                # would read as typed in full and drop the http:// hint for a guessed HTTPS.
+                typed = fields['endpoint'].get_text()
+                if typed.strip() != online.config()[service]['endpoint']:
+                    values['endpoint'] = typed
+            saved = online.save_connection(service, values)
+            if 'endpoint' in fields and saved['endpoint']:
+                fields['endpoint'].set_text(saved['endpoint'])      # as saved: a bare host gained https://
             secret = fields['token'].get_text()
             if secret:
                 online.save_token(service, secret)
                 fields['token'].set_text('')
                 fields['token_file'].set_text(online.config()[service]['token_file'])
         except online.ConnectionError as error:
-            self.connection_notice.set_subtitle(str(error))
+            # Beside the field when the address is at fault, and wherever the pressed action reports.
+            if isinstance(error, online.AddressError):
+                self.address_notice.set_subtitle(sentence(error))
+                self.address_notice.set_visible(True)
+            (say or self.fail)(sentence(error))
             return False
         self.connection_notice.set_subtitle('Saved. Test the connection to see what it can do.')
         if not quiet:
@@ -661,27 +759,131 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.refresh_connections()
         self.run(lambda: online.test_connection(service, self.cancel), show, self.connection_notice, failed)
 
+    def jellyfin_say(self, message, toast=True):
+        """A sign-in outcome, beside the sign-in controls; failures and results are also a toast."""
+        self.jellyfin_notice.set_subtitle(message)
+        if toast:
+            self.toast(message)
+
+    def jellyfin_address(self):
+        """Save the page's address before a sign-in; says why beside the sign-in controls when it cannot."""
+        fields = self.connection_fields
+        if not fields['endpoint'].get_text().strip():
+            self.jellyfin_say('Enter the Jellyfin server address first.')
+            return False
+        return self.save_connection('jellyfin', fields, quiet=True, say=self.jellyfin_say)
+
+    def jellyfin_work(self, work, done, current=lambda: True, failed=lambda: None):
+        """Run one sign-in step off the interface thread; whatever fails is said in words, never dropped.
+        `current` is false once the attempt was replaced or cancelled, and then nothing is said;
+        `failed` tidies up after a failure of this attempt only."""
+        def guarded():
+            try:
+                return work(), None
+            except online.ConnectionError as error:
+                return None, sentence(error)
+            except Exception:       # value-free: an unexpected failure may carry a request
+                return None, 'Jellyfin sign-in did not work; check the server address and try again.'
+
+        def show(pair):
+            if not current():
+                return
+            if pair[1]:
+                failed()
+                self.jellyfin_say(pair[1])
+            else:
+                done(pair[0])
+        self.run(guarded, show)
+
     def jellyfin_sign_in(self):
         fields = self.connection_fields
-        if not self.save_connection('jellyfin', fields, quiet=True):
-            return
+        self.jellyfin_quick_cancel()
         user, secret = fields['username'].get_text(), fields['password'].get_text()
         fields['password'].set_text('')
-        if not user or not secret:
-            self.connection_notice.set_subtitle('Enter the Jellyfin username and password first.')
+        if not self.jellyfin_address():
             return
+        if not user.strip() or not secret:
+            self.jellyfin_say('Enter the Jellyfin username and password first. '
+                              'An account that signs in through SSO has no password: use Quick Connect.')
+            return
+        self.jellyfin_say('Signing in…', toast=False)
+        self.jellyfin_work(lambda: online.jellyfin_login(user, secret, self.cancel), self.jellyfin_signed_in)
 
-        def done(_result):
-            fields['token_file'].set_text(online.config()['jellyfin']['token_file'])
-            self.connection_notice.set_subtitle('Signed in. Test the connection to verify library access.')
+    def jellyfin_quick_waiting(self, cancel):
+        """Remember the Quick Connect attempt that is running (its cancel event; None: none) and show Cancel for it."""
+        self.jellyfin_quick = cancel
+        self.jellyfin_quick_cancel_button.set_visible(cancel is not None)
+
+    def jellyfin_quick_cancel(self, say=False):
+        """Stop a waiting Quick Connect: no further request, nothing saved."""
+        cancel = self.jellyfin_quick
+        if cancel is None:
+            return
+        cancel.set()
+        self.jellyfin_quick_waiting(None)
+        if say and not self.closed:
+            self.jellyfin_say('Quick Connect was cancelled. Nothing was saved.')
+
+    def jellyfin_quick_connect(self):
+        self.jellyfin_quick_cancel()
+        if not self.jellyfin_address():
+            return
+        cancel = threading.Event()
+        self.jellyfin_quick_waiting(cancel)
+        current = lambda: self.jellyfin_quick is cancel and not self.closed
+        self.jellyfin_say('Asking Jellyfin for a code…', toast=False)
+
+        def show_code(code):        # on the worker thread
+            def show():
+                if current():
+                    self.jellyfin_say(quick_connect_prompt(code), toast=False)
+                    self.toast('Quick Connect code: ' + code)
+                return False
+            self.later(show)
+
+        def approved(result):
+            self.jellyfin_quick_waiting(None)
+            self.jellyfin_signed_in(result)
+        self.jellyfin_work(lambda: online.jellyfin_quick_connect(show_code, cancel), approved, current,
+                           lambda: self.jellyfin_quick_waiting(None))
+
+    @staticmethod
+    def later(call):
+        GLib.idle_add(call)
+
+    def jellyfin_signed_in(self, result):
+        """After either sign-in: say who signed in, then run the library check so the connection is ready."""
+        fields = self.connection_fields
+        fields['token_file'].set_text(online.config()['jellyfin']['token_file'])
+        who = 'Signed in' + (' as ' + result['username'] if result.get('username') else '')
+        self.jellyfin_say(who + '. Checking the library…', toast=False)
+        self.toast(who + ' to Jellyfin')
+        self.failures.pop('jellyfin', None)
+        tested = self.signature(online.config(), 'jellyfin')
+        self.refresh_connections()
+
+        def check():
+            try:
+                return online.test_connection('jellyfin', self.cancel), None
+            except online.ConnectionError as error:
+                return None, sentence(error)
+
+        def checked(pair):
+            if pair[1]:
+                self.failures['jellyfin'] = (tested, pair[1], int(time.time()))
+                self.connection_notice.set_subtitle(pair[1])
+                self.jellyfin_say(who + ', but the library check failed: ' + pair[1])
+            else:
+                self.jellyfin_notice.set_subtitle(who + ' · library ready')
+                self.connection_notice.set_subtitle(pair[0]['detail'])
             self.refresh_connections()
-        self.run(lambda: online.jellyfin_login(user, secret, self.cancel), done, self.connection_notice)
+        self.run(check, checked)
 
     def twitch_begin(self):
         try:
             login = provider_auth.TwitchDeviceLogin(self.connection_fields['client_id'].get_text().strip())
         except provider_auth.AuthError as error:
-            self.connection_notice.set_subtitle(str(error))
+            self.fail(error)
             return
         if self.twitch_login is not None:
             self.twitch_login.cancel()
@@ -695,7 +897,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
     def twitch_finish(self):
         login = self.twitch_login
         if login is None:
-            self.connection_notice.set_subtitle('Begin sign-in first.')
+            self.fail('Begin sign-in first.')
             return
 
         def show(result):
@@ -706,7 +908,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 self.connection_notice.set_subtitle('Connected.')
                 self.refresh_connections()
             else:
-                self.connection_notice.set_subtitle('Waiting for approval. Approve on Twitch, then choose Finish again.')
+                self.fail('Not approved yet. Approve the code on Twitch, then choose Finish again.')
         self.run(lambda: login.finish(), show, self.connection_notice)
 
     def twitch_check(self):
@@ -715,7 +917,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 self.twitch_validated = True
                 self.connection_notice.set_subtitle('Saved sign-in validated for discovery.')
             else:
-                self.connection_notice.set_subtitle('No saved Twitch sign-in yet. Begin sign-in first.')
+                self.fail('No saved Twitch sign-in yet. Begin sign-in first.')
             self.refresh_connections()
         self.run(provider_auth.validate_saved_twitch, show, self.connection_notice)
 
@@ -732,11 +934,11 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.lighting_scene = Adw.ComboRow(title='Scene', model=Gtk.StringList.new(['Load scenes first']))
         lighting.add(self.lighting_room)
         lighting.add(self.lighting_scene)
-        lighting.add(button_row('Lighting scenes', 'Load scenes', self.load_scenes,
+        lighting.add(self.connection_button('Lighting scenes', 'Load scenes', self.load_scenes,
                                 subtitle='Reads scene names and their entities; no light is changed.'))
-        lighting.add(button_row('Link this scene to the room', 'Link', self.link_lighting,
+        lighting.add(self.connection_button('Link this scene to the room', 'Link', self.link_lighting,
                                 subtitle='A scene that does not report its entities cannot be linked.'))
-        lighting.add(button_row('Remove the room’s scene link', 'Remove', self.unlink_lighting))
+        lighting.add(self.connection_button('Remove the room’s scene link', 'Remove', self.unlink_lighting))
         return lighting
 
     def load_scenes(self):
@@ -752,18 +954,17 @@ class PreferencesDialog(Adw.PreferencesDialog):
     def link_lighting(self):
         index, room_index = self.lighting_scene.get_selected(), self.lighting_room.get_selected()
         if index >= len(self.lighting_scenes) or room_index >= len(self.lighting_rooms):
-            self.connection_notice.set_subtitle('Load scenes and choose a room first.')
+            self.fail('Load scenes and choose a room first.')
             return
         scene, room = self.lighting_scenes[index], self.lighting_rooms[room_index]
         if not scene.get('entities'):
-            self.connection_notice.set_subtitle(
-                'This scene does not report its affected entities, so the previous lighting cannot be captured. '
-                'Choose another scene.')
+            self.fail('This scene does not report its affected entities, so the previous lighting cannot be captured. '
+                      'Choose another scene.')
             return
         try:
             online.set_room_scene(room['id'], scene['id'], scene['entities'])
         except online.ConnectionError as error:
-            self.connection_notice.set_subtitle(str(error))
+            self.fail(error)
             return
         self.connection_notice.set_subtitle(scene.get('name') + ' will apply when entering ' + room['name'] + '.')
         self.toast('Lighting linked to ' + room['name'])
@@ -771,12 +972,13 @@ class PreferencesDialog(Adw.PreferencesDialog):
     def unlink_lighting(self):
         room_index = self.lighting_room.get_selected()
         if room_index >= len(self.lighting_rooms):
+            self.fail('Load scenes and choose a room first.')
             return
         room = self.lighting_rooms[room_index]
         try:
             online.set_room_scene(room['id'])
         except online.ConnectionError as error:
-            self.connection_notice.set_subtitle(str(error))
+            self.fail(error)
             return
         self.connection_notice.set_subtitle('Removed the lighting link for ' + room['name'] + '.')
 

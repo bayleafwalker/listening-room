@@ -1,0 +1,129 @@
+# JQC acceptance (tests/probes/listening-jqc-acceptance.py), written by the independent acceptance author from
+# docs/plans/listening-room-jellyfin-quick-connect.md.
+# This is the TARGET: every check passes on the finished outcome. P0-P3 are the probe's premises and the "C ..."
+# checks say each scenario ran without crashing.
+# Against main f57355c (no Quick Connect, bare addresses refused, failures only in the Status row): 24 pass, 94 fail.
+# What passes there: P0, P3, the nine C checks, K1-K4 (password sign-in, which must keep working), A10 (a typed
+# http:// address is checked), and checks that hold trivially while nothing happens (the "nothing saved" lines of
+# F1-F7, Z1).
+# Author-set limits: 3 s for a code or a message, 5 s for an approved code to sign in, no request from 0.6 s after a
+# stop. How the page is read: the probe's docstring. Not exercised: a real Jellyfin and SSO approval, keyboard-only
+# operation, AudioMuse's and the Presenter's pages.
+P0 a new installation: the Jellyfin page has a Server address field and nothing is signed in (probe premise)
+Q1 the Jellyfin page offers Quick Connect
+Q2 with an address typed, starting it shows the code Jellyfin issued within 3 s
+Q3 beside the code it says where to enter it: Quick Connect, in Jellyfin's profile, settings or user menu
+Q4 while it waits there is a Cancel button
+Q5 it polls by itself and saves nothing before the code is approved
+Q6 once the code is approved in Jellyfin it signs in by itself within 5 s: the account is saved
+Q7 the access token is in the private token file (mode 600) and not in connections.json
+Q8 the page says it is signed in, beside the Quick Connect controls
+Q9 after the library check, Connections lists Jellyfin as "Signed in · library ready"
+W1 every request to Jellyfin carried the MediaBrowser Authorization header; none used X-Emby-Token or api_key
+W2 the secret and the token are in no file but the token file
+C s_quick_connect ran its checks without crashing
+P1 Quick Connect is waiting with its code shown (probe premise for X1-X5)
+X1 Cancel stops the polling: no request from 0.6 s after it
+X2 after Cancel nothing is saved as signed in
+X3 after Cancel a new attempt can be started and shows its own new code
+X4 leaving the page stops the polling
+X5 closing Preferences stops the polling
+X6 a code approved after its attempt was stopped signs nobody in
+C s_cancel ran its checks without crashing
+P2 Quick Connect is waiting, with 1.5 s to wait in this scenario (probe premise for E1-E2)
+E1 a code nobody approves: the wait ends by itself and says it expired: said beside the control
+E1 a code nobody approves: the wait ends by itself and says it expired: said as a toast
+E2 after that it polls no more and nothing is saved
+C s_expires ran its checks without crashing
+R1 Quick Connect turned off on the server: said beside the control
+R1 Quick Connect turned off on the server: said as a toast
+R1 Quick Connect turned off on the server: no code shown, nothing saved as signed in
+R2 Quick Connect with no server address: said beside the control
+R2 Quick Connect with no server address: said as a toast
+R2 Quick Connect with no server address: no code shown, nothing saved as signed in
+R3 Quick Connect on an address that is neither HTTPS nor loopback: said beside the control
+R3 Quick Connect on an address that is neither HTTPS nor loopback: said as a toast
+R3 Quick Connect on an address that is neither HTTPS nor loopback: no code shown, nothing saved as signed in
+G1 Quick Connect when Jellyfin answers HTTP 500: said beside the control
+G1 Quick Connect when Jellyfin answers HTTP 500: said as a toast
+G1 Quick Connect when Jellyfin answers HTTP 500: no code shown, nothing saved as signed in
+G2 Quick Connect when the server cannot be reached: said beside the control
+G2 Quick Connect when the server cannot be reached: said as a toast
+G2 Quick Connect when the server cannot be reached: no code shown, nothing saved as signed in
+G3 Quick Connect when the answer is not Jellyfin's: said beside the control
+G3 Quick Connect when the answer is not Jellyfin's: said as a toast
+G3 Quick Connect when the answer is not Jellyfin's: no code shown, nothing saved as signed in
+G4 Quick Connect when Jellyfin refuses the approved code: said beside the control
+G4 Quick Connect when Jellyfin refuses the approved code: said as a toast
+G4 Quick Connect when Jellyfin refuses the approved code: no code shown, nothing saved as signed in
+C s_quick_connect_refused ran its checks without crashing
+F1 password sign-in with no server address: said beside the control
+F1 password sign-in with no server address: said as a toast
+F1 password sign-in with no server address: nothing saved as signed in
+F2 password sign-in with no password: said beside the control
+F2 password sign-in with no password: said as a toast
+F2 password sign-in with no password: nothing saved as signed in
+F3 password sign-in with a wrong password (401): said beside the control
+F3 password sign-in with a wrong password (401): said as a toast
+F3 password sign-in with a wrong password (401): nothing saved as signed in
+F4 password sign-in for an account Jellyfin does not know (HTTP 500): said beside the control
+F4 password sign-in for an account Jellyfin does not know (HTTP 500): said as a toast
+F4 password sign-in for an account Jellyfin does not know (HTTP 500): nothing saved as signed in
+F5 password sign-in when the server cannot be reached: said beside the control
+F5 password sign-in when the server cannot be reached: said as a toast
+F5 password sign-in when the server cannot be reached: nothing saved as signed in
+F6 password sign-in when the answer is not Jellyfin's: said beside the control
+F6 password sign-in when the answer is not Jellyfin's: said as a toast
+F6 password sign-in when the answer is not Jellyfin's: nothing saved as signed in
+F7 password sign-in on an address that is neither HTTPS nor loopback: said beside the control
+F7 password sign-in on an address that is neither HTTPS nor loopback: said as a toast
+F7 password sign-in on an address that is neither HTTPS nor loopback: nothing saved as signed in
+C s_password_failures ran its checks without crashing
+K1 an account with a password still signs in: account saved, token in the private file
+K2 the password entry is cleared and the password is in no file
+K3 after Test, Connections lists Jellyfin as "Signed in · library ready"
+K4 its requests carried the MediaBrowser Authorization header
+C s_password_works ran its checks without crashing
+A1 Home Assistant: a host:port typed without a scheme is saved as https://
+A2 Music Assistant: a host:port typed without a scheme is saved as https://
+A3 Jellyfin: a host:port typed without a scheme is saved as https://
+A4 Home Assistant: an invalid address (not HTTP or HTTPS) is refused with what is wrong with it: said beside the control
+A4 Home Assistant: an invalid address (not HTTP or HTTPS) is refused with what is wrong with it: said as a toast
+A4 Home Assistant: an invalid address (not HTTP or HTTPS) is refused with what is wrong with it: it blames no sign-in details or query, and the saved address is untouched
+A5 Home Assistant: an invalid address (not a valid port) is refused with what is wrong with it: said beside the control
+A5 Home Assistant: an invalid address (not a valid port) is refused with what is wrong with it: said as a toast
+A5 Home Assistant: an invalid address (not a valid port) is refused with what is wrong with it: it blames no sign-in details or query, and the saved address is untouched
+A6 Home Assistant: an invalid address (a space in it) is refused with what is wrong with it: said beside the control
+A6 Home Assistant: an invalid address (a space in it) is refused with what is wrong with it: said as a toast
+A6 Home Assistant: an invalid address (a space in it) is refused with what is wrong with it: it blames no sign-in details or query, and the saved address is untouched
+A7 Home Assistant: Test on a scheme-less address that does not answer HTTPS suggests http://: said beside the control
+A7 Home Assistant: Test on a scheme-less address that does not answer HTTPS suggests http://: said as a toast
+A8 http:// is suggested, never switched to: the saved address is the https one
+A9 Jellyfin: Sign in on a scheme-less address that does not answer HTTPS suggests http://: said beside the control
+A9 Jellyfin: Sign in on a scheme-less address that does not answer HTTPS suggests http://: said as a toast
+A10 Home Assistant: with http:// typed, the same server is checked and answers
+C s_addresses ran its checks without crashing
+N1 Home Assistant: Test when the server rejects the token (401): said beside the control
+N1 Home Assistant: Test when the server rejects the token (401): said as a toast
+N2 Home Assistant: Test when the server cannot be reached: said beside the control
+N2 Home Assistant: Test when the server cannot be reached: said as a toast
+N3 Home Assistant: Save with a token file path that is not absolute: said beside the control
+N3 Home Assistant: Save with a token file path that is not absolute: said as a toast
+N4 Music Assistant: Test when the server cannot be reached: said beside the control
+N4 Music Assistant: Test when the server cannot be reached: said as a toast
+N5 Home Assistant: Save with a token that has a space in it: said beside the control
+N5 Home Assistant: Save with a token that has a space in it: said as a toast
+N8 Twitch: Finish before a sign-in was begun: said beside the control
+N8 Twitch: Finish before a sign-in was begun: said as a toast
+N6 Twitch: Begin sign-in without a client ID: said beside the control
+N6 Twitch: Begin sign-in without a client ID: said as a toast
+N7 Twitch: Begin sign-in when Twitch does not answer: said beside the control
+N7 Twitch: Begin sign-in when Twitch does not answer: said as a toast
+P3 the fixture Twitch sign-in began and shows its code (probe premise for N9)
+N9 Twitch: Finish when Twitch refuses the code: said beside the control
+N9 Twitch: Finish when Twitch refuses the code: said as a toast
+N10 Twitch: Check a saved sign-in that cannot be validated: said beside the control
+N10 Twitch: Check a saved sign-in that cannot be validated: said as a toast
+C s_never_silent ran its checks without crashing
+Z1 no Quick Connect secret, access token or password appeared in any label or toast of the run
+C s_no_secret_on_screen ran its checks without crashing

@@ -92,18 +92,58 @@ def _service(service):
     return SERVICES[service]
 
 
+class AddressError(ConnectionError):
+    """A server address that cannot be used; the message says what is wrong with it."""
+
+
+# Addresses saved without a scheme in this process, by service: HTTPS was assumed for them, never HTTP.
+_assumed_https = {}
+ASSUMED_HTTPS_HINT = ('The address was entered without http:// or https://, so HTTPS was used. '
+                      'If this server has no HTTPS, type http:// in front of the address')
+
+
+def _unreachable(service, endpoint, message):
+    """`message` for a server that did not answer, with the way out when HTTPS was only assumed."""
+    if endpoint and _assumed_https.get(service) == endpoint:
+        return message + '. ' + ASSUMED_HTTPS_HINT
+    return message
+
+
+BAD_PORT = object()
+
+
 def _endpoint(value):
-    if not isinstance(value, str) or any(c.isspace() or ord(c) < 32 for c in value):
-        raise ConnectionError('Enter an HTTP or HTTPS server address')
+    """The server address as it is saved and requested. A bare host or host:port means HTTPS."""
+    example = '; enter one such as https://jellyfin.example.org'
+    if not isinstance(value, str) or not value:
+        raise AddressError('Enter a server address')
+    if any(c.isspace() or ord(c) < 32 for c in value):
+        raise AddressError('A server address cannot contain spaces' + example)
+    scheme, separator, _rest = value.partition('://')
+    if not separator:
+        if re.match(r'(?i)https?:', value):
+            raise AddressError('The server address has a broken scheme: start it with http:// or https://')
+        value = 'https://' + value.lstrip('/')
+    elif scheme.lower() not in ('http', 'https'):
+        raise AddressError('The server address must be HTTP or HTTPS: start it with http:// or https://, not '
+                           + scheme[:20] + '://')
     try:
         url = urllib.parse.urlsplit(value)
-        valid = url.scheme in ('http', 'https') and url.hostname and not (
-            url.username or url.password or url.query or url.fragment)
+    except ValueError:
+        raise AddressError('The server address has no valid host name' + example) from None
+    host = url.hostname
+    try:
         url.port
     except ValueError:
-        valid = False
-    if not valid:
-        raise ConnectionError('Enter a server address without sign-in details or query parameters')
+        host = BAD_PORT
+    if url.username or url.password or '@' in url.netloc:
+        raise AddressError('Remove the user name and password (sign-in details) from the server address')
+    if url.query or url.fragment or '?' in value or '#' in value:
+        raise AddressError('Remove the query (everything from ? or # onwards) from the server address')
+    if host is BAD_PORT:
+        raise AddressError('The port in the server address is not valid; a port is a number up to 65535')
+    if not host or not re.fullmatch(r'[A-Za-z0-9._-]+|[0-9A-Fa-f:.]+', host):
+        raise AddressError('The server address has no valid host name' + example)
     return value.rstrip('/')
 
 
@@ -145,6 +185,11 @@ def _save_connection_locked(service, values):
         item[key] = value.strip()
     if item['endpoint']:
         item['endpoint'] = _endpoint(item['endpoint'])
+    if 'endpoint' in values:
+        if item['endpoint'] and '://' not in values['endpoint']:
+            _assumed_https[service] = item['endpoint']
+        else:
+            _assumed_https.pop(service, None)
     if item['token_file'] and not Path(item['token_file']).expanduser().is_absolute():
         raise ConnectionError('Choose an absolute path for the private token file')
     with _lock:
@@ -335,7 +380,7 @@ def _request(service, path, params=None, data=None, method=None, cancel_event=No
             raise ConnectionError(spec['name'] + ' is limiting requests; wait before retrying') from None
         raise ConnectionError(spec['name'] + ' request failed (HTTP ' + str(error.code) + ')') from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise ConnectionError(spec['name'] + ' could not be reached; check the server and retry') from None
+        raise ConnectionError(_unreachable(service, endpoint, spec['name'] + ' could not be reached; check the server and retry')) from None
     except ConnectionError:
         raise
     except (ValueError, UnicodeError):
@@ -756,45 +801,146 @@ def browse_music_assistant(query='', kind='playlists', cancel_event=None, provid
     return [ref for row in rows[:60] if (ref := _ma_item(row))]
 
 
+SSO_HINT = 'Accounts that sign in through SSO have no Jellyfin password: use Quick Connect instead'
+QUICK_CONNECT_SECONDS = 300    # how long a Quick Connect code is waited for
+QUICK_CONNECT_INTERVAL = 2     # seconds between two polls
+
+
+def _jellyfin_sign_in_endpoint():
+    """The saved server address, if a sign-in may be sent to it."""
+    endpoint = config()['jellyfin']['endpoint']
+    if not endpoint:
+        raise ConnectionError('Enter the Jellyfin server address first')
+    endpoint = _endpoint(endpoint)
+    parsed = urllib.parse.urlsplit(endpoint)
+    if parsed.scheme != 'https' and parsed.hostname not in ('localhost', '127.0.0.1', '::1'):
+        raise ConnectionError('Use HTTPS for Jellyfin sign-in (HTTP is allowed only on loopback)')
+    return endpoint
+
+
+def _jellyfin_sign_in_request(endpoint, path, data=None, params=None, method=None, cancel_event=None, refused=None):
+    """One sign-in request and its decoded answer. It never carries a saved token (a stale one must not travel
+    with a password or a Quick Connect secret), and no error names the address, the body or what was sent.
+    `refused` words an HTTP status this step knows; other statuses get the general wording."""
+    _cancel(cancel_event)
+    headers = {'Accept': 'application/json', 'Authorization': http_fetch.jellyfin_authorization()}
+    payload = None
+    if data is not None:
+        payload = json.dumps(data).encode()
+        headers['Content-Type'] = 'application/json'
+    query = '?' + urllib.parse.urlencode(params) if params else ''
+    request = urllib.request.Request(endpoint + path + query, data=payload, headers=headers,
+                                     method=method or ('GET' if payload is None else 'POST'))
+    try:
+        with http_fetch.open_url(request, 6, refuse=_NoRedirect) as response:
+            body = response.read(MAX_RESPONSE + 1)
+    except urllib.error.HTTPError as error:
+        code = error.code
+        error.close()
+        raise ConnectionError((refused or {}).get(code) or 'Jellyfin sign-in failed (HTTP ' + str(code) + ')') from None
+    except (OSError, ValueError):       # unreachable, timed out, or a redirect (refused, never followed)
+        raise ConnectionError(_unreachable('jellyfin', endpoint, 'Jellyfin sign-in could not complete; check the server and retry')) from None
+    _cancel(cancel_event)
+    try:
+        if len(body) > MAX_RESPONSE:
+            raise ValueError
+        return json.loads(body)
+    except (ValueError, UnicodeError):
+        raise ConnectionError('Jellyfin returned an invalid sign-in response') from None
+
+
+def _jellyfin_signed_in(data, username='', cancel_event=None):
+    """Keep what a sign-in answered: the token in the private file, the identity in the public settings."""
+    if not isinstance(data, dict) or not isinstance(data.get('User'), dict) or not isinstance(data['User'].get('Id'), str):
+        raise ConnectionError('Jellyfin returned an invalid sign-in response')
+    token = data.get('AccessToken')
+    if not isinstance(token, str) or not token or len(token) > 16384 or any(
+            c in '"\\' or c.isspace() or ord(c) < 32 for c in token):
+        raise ConnectionError('Jellyfin returned an invalid sign-in response')
+    try:
+        user_id = _id(data['User']['Id'])
+    except ConnectionError:
+        raise ConnectionError('Jellyfin returned an invalid sign-in response') from None
+    name = data['User'].get('Name')
+    name = name if isinstance(name, str) and name else username
+    _cancel(cancel_event)
+    save_token('jellyfin', token)
+    save_connection('jellyfin', {'user_id': user_id, 'username': ''.join(c for c in name if ord(c) >= 32)[:256]})
+    return {'signed_in': True, 'username': config()['jellyfin']['username']}
+
+
 def jellyfin_login(username, password, cancel_event=None):
     """Explicit username login. Password is sent in-process to the configured origin only."""
     if not isinstance(username, str) or not username.strip() or len(username) > 256:
         raise ConnectionError('Enter your Jellyfin username')
     if not isinstance(password, str) or len(password) > 4096 or not password:
         raise ConnectionError('Enter your Jellyfin password')
-    endpoint = _endpoint(config()['jellyfin']['endpoint'])
-    parsed = urllib.parse.urlsplit(endpoint)
-    if parsed.scheme != 'https' and parsed.hostname not in ('localhost', '127.0.0.1', '::1'):
-        raise ConnectionError('Use HTTPS for Jellyfin sign-in (HTTP is allowed only on loopback)')
-    # Ignore a stale existing token during sign-in; do not send it with the password.
-    _cancel(cancel_event)
-    request = urllib.request.Request(endpoint + '/Users/AuthenticateByName',
-        data=json.dumps({'Username': username.strip(), 'Pw': password}).encode(),
-        headers={'Content-Type': 'application/json', 'Accept': 'application/json',
-                 'Authorization': http_fetch.jellyfin_authorization()}, method='POST')
+    endpoint = _jellyfin_sign_in_endpoint()
+    rejected = 'Jellyfin rejected sign-in; check your account and password. ' + SSO_HINT
+    # Jellyfin answers HTTP 500, not 401, for a name it does not know.
+    data = _jellyfin_sign_in_request(endpoint, '/Users/AuthenticateByName',
+                                     data={'Username': username.strip(), 'Pw': password}, cancel_event=cancel_event,
+                                     refused={401: rejected, 403: rejected,
+                                              500: 'Jellyfin did not accept this account or password (HTTP 500). ' + SSO_HINT})
+    return _jellyfin_signed_in(data, username.strip(), cancel_event)
+
+
+QUICK_CONNECT_OFF = ('Quick Connect is turned off on this Jellyfin server. Its administrator can turn it on '
+                     '(Dashboard, General, Quick Connect); until then sign in with a password')
+QUICK_CONNECT_EXPIRED = 'The Quick Connect code expired before it was approved. Start again for a new code'
+QUICK_CONNECT_CANCELLED = 'Quick Connect sign-in was cancelled; nothing was saved'
+
+
+def jellyfin_quick_connect(show_code, cancel_event=None, *, wait_seconds=QUICK_CONNECT_SECONDS,
+                           poll_seconds=QUICK_CONNECT_INTERVAL):
+    """Sign in with Quick Connect, for an account without a Jellyfin password (SSO).
+
+    Asks the saved server for a code, hands it to `show_code` (once; the user types it into Jellyfin), polls
+    until the code is approved, then signs in: the token goes to the private token file and the account to the
+    public settings, as `jellyfin_login` does. Raises ConnectionError when Quick Connect is off, the code expires
+    (`wait_seconds`), on failure, or once `cancel_event` is set, after which nothing more is asked or saved.
+    The secret stays inside this call: it is never returned, saved, shown or put in an error."""
+    cancel = cancel_event if cancel_event is not None else threading.Event()
+    endpoint = _jellyfin_sign_in_endpoint()
+
+    def ask(path, **options):
+        if cancel.is_set():
+            raise ConnectionError(QUICK_CONNECT_CANCELLED)
+        return _jellyfin_sign_in_request(endpoint, path, **options)
+
+    off = {401: QUICK_CONNECT_OFF, 403: QUICK_CONNECT_OFF, 404: QUICK_CONNECT_OFF}
+    gone = dict.fromkeys((400, 401, 403, 404), QUICK_CONNECT_EXPIRED)
     try:
-        with http_fetch.open_url(request, 6, refuse=_NoRedirect) as response:
-            body = response.read(MAX_RESPONSE + 1)
-        _cancel(cancel_event)
-        if len(body) > MAX_RESPONSE:
+        if ask('/QuickConnect/Enabled', refused=off) is not True:
+            raise ConnectionError(QUICK_CONNECT_OFF)
+        data = ask('/QuickConnect/Initiate', method='POST', refused=off)
+        secret, code = (data.get('Secret'), data.get('Code')) if isinstance(data, dict) else (None, None)
+        if not (isinstance(secret, str) and 0 < len(secret) <= 512 and secret.isascii() and secret.isalnum()
+                and isinstance(code, str) and 0 < len(code) <= 16 and code.isascii() and code.isalnum()
+                and code != secret):
             raise ConnectionError('Jellyfin returned an invalid sign-in response')
-        data = json.loads(body)
-    except urllib.error.HTTPError as error:
-        code = error.code
-        error.close()
-        if code in (401, 403):
-            raise ConnectionError('Jellyfin rejected sign-in; check your account and password') from None
-        raise ConnectionError('Jellyfin sign-in failed (HTTP ' + str(code) + ')') from None
-    except (OSError, ValueError, UnicodeError):
-        raise ConnectionError('Jellyfin sign-in could not complete; check the server and retry') from None
-    if not isinstance(data, dict) or not isinstance(data.get('User'), dict) or not isinstance(data['User'].get('Id'), str):
-        raise ConnectionError('Jellyfin returned an invalid sign-in response')
-    token = data.get('AccessToken')
-    if not isinstance(token, str) or not token or any(c in token for c in ('"', '\\')):
-        raise ConnectionError('Jellyfin returned an invalid sign-in response')
-    save_token('jellyfin', token)
-    save_connection('jellyfin', {'user_id': _id(data['User']['Id']), 'username': str(data['User'].get('Name', username))})
-    return {'signed_in': True}
+        if cancel.is_set():
+            raise ConnectionError(QUICK_CONNECT_CANCELLED)
+        deadline = time.monotonic() + wait_seconds
+        show_code(code)
+        while True:
+            if cancel.wait(max(0, min(poll_seconds, deadline - time.monotonic()))):
+                raise ConnectionError(QUICK_CONNECT_CANCELLED)
+            if time.monotonic() >= deadline:
+                raise ConnectionError(QUICK_CONNECT_EXPIRED)
+            state = ask('/QuickConnect/Connect', params={'secret': secret}, refused=gone)
+            if not isinstance(state, dict) or not isinstance(state.get('Authenticated'), bool):
+                raise ConnectionError('Jellyfin returned an invalid sign-in response')
+            if state['Authenticated']:
+                break
+        data = ask('/Users/AuthenticateWithQuickConnect', data={'Secret': secret}, refused=gone)
+        if config()['jellyfin']['endpoint'] != endpoint:
+            raise ConnectionError('Connection changed during the request; try again')
+        return _jellyfin_signed_in(data, cancel_event=cancel)
+    except ConnectionError:
+        if cancel.is_set():         # whatever a cancelled request answered, the reason is the cancel
+            raise ConnectionError(QUICK_CONNECT_CANCELLED) from None
+        raise
 
 
 def ma_players(cancel_event=None):
