@@ -549,6 +549,12 @@ def scenario_r(env, window, service):
     ok = own if RADIO_POLICY == 'link' else (told and not links)
     check('R2 public radio follows the media policy (OD2)', ok,
           'policy %s; links shown %r; words %r' % (RADIO_POLICY, links[:2], sorted(texts(env) - before)[:4]))
+    # Revision 2026-12-11 (implementer escalation on feat/phc 80230e8): O18S L1a ("the window says why in words") keeps
+    # its intent under D1, so the words are required here too, beside the radio's own link: a sentence that is not
+    # itself the link and says what the phone will play.
+    sentence = [t for t in new_sentences(env, before, r'(?i)radio|station|stream|address|link|directly') if '://' not in t]
+    check('R2b with the radio\'s own link, the window says in words what the phone will play',
+          RADIO_POLICY != 'link' or (own and bool(sentence)), sorted(texts(env) - before)[:4])
     sent = b' '.join(r['raw'] + r['path'].encode() for r in service.requests[count:]).lower()
     check('R3 the service is told nothing about the radio', found is not None and b'somafm' not in sent and b'groove' not in sent,
           sent[:300])

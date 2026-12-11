@@ -58,6 +58,8 @@ LA5 no station is saved on the desktop
 R0 a radio station plays (probe premise)
 R1 the phone control is there while the radio plays
 R2 public radio follows the media policy (OD2)
+# Added 2026-12-11 (escalation on feat/phc 80230e8): O18S L1a's intent, words beside the radio's own link.
+R2b with the radio's own link, the window says in words what the phone will play
 R3 the service is told nothing about the radio
 Y0 a YouTube video plays as the room's music (probe premise)
 Y1 the phone control is there and says in words, naming YouTube, why it stays here

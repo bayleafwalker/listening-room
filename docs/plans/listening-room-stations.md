@@ -329,3 +329,15 @@ No criterion and no bound is weakened. A product defect that the oracle's fake c
   `test_c07_the_library_is_asked_as_jellyfin_requires` (scenario `library auth`) checks the track list and the audio
   fetch separately, and that a listener hears the library. Every other product scenario plays a library station, so
   on main c506f3c (2.13.0) all of them fail until the service authenticates.
+
+### 2026-12-11, PHC acceptance author: how criterion 18 reads beside PHC (source: the PHC implementer's escalation)
+
+- Probe check H9 ("the window asked the service for nothing else") covers the interval from pressing "Continue on
+  phone" until its dialog is dismissed: while the dialog shows the link, the handoff is the window's only request.
+  The PHC outcome (`listening-room-phone-continuation.md`, criterion 18) adds Now's reading of `GET /desktop/handoff`
+  after the dialog closes; that is not a request "while handing off". The check is unchanged.
+- PHC supersedes H8 (its decision D2: a handoff is a move, so the desktop's music pauses) and L1b (its decision D1:
+  public radio shows its own public address and QR code). L1a stays: the radio dialog still says in words why the
+  radio is not streamed by the service. Decision 7 above and criterion 18's "the desktop's music keeps playing" are
+  superseded by PHC's D2; the implementation's documentation updates them (PHC criterion 16).
+
