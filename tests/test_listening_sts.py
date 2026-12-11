@@ -212,13 +212,13 @@ class Phone(unittest.TestCase):
                 'active': {'music': {'reference': current, 'station': definition, 'name': 'One'}},
                 'layers': {'music': {'status': 'Playing', 'item': 't1', 'position': 4.}}}
 
-    def test_an_album_or_playlist_station_is_handed_off_as_one_that_goes_on(self):
+    def test_a_song_album_or_playlist_station_is_handed_off_as_one_that_goes_on(self):
         import desktop_link
-        for kind in ('MusicAlbum', 'Playlist'):
+        for kind in ('Audio', 'MusicAlbum', 'Playlist'):
             body, _ = desktop_link.handoff_body(self.snapshot({'provider': 'jellyfin', 'id': 'a1', 'type': kind,
                                                                'name': 'Album'}))
             self.assertEqual(body['station']['generation'], {'kind': 'audiomuse'}, kind)
-        for kind in ('MusicGenre', 'Audio'):
+        for kind in ('MusicGenre', 'MusicArtist'):
             body, _ = desktop_link.handoff_body(self.snapshot({'provider': 'jellyfin', 'id': 'a1', 'type': kind,
                                                                'name': 'Ambient'}))
             self.assertEqual(body['station']['generation'], {'kind': 'collection'}, kind)
