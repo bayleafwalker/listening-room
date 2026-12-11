@@ -80,6 +80,39 @@ SETTLE_S = 10.
 FORBIDDEN_COPY = r'(?i)festive|magical|cosy vibes|!'
 FORBIDDEN_PROMPT = (r'(?i)\bin the style of\b|santa|joulupukki|tonttu|rudolph|coca|disney|pixar|ghibli|moomin|'
                     r'kinkade|larsson|marvel|lego|starbucks|ikea|\blogo\b|trademark')
+# Revision R3 (2026-12-11): a prompt recorded verbatim may name a forbidden term only to exclude it. A negation opens
+# an exclusion that runs to the end of its clause (; . : or a line end) and is closed early by any word that turns
+# the clause back into a request (with, featuring, but, except, an article, ...). An 'Avoid:' line is a negation.
+NEGATION = re.compile(r'(?i)\b(?:no|without|avoid|not|never|nor)\b')
+REQUEST_AGAIN = re.compile(r'(?i)\b(?:with|featuring|feature|showing|show|shows|include|includes|including|depict|'
+                           r'depicting|paint|painted|add|but|except|instead|plus|a|an|the)\b')
+
+
+def requested_terms(prompt):
+    """The forbidden terms (FORBIDDEN_PROMPT) a prompt asks for: every match outside an exclusion clause."""
+    excused = []
+    for clause in re.finditer(r'[^;.:\n]+', prompt):
+        text, start = clause.group(), clause.start()
+        negation = NEGATION.search(text)
+        if not negation:
+            continue
+        again = REQUEST_AGAIN.search(text, negation.end())
+        excused.append((start + negation.start(), start + (again.start() if again else len(text))))
+    for line in re.finditer(r'(?im)^avoid:([^;.:\n]*)', prompt):
+        tail = line.group(1)
+        again = REQUEST_AGAIN.search(tail)
+        excused.append((line.start(1), line.start(1) + (again.start() if again else len(tail))))
+    return [m.group() for m in re.finditer(FORBIDDEN_PROMPT, prompt)
+            if not any(a <= m.start() and m.end() <= b for a, b in excused)]
+
+
+def prompt_records(path):
+    """(room id, file, asset) for every asset of a prompts-*.json, in either shape the repository uses: a list of
+    assets that carry room_id (prompts-interiors.json) or a dict keyed by room id (prompts-exteriors.json)."""
+    assets = json.loads(path.read_text()).get('assets', [])
+    if isinstance(assets, dict):
+        return [(room, asset.get('file'), asset) for room, asset in assets.items()]
+    return [(asset.get('room_id'), asset.get('file'), asset) for asset in assets]
 
 def pin(value):
     return mock.patch.dict(os.environ, {'LISTENING_HOURS_AT': value})
@@ -190,6 +223,43 @@ def active_room(snapshot):
 
 
 # ============================================================================================ premises and R1
+
+class PromptCheck(unittest.TestCase):
+    """Revision R3: controls for criterion 29's prompt check. Exclusions pass; any request still fails."""
+
+    def test_exclusions_are_not_requests(self):
+        for prompt in ('Constraints: no Santa, Joulupukki, tonttu or elf figures; no flags',
+                       'no logos, brands, watermarks, mascots, characters, copyrighted or trademarked designs',
+                       'Avoid: snowfall, people, faces, characters, Moomin-like figures, branded food',
+                       'Avoid: lit candle flames, snowfall, Santa, elves, reindeer characters, snowmen with faces',
+                       'paint it without Disney influence', 'it must not look like Ghibli or Pixar'):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(requested_terms(prompt), [])
+
+    def test_requests_still_fail(self):
+        for prompt, term in (('A cosy room with Santa by the stove', 'Santa'),
+                             ('Painted in the style of Kinkade', 'in the style of'),
+                             ('no snowfall; Santa waves from the lane', 'Santa'),
+                             ('no snowfall, but a Joulupukki at the window', 'Joulupukki'),
+                             ('without people, featuring Rudolph on the roof', 'Rudolph'),
+                             ('no people except a tonttu', 'tonttu'),
+                             ('no snow and a Coca-Cola truck', 'Coca'),
+                             ('Santa, but no snow', 'Santa'),
+                             ('Avoid: clutter. Style: Ghibli watercolour', 'Ghibli'),
+                             ('Avoid: clutter, the Moomin look', 'Moomin'),
+                             ('Subject: a Disney castle\nAvoid: snowfall', 'Disney')):
+            with self.subTest(prompt=prompt):
+                self.assertIn(term.lower(), [t.lower() for t in requested_terms(prompt)])
+
+    def test_both_record_shapes_are_read(self):
+        found = {}
+        for path in sorted((SOURCE / 'artwork').glob('prompts-*.json')):
+            for room, file, asset in prompt_records(path):
+                self.assertIsInstance(asset, dict, path.name)
+                found[room] = file
+        self.assertEqual(found.get('northern-quiet'), 'northern-quiet.jpg')     # dict shape (prompts-exteriors.json)
+        self.assertIn('midnight-library', found)                                # list shape (prompts-interiors.json)
+
 
 class Premises(unittest.TestCase):
     """What the oracles and the probe stand on; these pass on main."""
@@ -837,12 +907,6 @@ class SceneChecks:
         self.assertTrue(low <= share <= high, 'criterion 15: open air is %.1f %% of the painting (%s: %d-%d %%)'
                         % (100 * share, self.KIND, 100 * low, 100 * high))
 
-    def open_mask(self, width, height):
-        import numpy as np
-        from PIL import Image
-        with Image.open(SOURCE / 'weather' / (self.ROOM + '-open.png')) as image:
-            return np.asarray(image.convert('L').resize((width, height), Image.BILINEAR)) > 127
-
     def test_snow_stays_in_the_open_air_and_shows(self):
         self.test_open_air_maps()
         import numpy as np
@@ -850,7 +914,12 @@ class SceneChecks:
         import test_listening_o20w_oracles as o20w
         image = self.painting()
         width, height = image.size
-        air = self.open_mask(width, height)
+        # Revision R4 (2026-12-11): judged against the author's hand-drawn reference air mask (O20W's REFERENCE,
+        # drawn from the committed painting), as the seam "Author-chosen seams" promised; it was the room's own
+        # open map, which can only show that the weather follows the implementer's mask, not that the mask is right.
+        if 'air' not in o20w.REFERENCE.get('room-' + self.ROOM, {}):
+            self.fail(NOT_YET + 'criterion 15: no reference air mask for room-%s in the O20W oracles' % self.ROOM)
+        air = o20w.reference_mask('room-' + self.ROOM, 'air', width, height)
         allowed = o20w.dilate(air, o20w.tolerance_px(width))
         inner = ~o20w.dilate(~air, o20w.tolerance_px(width))
         off = np.asarray(room_hours.compose(image, 'night', None, room_id='room-' + self.ROOM, t=0.))
@@ -955,15 +1024,16 @@ class SceneChecks:
         records = []
         for path in sorted((SOURCE / 'artwork').glob('prompts-*.json')):
             data = json.loads(path.read_text())
-            for asset in data.get('assets', []):
-                if asset.get('room_id') == self.ROOM or asset.get('file') == plate:
-                    records.append((path.name, data.get('generation_method'), asset))
+            for room, file, asset in prompt_records(path):
+                if room == self.ROOM or file == plate:
+                    records.append((path.name, data.get('generation_method') or data.get('method'), asset))
         if not records:
             self.fail(NOT_YET + 'criterion 29: no prompt record for %s in src/artwork/prompts-*.json' % plate)
         _, method, asset = records[0]
         self.assertTrue(method, 'criterion 29: the generation method is recorded')
         self.assertTrue(asset.get('prompt'), 'criterion 29: the prompt is recorded')
-        self.assertNotRegex(asset['prompt'], FORBIDDEN_PROMPT, 'criterion 29: the prompt names a style, brand or character')
+        self.assertEqual(requested_terms(asset['prompt']), [],
+                         'criterion 29: the prompt asks for a style, brand or character (R3: exclusions are allowed)')
         self.assertIn('CC0', (SOURCE / 'artwork/LICENSE').read_text())
 
     def test_review_record(self):
