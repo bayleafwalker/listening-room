@@ -296,4 +296,8 @@ weakened.
   from a fresh state, so the first-launch doorway (O16R, v2.11.0) opens over Listen; typing is ignored while a dialog
   is shown and closing the doorway records its dismissal. With the doorway disabled in a scratch copy of main both
   pass. Recorded as known failures in `tests/probes/expected/o3.checks` with this reason; the check texts are unchanged.
+- 2026-12-11, superseding the previous entry (source: coordinator review of escalation 3). Known failures would hide
+  the coverage of typing-to-search, so 1b and 1g are live again: the o3 probe now starts past the first launch, with
+  `arrival.json` recording the doorway dismissed (the record o6_env seeds), because the suite's premise predates
+  O16R's doorway. App code is unchanged; the `!` marks are dropped and the check texts are unchanged.
 

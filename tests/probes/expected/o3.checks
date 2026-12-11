@@ -10,20 +10,17 @@
 # ambience, Open elsewhere, so the original fails by design once it lands (it passes on main e45d947); 5-sheet-R1 guards
 # the same intent with the new order. The other link kinds' sheets are unchanged.
 1a Listen is the page shown after Ctrl+2
-# KNOWN FAILURE (acceptance author, STS, 2026-12-11): 1b and 1g fail on v2.14.0 (f57355c) and on main f3317c0 alike, run
-# alone; every o3 run kept since 2026-12-07 shows the same. Not a regression and not load: the first-launch doorway (O16R,
-# ebf3b0b, in v2.11.0+) opens over Listen in the suite's fresh state, the Listen page rightly ignores typing while a dialog
-# is shown (1b: ''), and closing it records arrival.resolve "dismissed" (1g). With consider_doorway disabled in a scratch
-# copy of main both pass ('amb'; no commands). The probe's premise (no first-run dialog) is what is out of date; the
-# doorway itself is guarded by the O16R suites.
-!1b typing without focus lands in the search entry
+# R-sts1 (acceptance author, STS, 2026-12-11): 1b and 1g failed on v2.14.0 and main because O16R's first-launch doorway
+# (v2.11.0) opened over Listen in the suite's fresh state. The probe now starts past the first launch (arrival.json
+# records the doorway dismissed, as o6_env seeds it), so 1b and 1g are live checks again.
+1b typing without focus lands in the search entry
 1c a pasted public URL shows up as a link result
 1d Open link… presents a sheet
 1e Ctrl+L opens an Add a link dialog
 1f launch with listening-room://open?url=https%3A%2F%2F opens the link sheet, nothing playing
 1f launch with https://www.youtube.com/watch?v=dQw4w9Wg opens the link sheet, nothing playing
 1f launch with https://www.youtube.com/watch?v=dQw4w9Wg opens the link sheet, nothing playing
-!1g typing, every scope chip, search results, station pages, History, row menus, link results, sheets opened and cancelled, paste/drop and launch URIs started or changed nothing
+1g typing, every scope chip, search results, station pages, History, row menus, link results, sheets opened and cancelled, paste/drop and launch URIs started or changed nothing
 1h no real network request was attempted by fixtures-only browsing
 2a station Tune in sends exactly station.start for that id
 2b Your stations scope lists rows with a menu
