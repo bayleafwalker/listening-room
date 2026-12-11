@@ -26,6 +26,27 @@ All notable changes are recorded here. The format follows
   the lane and the sky. 181.FM Christmas Soundtracks plays until Epiphany and Yle Klassinen after it, when it
   stays on as a winter room; a soft forest-wind bed and a sparse bell score of its own. 181.FM Christmas
   Soundtracks and Christmas Classics are new in Listen.
+- New station opens on shelves to start from without typing (STS): what you have been playing (recent library
+  plays, also those recorded by 2.14.0, and the artists you gave "More like this"), your own playlists, the mixes
+  AudioMuse saved to Jellyfin (shown without `_automatic`/`_instant`, even when AudioMuse is not connected), a genre
+  and an artist. Each shelf offers a few choices with artwork, says in words when it has nothing to offer, when
+  Jellyfin is not connected or when it does not answer, and stops loading when the dialog closes. Search, a stream
+  link and the built-in radio stay one press away.
+- A Jellyfin genre or artist can be a station: it plays Jellyfin's Instant Mix of it.
+- Listen > Library offers **Start a station** beside each item: it plays at once as an unsaved run; Save as station
+  keeps it.
+- Your stations shows Rename and Delete beside each station, and every station card has a menu with both. Delete
+  asks first and offers Undo, which brings the station back in its place with what it learned.
+
+### Changed
+- Create station also starts the new station.
+- No station ends after its own tracks: a station from a song, an album or a playlist goes on with related music,
+  AudioMuse's similar tracks when AudioMuse answers, else Jellyfin's Instant Mix, asked for while the last known
+  track plays (never before the first one) and again from the latest track whenever it runs out. The "Keep adding
+  similar tracks" option is gone.
+- "Save as station" is no longer offered for a station that is already saved.
+- On the phone, a genre or artist station plays its Instant Mix, and an album or playlist station goes on with
+  similar music as it does here.
 
 ### Fixed
 - At 360 px Rooms no longer lays out wider than the window: "Find me a room" and "Surprise me" now flow after the
@@ -34,6 +55,26 @@ All notable changes are recorded here. The format follows
 ## [2.15.0] - 2026-12-11
 
 ### Added
+- Phone continuation (PHC). A station handed to the phone keeps playing similar music instead of going silent when
+  its listed tracks run out, and the desktop shows and controls the phone stream.
+  - On the service, a station whose generation is *Keep adding similar tracks (AudioMuse)* (and library music
+    handed over without a station) continues after its last listed track: AudioMuse-AI's similar tracks first
+    (`AUDIOMUSE_URL`, with `AUDIOMUSE_TOKEN` sent as a bearer when set), each confirmed in the Jellyfin library as
+    audio before it airs, then Jellyfin's Instant Mix when AudioMuse is not set, fails or finds nothing new. No
+    track repeats within 40 aired tracks. When nothing new is found the station ends with a stated reason; a
+    collection station set to stop ends after its last track and says so.
+  - `GET /desktop/handoff` (the phone stream's state, with its listener count) and `POST /desktop/handoff/next`,
+    for the desktop token's own handoff only.
+  - On Now, *Continue on phone* is there whenever something plays. Library music started from Listen goes as a
+    generated station of what plays (nothing is saved); public radio goes by its own public address (no service,
+    no token); YouTube, Twitch and private streams say why they stay here.
+  - A handoff is a move: the desktop's music pauses and the room stays; *Also keep playing here* keeps it playing.
+    Now then says *Playing on phone* with the station, the track and how many listen, offers *Next* and *Stop*
+    (for everyone listening) and *Bring back here*, and says in words when the stream ends or the service cannot
+    be reached.
+  - A station that played its last track on the desktop says it ended and why (no longer "Music couldn't start"),
+    and *Continue on phone* resumes it there: a generated station after its last track, a collection station from
+    its start.
 - Jellyfin Quick Connect sign-in, for accounts that sign in through SSO and so have no Jellyfin password (JQC).
   Preferences > Connections > Jellyfin > **Get a code** shows a short code and where to enter it in Jellyfin
   (your profile > Quick Connect). The app waits for up to five minutes without blocking the window; Cancel, leaving

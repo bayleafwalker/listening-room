@@ -1387,7 +1387,19 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         tune = Gtk.Button(label='Tune in', valign=Gtk.Align.CENTER)
         tune.connect('clicked', lambda b, *_: self.pressed(b, lambda: self.tune_station(station)))
         card.append(tune)
+        card.append(self.menu_button(next_station.name(station), self.station_menu(station)))
         return card
+
+    def station_menu(self, station):
+        """What a saved station's menu offers, wherever it is listed: managing it is never further than this."""
+        menu = [('Open station…', lambda: self.show_station(station)),
+                ('Rename…', lambda: self.rename_dialog(station)),
+                ('Delete…', lambda: self.delete_dialog(station)),
+                ('Play as ambience', lambda: self.station_ambience_action(station))]
+        url = next_station.first_source(station).get('url')
+        if hub.valid_url(url or ''):
+            menu.append(('Open elsewhere', lambda: self.open_external(url)))
+        return menu
 
     def new_station_button(self):
         button = Gtk.Button()
@@ -1466,6 +1478,19 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
             button = Gtk.Button(label=action_label, valign=Gtk.Align.CENTER)
             button.connect('clicked', lambda b, *_: self.pressed(b, callback))
             box.append(button)
+        if entry.get('start') and self.mode != 'ambience':
+            start_label, start = entry['start']
+            button = Gtk.Button(label=start_label, valign=Gtk.Align.CENTER)
+            button.add_css_class('flat')
+            name_it(button, start_label + ' from ' + (entry.get('name') or 'this item'), start_label + ' from this')
+            button.connect('clicked', lambda b, *_: self.pressed(b, start))
+            box.append(button)
+        for icon, name, tooltip, callback in entry.get('tools') or []:
+            button = Gtk.Button(icon_name=icon, valign=Gtk.Align.CENTER)
+            button.add_css_class('flat')
+            name_it(button, name, tooltip)
+            button.connect('clicked', lambda _b, run=callback: run())
+            box.append(button)
         if entry.get('watch') and self.mode != 'ambience':
             box.append(self.watch_button(entry))
         if menu and len(menu) == 1:
@@ -1517,16 +1542,16 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         for station in self.snapshot.get('stations') or []:
             if not isinstance(station, dict):
                 continue
-            menu = [('Play as ambience', lambda station=station: self.station_ambience_action(station)),
-                    ('Open station…', lambda station=station: self.show_station(station)),
-                    ('Delete…', lambda station=station: self.delete_dialog(station))]
-            url = next_station.first_source(station).get('url')
-            if hub.valid_url(url or ''):
-                menu.append(('Open elsewhere', lambda url=url: self.open_external(url)))
-            entries.append({'kind': 'station', 'name': next_station.name(station),
+            name = next_station.name(station)
+            entries.append({'kind': 'station', 'name': name,
                             'detail': next_station.descriptor(station), 'keywords': next_station.origin(station),
                             'action': ('Tune in', lambda station=station: self.tune_station(station)),
-                            'menu': menu, 'ambience': lambda station=station: self.station_ambience_action(station)})
+                            'tools': [('document-edit-symbolic', 'Rename ' + name, 'Rename station',
+                                       lambda station=station: self.rename_dialog(station)),
+                                      ('user-trash-symbolic', 'Delete ' + name, 'Delete station',
+                                       lambda station=station: self.delete_dialog(station))],
+                            'menu': self.station_menu(station),
+                            'ambience': lambda station=station: self.station_ambience_action(station)})
         return entries
 
     def radio_entries(self):
@@ -1559,8 +1584,9 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         for item in self.library:
             if not isinstance(item, dict):
                 continue
-            menu = [('Play as ambience', lambda item=item: self.play_ambience(item)),
-                    ('Save as station', lambda item=item: self.save_as_station(item))]
+            menu = [('Play as ambience', lambda item=item: self.play_ambience(item))]
+            if saved_twin(next_station.station_from_source(item), self.saved_stations()) is None:
+                menu.append(('Save as station', lambda item=item: self.save_as_station(item)))
             if item.get('type') == 'Audio':
                 if (self.snapshot.get('station') or {}).get('explanation') is not None:
                     menu.insert(0, ('Play next', lambda item=item: self.play_next(item)))
@@ -1576,6 +1602,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
                             'keywords': ' '.join([str(item.get('artist') or '')] + [str(x) for x in item.get('genres') or []]),
                             'item': item,
                             'action': ('Play', lambda item=item: self.tune_library(item)), 'menu': menu,
+                            'start': ('Start a station', lambda item=item: self.start_station_from(item)),
                             'ambience': lambda item=item: self.play_ambience(item)})
         return entries
 
@@ -1739,6 +1766,8 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         and offered to open; a new one is saved beside the others, and only then can Undo remove it."""
         if isinstance(item, dict) and item.get('sources'):
             station = dict(item)
+            if station_engine.is_run(station):
+                station['id'] = None            # an unsaved run is saved as a station of its own
         else:
             station = next_station.station_from_source(item)
         stations = self.saved_stations()
@@ -1808,11 +1837,19 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         return configured('audiomuse')
 
     def new_station_saved(self, result):
+        """Create station saved it: it starts playing at once (STS criterion 16), and Now shows it by its name."""
         station = (result or {}).get('station')
         if not isinstance(station, dict):
             return
         self.window.toast('Saved ' + next_station.name(station))
-        self.show_station(station)
+        self.tune_station(station)
+
+    def start_station_from(self, item):
+        """Start a station from a library item without saving it (STS decision 4): an unsaved run that goes on with
+        related music; Save as station keeps it."""
+        station = station_engine.beside(next_station.new_station(item.get('name'), item, {}), self.saved_stations())
+        station['id'] = station_engine.run_identity()
+        return self.window.start('station.start', {'station': station}, next_station.name(station))
 
     # ---- station detail ----------------------------------------------------
 
@@ -2258,8 +2295,9 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.refresh_station()
         return False
 
-    def rename_dialog(self):
-        station = self.station
+    def rename_dialog(self, station=None):
+        listed = station is not None       # renamed from a list or a card, not on its own page
+        station = station if listed else self.station
         if not isinstance(station, dict) or self.window.get_visible_dialog() is not None:
             return
         dialog = Adw.AlertDialog(heading='Rename station')
@@ -2274,8 +2312,14 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
 
         def answered(_dialog, response):
             name = entry.get_text().strip()
-            current = self.station
+            current = self.station if not listed or self.station_id == station.get('id') else station
             if response != 'rename' or not name or not isinstance(current, dict) or name == next_station.name(current):
+                return
+            if listed and self.station_id != station.get('id'):
+                self.window.command('station.save', {'station': dict(current, name=name)},
+                                    done=lambda _result: self.window.toast(
+                                        next_station.toast_text('name', name), 'Undo',
+                                        lambda: self.window.command('station.save', {'station': current})))
                 return
             self.save_station(dict(current, name=name), toast=next_station.toast_text('name', name),
                               undo=next_station.undo_of(current, 'name'))
@@ -2304,8 +2348,11 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
             if response != 'delete':
                 return
 
-            def deleted(_result):
-                self.window.toast('Deleted ' + name)
+            def deleted(result):
+                restore = (result or {}).get('restore') if isinstance(result, dict) else None
+                # Undo brings it back as it was: in its place in the list, with what it learned.
+                self.window.toast('Deleted ' + name, 'Undo', lambda: self.window.command(
+                    'station.restore', restore) if isinstance(restore, dict) else self.window.command('station.save', {'station': station}))
                 if self.station_id == station.get('id'):
                     self.station = self.station_id = None
                     self.show_index()
@@ -2361,14 +2408,16 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     def history_entry(self, row):
         entry = {'kind': 'history', 'name': row['name'], 'detail': row['detail']}
         save = ('Save as station', lambda row=row: self.save_as_station(row['station']))
-        menu = [save]
+        saved = any(station.get('id') == row.get('station_id') for station in self.saved_stations())
+        menu = [] if saved else [save]       # a saved station is never offered to be saved again
         if row['action'] == 'replay':
             entry['action'] = ('Replay', lambda row=row: self.replay_history(row))
-        elif any(station.get('id') == row.get('station_id') for station in self.saved_stations()):
+        elif saved:
             entry['action'] = ('Tune in', lambda row=row: self.tune_history(row))
         else:
-            # The station was deleted since: tuning in could only fail, so the row offers to save it again.
-            entry['detail'] = row['detail'] + ' · station deleted'
+            # The station was deleted since (or never saved): tuning in could only fail, so the row offers to save it.
+            entry['detail'] = row['detail'] + (' · not saved' if station_engine.is_run(row.get('station'))
+                                               else ' · station deleted')
             entry['action'], menu = save, []
         url = next_station.first_source(row['station']).get('url')
         if hub.valid_url(url or ''):

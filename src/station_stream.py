@@ -19,6 +19,12 @@ other source is skipped and listed with its reason. Library audio is fetched wit
 credentials (JELLYFIN_URL, JELLYFIN_TOKEN, JELLYFIN_USER_ID) into a private temporary file, so the token never
 reaches a command line, and nothing but Jellyfin's API is ever requested, for well-formed item ids only.
 
+A station whose generation is `audiomuse` does not end when its listed tracks run out (PHC): while its last
+track plays, the service asks AudioMuse (AUDIOMUSE_URL, optional bearer AUDIOMUSE_TOKEN) for tracks similar to it,
+airs only those the library confirms as Audio items, and falls back to Jellyfin's Instant Mix of that track; what
+aired in the last REPEAT_WINDOW tracks never comes again. When neither finds anything new, the station ends with
+the reason in words. A stop always wins over a continuation in flight: a late answer airs nothing.
+
 The presenter speaks only when the station enables it and the service has its two endpoints, both OpenAI-compatible
 like the desktop's: PRESENTER_LLM_URL and PRESENTER_VOICE_URL (optional bearers in PRESENTER_LLM_TOKEN and
 PRESENTER_VOICE_TOKEN). Without them the programme is music in both variants, and the status says why.
@@ -36,6 +42,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -63,6 +70,12 @@ START_SECONDS = 12                           # a start (listing and first track)
 RETRY_SECONDS = 2                            # after a track that cannot be fetched
 ITEM_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')      # a Jellyfin item id; never a path
 STATION_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}')
+SIMILAR_N = 100                              # the most suggestions one AudioMuse request asks for
+MIX_LIMIT = 200                              # the most items one Instant Mix (or any library listing) asks for
+SIMILAR_SECONDS = 8                          # AudioMuse is given up after this; Instant Mix then carries on
+LOOKUP_SECONDS = 8                           # each library lookup of a continuation
+MAX_SIMILAR_BYTES = 4 * 1024 * 1024
+REPEAT_WINDOW = station_engine.MAX_RECENT     # no track airs twice within this many aired tracks
 LIBRARY_REASON = 'it may not leave this machine: only the owner\'s library reaches a station stream (Decision 4)'
 # The bed of a presenter slot: quiet low-passed noise that breathes slowly, the same in both variants (fixed seed).
 # It reaches 500 Hz so that a phone's speaker carries it, and stays below the range that makes speech clear.
@@ -118,11 +131,13 @@ class Library:
         return urllib.request.Request(url, headers=jellyfin_headers(self.token))
 
     def tracks(self, reference, timeout=8):
-        """The Audio items a library reference stands for: itself, an album's tracks or a playlist's."""
-        import online_services
+        """The Audio items a library reference stands for: itself, an album's tracks or a playlist's, or a genre's or
+        an artist's Instant Mix (as the desktop plays it)."""
         identity, kind = item_id(reference.get('id')), reference.get('type')
         fields = {'UserId': self.user, 'Limit': 200, 'Fields': 'Genres,Tags,RunTimeTicks', 'EnableUserData': 'true',
                   'EnableTotalRecordCount': 'false'}
+        if kind in station_engine.MIX_TYPES:
+            return self.instant_mix(identity, timeout)
         if kind == 'Audio':
             request = self._request('/Items', dict(fields, Ids=identity))
         elif kind == 'Playlist':
@@ -130,6 +145,11 @@ class Library:
         else:
             request = self._request('/Items', dict(fields, ParentId=identity, Recursive='true', IncludeItemTypes='Audio',
                                                    SortBy='ParentIndexNumber,IndexNumber,SortName'))
+        return self._audio(request, timeout, {identity} if kind == 'Audio' else None)
+
+    def _audio(self, request, timeout, wanted=None):
+        """The Audio items of a library answer (`{Items: [...]}`), those in `wanted` alone when it is given."""
+        import online_services
         try:
             rows = http_fetch.fetch_json(request, timeout, 8 * 1024 * 1024, direct=True)['Items']
             if not isinstance(rows, list):
@@ -139,10 +159,10 @@ class Library:
                 error.close()
             raise StreamError('the library cannot be reached; try again later') from None
         result = []
-        for row in rows[:200]:
+        for row in rows[:MIX_LIMIT]:
             if not isinstance(row, dict) or row.get('Type') != 'Audio' or not ITEM_ID.fullmatch(str(row.get('Id'))):
                 continue
-            if kind == 'Audio' and row['Id'] != identity:
+            if wanted is not None and row['Id'] not in wanted:
                 continue
             try:
                 item = online_services._jf_item(row)
@@ -151,6 +171,26 @@ class Library:
             if item:
                 result.append(item)
         return result
+
+    def verify(self, identities, timeout=8):
+        """The Audio items of the library among `identities` (well-formed item ids only), in their order. What the
+        library does not confirm as audio is left out: a suggestion from elsewhere airs only through here."""
+        wanted = [identity for identity in dict.fromkeys(identities) if isinstance(identity, str)
+                  and ITEM_ID.fullmatch(identity)][:SIMILAR_N]
+        if not wanted:
+            return []
+        request = self._request('/Items', {'UserId': self.user, 'Ids': ','.join(wanted), 'IncludeItemTypes': 'Audio',
+                                           'Recursive': 'true', 'Fields': 'Genres,Tags,RunTimeTicks',
+                                           'EnableUserData': 'true', 'EnableTotalRecordCount': 'false'})
+        found = {item['id']: item for item in self._audio(request, timeout, set(wanted))}
+        return [found[identity] for identity in wanted if identity in found]
+
+    def instant_mix(self, identity, timeout=8):
+        """Jellyfin's Instant Mix of one aired track: the track itself first, then audio of its genres."""
+        request = self._request('/Items/' + item_id(identity) + '/InstantMix',
+                                {'UserId': self.user, 'Limit': MIX_LIMIT, 'Fields': 'Genres,Tags,RunTimeTicks',
+                                 'EnableUserData': 'true'})
+        return self._audio(request, timeout)
 
     def fetch(self, identity, path, cancelled=lambda: False, timeout=30):
         """Download one track to `path`. False when it cannot be had (never raises for the network; a response cut
@@ -173,6 +213,56 @@ class Library:
             if hasattr(error, 'close'):
                 error.close()
             return False
+
+
+# ================================================================================================ similar music
+
+class Similar:
+    """AudioMuse-AI (v0.8.8's `GET /api/similar_tracks`): item ids of tracks similar to one the library holds. Read
+    from AUDIOMUSE_URL, with AUDIOMUSE_TOKEN as a bearer when a proxy in front of it wants one. A hint only: what it
+    names airs after the library confirmed it (`Library.verify`)."""
+
+    def __init__(self, environ=None):
+        environ = os.environ if environ is None else environ
+        self.base = environ.get('AUDIOMUSE_URL', '').strip().rstrip('/')
+        self.token = environ.get('AUDIOMUSE_TOKEN', '').strip()
+
+    def configured(self):
+        return self.base.startswith(('http://', 'https://'))
+
+    def similar(self, identity, timeout=SIMILAR_SECONDS):
+        """Ids AudioMuse calls similar to `identity`, most similar first. Raises StreamError, in words that name
+        AudioMuse and never carry its address or token."""
+        url = self.base + '/api/similar_tracks?' + urllib.parse.urlencode({'item_id': item_id(identity), 'n': SIMILAR_N})
+        headers = {'Accept': 'application/json', 'User-Agent': 'listening-mcp'}
+        if self.token:
+            headers['Authorization'] = 'Bearer ' + self.token
+        try:
+            answer = http_fetch.fetch_json(urllib.request.Request(url, headers=headers), timeout, MAX_SIMILAR_BYTES,
+                                           direct=True)
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code == 404:
+                raise StreamError('AudioMuse found no similar tracks (it does not know the track or has nothing '
+                                  'similar)') from None
+            raise StreamError('AudioMuse could not suggest similar tracks (it answered HTTP %d)' % error.code) from None
+        except http_fetch.TooLarge:
+            raise StreamError('AudioMuse answered with more than %d MiB' % (MAX_SIMILAR_BYTES // 1048576)) from None
+        except ValueError:
+            raise StreamError('AudioMuse answered something that is not a list of tracks') from None
+        except (OSError, http.client.HTTPException) as error:
+            if hasattr(error, 'close'):
+                error.close()
+            reason = getattr(error, 'reason', error)
+            if isinstance(reason, TimeoutError) or isinstance(error, TimeoutError):
+                raise StreamError('AudioMuse did not answer within %d s' % timeout) from None
+            raise StreamError('AudioMuse could not be reached') from None
+        if isinstance(answer, dict):
+            answer = answer.get('results')
+        if not isinstance(answer, list):
+            raise StreamError('AudioMuse answered something that is not a list of tracks')
+        return [row['item_id'] for row in answer if isinstance(row, dict) and isinstance(row.get('item_id'), str)
+                and ITEM_ID.fullmatch(row['item_id'])]
 
 
 # ================================================================================================ the presenter
@@ -340,12 +430,19 @@ WAITING = object()
 
 
 class Stream:
-    def __init__(self, key, station, tracks, skipped, library, idle_seconds=IDLE_SECONDS, on_stop=None, seed=None):
+    def __init__(self, key, station, tracks, skipped, library, idle_seconds=IDLE_SECONDS, on_stop=None, seed=None,
+                 similar=None):
         self.key, self.library, self.idle_seconds, self.on_stop = key, library, idle_seconds, on_stop
+        self.similar = similar or Similar({})
         self.station = station_engine.normalize(station)
         self.name = self.station['name']
         self.skipped = skipped
-        self.program = station_engine.Program(self.station, tracks, seed=seed)
+        # A generated station goes on with similar music when its listed tracks run out, whatever its end policy
+        # (PHC decision D1); its programme therefore never repeats the listed tracks on its own.
+        self.generated = self.station['generation']['kind'] == 'audiomuse'
+        self.program = station_engine.Program(dict(self.station, end_policy='stop') if self.generated else self.station,
+                                              tracks, seed=seed)
+        self.end_reason = None
         self.directory = Path(tempfile.mkdtemp(prefix='listening-station-'))
         self.voice = Voice(self.directory)
         self.variants = {name: Variant(name) for name in VARIANTS}
@@ -390,12 +487,16 @@ class Stream:
                     self.program.play_next(handed)
             except ValueError:
                 handed = None
-        first = None
+        first, continued = None, False
         for _ in range(START_ATTEMPTS):
             left = deadline - time.monotonic()
             if left <= 0:
                 raise StreamError('the library answered too slowly to start the station within %d s' % START_SECONDS)
             track = self.program.next()
+            if track is None and self.generated and not continued:
+                # A handoff of a station that already ended (its last track at or past its end) resumes after it.
+                continued = True
+                track = self.program.next() if self._continue(deadline) else None
             if track is None:
                 break
             entry = self._fetched(track, lambda: time.monotonic() > deadline, max(1., left))
@@ -413,7 +514,7 @@ class Stream:
         if first is None:
             if time.monotonic() > deadline:
                 raise StreamError('the library answered too slowly to start the station within %d s' % START_SECONDS)
-            raise StreamError('no track of this station could be fetched from the library')
+            raise StreamError(self.end_reason or 'no track of this station could be fetched from the library')
         try:
             for variant in self.variants.values():
                 variant.process = subprocess.Popen(
@@ -555,6 +656,90 @@ class Stream:
                 listener.push(frames, limit)
         self.stop('the %s encoder ended' % variant.name)
 
+    # ------------------------------------------------------------------------------------------- continuation
+
+    def _bounded(self, work, seconds):
+        """`work()` in a thread, given up after `seconds` or as soon as the station stops: (done, value or error).
+        A late answer is dropped where it lands, so a stop always wins over a continuation in flight."""
+        box = {}
+        done = threading.Event()
+
+        def run():
+            try:
+                box['value'] = work()
+            except Exception as error:             # noqa: BLE001  (handed to the caller, which says why)
+                box['error'] = error
+            done.set()
+        threading.Thread(target=run, name='station-continuation', daemon=True).start()
+        until = time.monotonic() + seconds
+        while not done.is_set() and not self.stopped.is_set() and time.monotonic() < until:
+            done.wait(.1)
+        if not done.is_set():
+            return False, None
+        return True, box.get('error', box.get('value'))
+
+    def _note(self, problem):
+        if problem not in self.problems:
+            self.problems.append(problem)
+
+    def _continue(self, deadline=None):
+        """Add similar music after the station's last track: AudioMuse's suggestions of the latest track, confirmed
+        by the library, or else Jellyfin's Instant Mix of it, leaving out what aired in the last REPEAT_WINDOW
+        tracks. True when something new was added; otherwise `end_reason` says why in words."""
+        def left(bound):
+            return bound if deadline is None else max(.5, min(bound, deadline - time.monotonic()))
+        recent = [track.get('id') for track in self.program.recent]
+        if not recent:
+            self.end_reason = 'similar music could not be found: no track has aired yet to start from'
+            return False
+        seed, aired, why, found = recent[-1], set(recent), [], []
+        if self.similar.configured():
+            done, answer = self._bounded(lambda: self.similar.similar(seed, left(SIMILAR_SECONDS)), left(SIMILAR_SECONDS))
+            if self.stopped.is_set():
+                return False
+            if not done:
+                answer = StreamError('AudioMuse did not answer within %d s' % SIMILAR_SECONDS)
+            if isinstance(answer, Exception):
+                said = str(answer) if isinstance(answer, StreamError) else 'AudioMuse failed (%s)' % type(answer).__name__
+                why.append(said)
+                self._note('%s; Instant Mix carries on' % said)
+            else:
+                fresh = [identity for identity in answer if identity not in aired]
+                said = 'AudioMuse suggested nothing new that the library holds as audio'
+                if fresh:
+                    done, answer = self._bounded(lambda: self.library.verify(fresh, left(LOOKUP_SECONDS)),
+                                                 left(LOOKUP_SECONDS))
+                    if self.stopped.is_set():
+                        return False
+                    found = answer if done and isinstance(answer, list) else []
+                    if not (done and isinstance(answer, list)):
+                        said = ('the library could not confirm AudioMuse\'s suggestions (%s)'
+                                % ('it did not answer within %d s' % LOOKUP_SECONDS if not done else
+                                   str(answer) if isinstance(answer, StreamError) else type(answer).__name__))
+                if not found:
+                    why.append(said)
+                    self._note(said + '; Instant Mix carries on')
+        if not found:
+            done, answer = self._bounded(lambda: self.library.instant_mix(seed, left(LOOKUP_SECONDS)), left(LOOKUP_SECONDS))
+            if self.stopped.is_set():
+                return False
+            if done and isinstance(answer, list):
+                found = [track for track in answer if track['id'] not in aired]
+                if not found:
+                    why.append('Instant Mix offered nothing that has not just played')
+            else:
+                why.append('Instant Mix could not be had from the library')
+        if not found:
+            self.end_reason = 'similar music could not be found: ' + '; '.join(why)
+            return False
+        # Tracks older than the repeat window may come back; the window itself never repeats.
+        self.program.consumed = {station_engine.identity(track) for track in self.program.recent}
+        self.program.candidates = [dict(track) for track in {track['id']: track for track in found}.values()]
+        self.program.queue = []
+        self.program.refill()
+        log.info('station:%s continues with %d similar tracks', self.key, len(self.program.candidates))
+        return bool(self.program.queue)
+
     # ------------------------------------------------------------------------------------------- preparation
 
     def _fetched(self, track, cancelled=None, timeout=30):
@@ -610,6 +795,8 @@ class Stream:
                 self.stopped.wait(.1)
                 continue
             track = self.program.next()
+            if track is None and self.generated and self._continue():
+                continue
             if track is None:
                 self.ready.put(None)                    # the station's last track is already queued or playing
                 return
@@ -668,10 +855,11 @@ class Stream:
                         entry = self.ready.get_nowait()
                     except queue.Empty:
                         self.now = {'kind': 'waiting'}
+                        self.skip_track.clear()         # Next with nothing on air: the track that arrives plays
                         self._emit(silence, silence)    # the next track is not here yet: the clock runs on silence
                         continue
                 if entry is None:
-                    self.stop('the station played its last track')
+                    self.stop(self.end_reason or 'the station played its last track')
                     return
                 try:
                     self._air(entry)
@@ -763,7 +951,7 @@ class Stream:
                  'item': now.get('item') if track else None,
                  'position': round(now['seek'] + self.track_bytes / BYTES_PER_SECOND, 1) if track else 0.,
                  'listeners': self.listeners(), 'now': now['kind'], 'on_air_seconds': round(self.clock, 1),
-                 'end_policy': self.station['end_policy'],
+                 'end_policy': self.station['end_policy'], 'generation': self.station['generation']['kind'],
                  'same_programme': True, 'variant_offset_ms': self.offset_ms(),
                  'presenter': {'enabled': self.station['presenter']['enabled'], 'note': self.presenter_note,
                                'segments': [{k: v for k, v in segment.items() if not k.startswith('_') and k != 'sources'}
@@ -802,8 +990,9 @@ def split_sources(station):
 class Stations:
     """The streams on air, by station id (a saved station's id, or handoff-<session>)."""
 
-    def __init__(self, library=None, idle_seconds=IDLE_SECONDS, on_stop=None):
+    def __init__(self, library=None, idle_seconds=IDLE_SECONDS, on_stop=None, similar=None):
         self.library = library or Library()
+        self.similar = similar or Similar()
         self.idle_seconds, self.on_stop = idle_seconds, on_stop
         self.lock = threading.Lock()
         self.streams = {}
@@ -901,7 +1090,7 @@ class Stations:
         if not tracks:
             raise StreamError('its library sources hold no playable track')
         return Stream(key, dict(station, sources=leaving, fallbacks=[]), tracks, skipped, self.library,
-                      self.idle_seconds, self.on_stop)
+                      self.idle_seconds, self.on_stop, similar=self.similar)
 
     def stop(self, key, reason='stopped'):
         """Stop the stream of `key`, and keep a start in progress from going on air. True when there was either."""

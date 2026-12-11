@@ -35,6 +35,13 @@ from gi.repository import Gio, GObject  # noqa: E402
 import online_services  # noqa: E402
 import twitch_channels  # noqa: E402
 
+# The suite's premise is a listener past the first launch: O16R's first-launch doorway (v2.11.0) would open over Listen
+# in this fresh state, take the typing (1b) and record its dismissal when closed (1g). Seed the record a dismissed
+# doorway leaves, as o6_env does; the controller reads the file again when it changes. The doorway has its own suite.
+_arrival = Path(os.environ['XDG_STATE_HOME']) / 'listening-hub' / 'arrival.json'
+_arrival.parent.mkdir(parents=True, exist_ok=True)
+_arrival.write_text('{"version": 1, "doorway": "dismissed"}\n')
+
 MAIN_THREAD = threading.get_ident()
 
 # ---------------------------------------------------------------- isolation: no network, no launcher
@@ -125,7 +132,23 @@ def fixture_discover(style, curated=None, client_id=None, access_token=None):
     return {'status': 'live', 'channels': copy.deepcopy(CHANNELS), 'curated_status': {}, 'message': ''}
 
 
+CONTINUATIONS = []  # (helper, seed id): a station asking for related music after its own tracks (STS criterion 15)
+
+
+def fixture_audiomuse_similar(item, cancel_event=None):
+    CONTINUATIONS.append(('audiomuse_similar', (item or {}).get('id')))
+    return []
+
+
+def fixture_instant_mix(item, limit=None, cancel_event=None):
+    CONTINUATIONS.append(('jellyfin_instant_mix', (item or {}).get('id')))
+    raise ConnectionError('fixture: Jellyfin has no Instant Mix for this item')   # as Jellyfin refuses nothing playable
+
+
 for _p in [patch.object(hub, 'search_radio', side_effect=fixture_search_radio),
+           patch.object(online_services, 'audiomuse_similar', side_effect=fixture_audiomuse_similar),
+           # create=True: the Instant Mix helper is new with STS; before it, nothing calls it
+           patch.object(online_services, 'jellyfin_instant_mix', side_effect=fixture_instant_mix, create=True),
            patch.object(online_services, 'config', side_effect=lambda: copy.deepcopy(CONFIG)),
            patch.object(online_services, 'browse_jellyfin', side_effect=fixture_browse_jellyfin),
            patch.object(online_services, 'jellyfin_queue', side_effect=lambda item, cancel_event=None: [
@@ -807,7 +830,7 @@ def s3_search_threading():
     submit(window, 'jazzhop')
     pump(1.2)
     check('2k a Live channels search surfaces a discovered channel that is not curated', 'jazzhopcafe' in texts(window), repr(texts(window))[:300])
-    check('2l no provider call used a real network', not NET, repr(NET[:5]))
+    check('2l no provider call used a real network', not NET, repr({'net': NET[:5], 'continuations': CONTINUATIONS[:5]}))
     close_windows()
 
 

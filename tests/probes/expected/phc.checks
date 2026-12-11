@@ -1,0 +1,84 @@
+# PHC acceptance (tests/probes/listening-phc-acceptance.py), written by the independent acceptance author.
+# This is the TARGET: every check passes on the finished outcome (docs/plans/listening-room-phone-continuation.md,
+# criteria 14, 15 and 17-21). Premises (P0, E0, EG0, L0, LA0, R0, Y0) pass on any build.
+# Against main fe4ec97: 19 pass, 34 fail. Passing there as well: the premises; guards that main already meets (G2 and
+# E4/EG4 the link is shown, G17-G19 the room stays and requests carry the desktop token in the header only, L5/LA5 no
+# station saved, R1 the control shows for radio, R3 nothing about the radio reaches the service); and E2/EG2: on the
+# session double the button stays after a station's last track ends (the operator's disappearing button was not
+# reproduced there; see the plan's Why), while E1/EG1 fail ("Music couldn't start" instead of "it ended, and why").
+# R2 follows RADIO_POLICY in the probe ('link': public radio's own public address, settled D1).
+# Author-set limits: STATE_S 6, UNREACHABLE_S 12, REQUEST_S 3, LINK_S 5, POSITION_S 3.
+# Not exercised: KDE Connect share and the player page (PHC-2), a real service, a real phone.
+# Revision 2026-12-11 (source: STS implementer escalation, feat/sts 88ba605; coordinator decision: STS criterion 15
+# supersedes PHC decision D1(a), "PHC-1(a)"). A one-song station goes on with related music and is handed off from
+# its playing item. Replaced checks, and how they failed on feat/sts 88ba605 with the handoff following STS 15:
+#   E1 when One song ends, Now says it ended and why, in words  (failed: Now showed "Quiet study", the next track)
+#   E2 "Continue on phone" is still offered after the station ended  (renamed: it is offered while it goes on)
+#   E3 the phone resumes the station again from its start  (failed: sent track-2 at 7.7 s as AudioMuse)
+# "Ended in words" and the resume rules now run on stations that truly end (X, EG, GX); E checks it goes on.
+# The counts against main fe4ec97 above predate this revision; X0 and GX0 need STS (a genre station) as premises.
+P0 a one-track AudioMuse station plays and Now is shown (probe premise)
+G1 the handoff request carries the station's generation (AudioMuse)
+G2 the link is shown, as before (O18S 18)
+G10 the handoff is a move: the desktop's music pauses and the room stays
+G3 Now shows the phone stream's track as the service reports it
+G4 Now names the station and says "Playing on phone"
+G5 the listener count follows the service (2 listeners)
+G5b with two listening, Next and Stop say they act for everyone listening
+G6 Now follows the service when the phone's track changes
+G7 Next on the phone stream asks the service, once, with the desktop token
+G8 after Next, Now shows the phone's new track
+G9 Next pressed five times sends at most five requests and the window keeps working
+G10b Next on the phone changes nothing on the desktop
+G11 when the phone stream ends, Now says so and why, in words
+G12 an ended phone stream offers no Next (where it offered one before)
+G20 "Also keep playing here" keeps the desktop's music playing with the phone
+G21 "Bring back here" ends the phone stream and resumes here at the phone's track and position
+G13 Stop on the phone stream asks the service to stop it, once
+G14 after Stop, Now says the phone stream stopped and offers no Next
+G15 Stop on the phone leaves the desktop room as it was
+G16 when the service cannot be reached, Now says so in words
+G17 the room stays while the service is away
+G18 every request carries the desktop token in its header and none in its URL
+G19 the window uses the handoff routes only
+E0 One song plays (probe premise)
+E1 a one-song station goes on after its song with related music, and Now does not say it ended
+E2 "Continue on phone" is offered while it goes on
+E3 the phone takes it as a continuing station from the playing item and position
+E4 the link is shown
+X0 Last song plays (probe premise)
+X1 when Last song ends, Now says it ended and why, in words
+X2 "Continue on phone" is still offered after the station ended
+X3 the phone resumes after its last track, with its continuation (never the song again)
+X4 the link is shown
+EG0 One song mix plays (probe premise)
+EG1 when One song mix ends, Now says it ended and why, in words
+EG2 "Continue on phone" is still offered after the station ended
+EG3 the phone resumes after its last track, with its continuation (never the song again)
+EG4 the link is shown
+GX0 Ambient genre plays (probe premise)
+GX1 when Ambient genre ends, Now says it ended and why, in words
+GX2 "Continue on phone" is still offered after the station ended
+GX3 the phone resumes the station again from its start
+GX4 the link is shown
+L0 Nocturne in C plays from Listen without a station (probe premise)
+L1 "Continue on phone" is offered for library music without a station
+L2 the request is a generated station of what plays
+L3 it starts at the playing item and position
+L4 the link is shown
+L5 no station is saved on the desktop
+LA0 Neoclassical collection plays from Listen without a station (probe premise)
+LA1 "Continue on phone" is offered for library music without a station
+LA2 the request is a generated station of what plays
+LA3 it starts at the playing item and position
+LA4 the link is shown
+LA5 no station is saved on the desktop
+R0 a radio station plays (probe premise)
+R1 the phone control is there while the radio plays
+R2 public radio follows the media policy (OD2)
+# Added 2026-12-11 (escalation on feat/phc 80230e8): O18S L1a's intent, words beside the radio's own link.
+R2b with the radio's own link, the window says in words what the phone will play
+R3 the service is told nothing about the radio
+Y0 a YouTube video plays as the room's music (probe premise)
+Y1 the phone control is there and says in words, naming YouTube, why it stays here
+Y2 nothing is attempted: the service gets no request

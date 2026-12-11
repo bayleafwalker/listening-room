@@ -8,6 +8,7 @@ import hashlib
 import math
 import random
 import re
+import secrets
 import urllib.parse
 
 import listening_hub as hub
@@ -15,7 +16,22 @@ import presenter
 
 MAX_QUEUE = 8
 MAX_RECENT = 40
+MAX_CONTINUATION = 400      # related music a station keeps in hand; the oldest unplayed goes first
 PREFERENCES = ('energy', 'familiarity', 'speech', 'stay_close')
+# Library items a station can start from: a track, an album or a playlist plays its own tracks (then related music);
+# a genre or an artist plays Jellyfin's Instant Mix of it. `type` is Jellyfin's BaseItemKind.
+LIBRARY_TYPES = ('Audio', 'Playlist', 'MusicAlbum', 'MusicGenre', 'MusicArtist')
+MIX_TYPES = ('MusicGenre', 'MusicArtist')
+# A song, an album or a playlist goes on with related music after its own tracks (STS criterion 15); a genre's or an
+# artist's Instant Mix is related music already.
+CONTINUING_TYPES = ('Audio', 'MusicAlbum', 'Playlist')
+
+
+def goes_on(station, reference):
+    """Whether a station playing from `reference` goes on with related music after the reference's own tracks:
+    a collection station of a song, an album or a playlist (STS criterion 15)."""
+    return ((station.get('generation') or {}).get('kind', 'collection') == 'collection'
+            and isinstance(reference, dict) and reference.get('type') in CONTINUING_TYPES)
 PREFERENCE_VALUES = {'energy': ('Any', 'Low', 'High'), 'familiarity': ('Any', 'Familiar', 'New'),
                      'speech': ('Any', 'Less speech', 'Speech welcome', 'Likely instrumental', 'Strict instrumental'),
                      'stay_close': ('Any', 'Stay close', 'Explore')}
@@ -30,7 +46,7 @@ def _source(value):
         if not isinstance(reference, dict) or reference.get('provider') != 'jellyfin' or not reference.get('id'):
             raise ValueError('Choose a Jellyfin library item or direct source')
         if (not isinstance(reference.get('id'), str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', reference['id'])
-                or reference.get('type') not in ('Audio', 'Playlist', 'MusicAlbum')):
+                or reference.get('type') not in LIBRARY_TYPES):
             raise ValueError('Choose a valid Jellyfin library item')
         result['reference'] = {'provider': 'jellyfin', 'id': reference['id'], 'type': reference['type']}
         for key in ('name', 'artist', 'album'):
@@ -125,6 +141,20 @@ def name_identity(name):
 
 
 
+
+RUN_PREFIX = 'run-'
+
+
+def run_identity():
+    """The identity of an unsaved run (STS decision 4): its own, so nothing a saved station keeps (what it learned,
+    its history) is shared with a run or a later station of the same name."""
+    return RUN_PREFIX + secrets.token_hex(8)
+
+
+def is_run(station):
+    return isinstance(station, dict) and str(station.get('id') or '').startswith(RUN_PREFIX)
+
+
 def same_station(station, stations):
     """The saved station a save of ``station`` would replace or duplicate: the one with its identity (its own, or
     the one its name gives), else one with the same name. None when it would be new."""
@@ -174,11 +204,20 @@ def instrumental_score(metadata):
 
 
 class Program:
-    """In-memory queue; refills select only from the chosen collection."""
-    def __init__(self, station, candidates, seed=None, trusted_resolver=None):
+    """In-memory queue; refills select from the chosen collection, then from its continuation.
+
+    `continuation` is related music (AudioMuse's similar tracks or Jellyfin's Instant Mix of the seed) that the
+    station goes on with once its own tracks are used, so no station ends after its seed. It never repeats the seed.
+    `continue_from` names what to ask for it next; the session asks while the last known track plays
+    (`wants_more`) and again from the latest aired track whenever what it found runs out (`go_on_with`).
+    `run` tells one start of a station from another; copies of a program share it.
+    """
+    def __init__(self, station, candidates, seed=None, trusted_resolver=None, continuation=None):
         self.station = normalize(station)
         self.trusted_resolver = trusted_resolver
         self.candidates = [copy.deepcopy(x) for x in candidates if isinstance(x, dict)]
+        own = {identity(x) for x in self.candidates}
+        self.continuation = [copy.deepcopy(x) for x in continuation or [] if isinstance(x, dict) and identity(x) not in own]
         self.random = random.Random(seed)
         self.queue = []
         self.override = None
@@ -189,7 +228,43 @@ class Program:
         self.disliked = set()
         self.hold = False
         self.replay = None
+        self.continue_from = None
+        self.run = secrets.token_hex(8)
         self.refill()
+
+    def go_on_from(self, reference, seeds):
+        """Go on with related music after the seed: `reference` is asked for its Instant Mix, `seeds` (tracks) for
+        AudioMuse's similar music."""
+        self.continue_from = {'reference': copy.deepcopy(reference), 'seeds': copy.deepcopy(list(seeds)[:3])}
+
+    def wants_more(self):
+        """Whether nothing known is left after what plays and the continuation is still to be asked for (it is
+        asked before any repeat)."""
+        return self.continue_from is not None and self.override is None and not self.queue and self.replay is None
+
+    def go_on_with(self, items):
+        """Take the related music that was asked for. What is new joins the continuation, and the next request starts
+        from the latest aired track; True when something new came. Nothing new ends the continuation."""
+        known = {identity(x) for x in self.candidates + self.continuation} | self.consumed
+        new = []
+        for item in items or []:
+            if isinstance(item, dict) and identity(item) not in known:
+                known.add(identity(item))
+                new.append(copy.deepcopy(item))
+        if not new:
+            self.continue_from = None
+            return False
+        self.continuation = (self.continuation + new)[-MAX_CONTINUATION:]
+        self.continue_from['latest'] = True
+        self.refill()
+        return True
+
+    def asking(self):
+        """What to ask for the continuation now: the seed first, then the latest aired tracks."""
+        aired = [x for x in self.played if isinstance(x, dict) and x.get('type') == 'Audio']
+        if self.continue_from.get('latest') and aired:
+            return {'reference': copy.deepcopy(aired[-1]), 'seeds': copy.deepcopy(aired[-3:][::-1])}
+        return copy.deepcopy({key: self.continue_from[key] for key in ('reference', 'seeds')})
 
     def _metadata(self, item):
         if self.trusted_resolver is None:
@@ -221,9 +296,20 @@ class Program:
                     self.queue.append(item)
                     count -= 1
             return
+        self.queue.extend(self._ranked(self.candidates)[:MAX_QUEUE - len(self.queue)])
+        if len(self.queue) < MAX_QUEUE and self.continuation:
+            self.queue.extend(self._ranked(self.continuation)[:MAX_QUEUE - len(self.queue)])
+
+    def seed_left(self):
+        """Whether a track of the station's own seed is queued (not only its continuation)."""
+        own = {identity(x) for x in self.candidates}
+        return any(identity(x) in own for x in self.queue)
+
+    def _ranked(self, pool):
+        """Copies of the unused, allowed items of `pool`, best first for the station's preferences."""
         used = self.consumed | {identity(x) for x in self.queue}
         strict = self.station['preferences'].get('speech') == 'Strict instrumental'
-        choices = [x for x in self.candidates if identity(x) not in used and identity(x) not in self.disliked
+        choices = [x for x in pool if identity(x) not in used and identity(x) not in self.disliked
                    and (not strict or self._eligible(x))]
         self.random.shuffle(choices)
         prefs = self.station['preferences']
@@ -263,7 +349,7 @@ class Program:
                 value -= 1
             return value
         choices.sort(key=score, reverse=True)
-        self.queue.extend(copy.deepcopy(choices[:MAX_QUEUE - len(self.queue)]))
+        return copy.deepcopy(choices[:MAX_QUEUE])
 
     def explain(self, item):
         metadata = self._metadata(item) or {}
@@ -337,6 +423,8 @@ class Program:
         self.override = ref
 
     def can_next(self):
+        if self.continue_from is not None and self.replay is None:
+            return True
         if any(self._eligible(x) for x in ([self.override] if self.override is not None else []) + self.queue + (self.replay or [])):
             return True
         if self.replay is not None or self.station['end_policy'] != 'repeat':
@@ -344,4 +432,4 @@ class Program:
         strict = self.station['preferences'].get('speech') == 'Strict instrumental'
         return any(identity(x) not in self.disliked and
                    (not strict or self._eligible(x))
-                   for x in self.candidates)
+                   for x in self.candidates + self.continuation)
