@@ -193,12 +193,14 @@ stdenvNoCC.mkDerivation {
     export LISTENING_LIBMPV="${mpv.unwrapped or mpv}/lib/libmpv.so.2"
     python3 tests/run_suites.py --except test_listening_window_smoke.py test_listening_o10_control.py test_listening_uxq_l.py test_listening_station_eof.py
     # The sandbox has no /etc/dbus-1, so the private bus gets its config explicitly; the test sees
-    # it is already isolated (LISTENING_PROBE_ISOLATED) and does not re-execute itself.
+    # it is already isolated (LISTENING_PROBE_ISOLATED) and does not re-execute itself. A window suite that stops
+    # making progress fails the build after 15 minutes rather than holding a CI runner for hours.
     for window_suite in test_listening_window_smoke.py test_listening_o10_control.py test_listening_uxq_l.py; do
       smoke_runtime=$(mktemp -d)
       chmod 700 "$smoke_runtime"
       XDG_RUNTIME_DIR="$smoke_runtime" GDK_BACKEND=x11 GDK_DEBUG=no-portals GSK_RENDERER=cairo \
         LISTENING_PROBE_ISOLATED=1 LISTENING_HUB_ASSETS="$PWD/assets" \
+        timeout --kill-after=30 900 \
         xvfb-run -a -s '-screen 0 1440x1000x24' \
         dbus-run-session --config-file=${dbus}/share/dbus-1/session.conf \
         python3 tests/$window_suite

@@ -72,6 +72,10 @@ class Env:
         for flag, kwargs in (extra_args or {}).items():
             parser.add_argument(flag, **kwargs)
         self.args = parser.parse_args()
+        # A fixed hour, as scripts/listening-dev.sh gives the probes (a summer afternoon: day light, no weather), so
+        # the window never depends on when it runs: in winter the real clock animates snow over every scene. Set
+        # LISTENING_HOURS_AT to see another hour; empty means the real clock.
+        os.environ.setdefault('LISTENING_HOURS_AT', '2026-06-21T13:00:00+03:00 Europe/Helsinki')
         if 'DISPLAY' not in os.environ or os.environ.get('LISTENING_PROBE_ISOLATED') != '1':
             runtime = tempfile.mkdtemp(prefix='listening-o6-runtime-')
             os.chmod(runtime, 0o700)
@@ -268,7 +272,9 @@ class Env:
         deadline = time.monotonic() + seconds
         last = 0
         while time.monotonic() < deadline:
-            while self.context.pending():
+            # The deadline bounds the drain too: a source that is always due (the weather's frame clock when a
+            # frame takes longer than its interval, as on a slow CI runner) keeps pending() true forever.
+            while self.context.pending() and time.monotonic() < deadline:
                 self.context.iteration(False)
             if time.monotonic() - last > .25:
                 last = time.monotonic()
