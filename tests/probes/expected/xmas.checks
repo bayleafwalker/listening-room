@@ -1,0 +1,83 @@
+# XMAS acceptance (tests/probes/listening-xmas-acceptance.py), written by the independent acceptance author from
+# docs/plans/listening-room-christmas-rooms.md (outcome XMAS: Advent window, Jouluaatto, Blue hour).
+# This is the TARGET: every check passes on the finished outcome. Checks carry their room (AW, JA, BH) or the shared
+# mechanism (S); "P.." is a premise and "C .." says a part (a process of its own) ran to its end.
+# Gates per room (the plan's "Acceptance gates per room"): Advent window needs S*, P*, C* and AW-*; Jouluaatto adds
+# JA-*; Blue hour adds BH-*.
+# Against main 1f3d026: 73 checks, 21 pass and 52 fail. Passing: the parts that ran (C), the June guards (S2), the
+# year-round premise in season (S1) and P25. Every failure is a Christmas room or behaviour that does not exist yet,
+# except S19 (and so AW/JA/BH-19e): at 360 px the room cards are 432 px wide on main, as O11S B3 also finds; the plan's
+# "Found on main while writing this". None is a harness error.
+S1 premise: the nine year-round rooms are on Rooms in season, in their order
+AW-1 Rooms offers Advent window exactly once in season
+AW-19a at 1440x1000 the card is whole, its name not ellipsized, its poster drawn
+AW-19b the preview opens with the room's name
+AW-19c entered in season, Now shows the scene and the room's name
+AW-24 entering from another room rings its arrival chime once
+AW-15 in season with motion on the window runs snow over the room
+AW-19d the mini player shows the room's name
+JA-1 Rooms offers Jouluaatto exactly once in season
+JA-19a at 1440x1000 the card is whole, its name not ellipsized, its poster drawn
+JA-19b the preview opens with the room's name
+JA-19c entered in season, Now shows the scene and the room's name
+JA-24 entering from another room rings its arrival chime once
+JA-15 in season with motion on the window runs snow over the room
+JA-19d the mini player shows the room's name
+BH-1 Rooms offers Blue hour exactly once in season
+BH-19a at 1440x1000 the card is whole, its name not ellipsized, its poster drawn
+BH-19b the preview opens with the room's name
+BH-19c entered in season, Now shows the scene and the room's name
+BH-24 entering from another room rings its arrival chime once
+BH-15 in season with motion on the window runs snow over the room
+BH-19d the mini player shows the room's name
+BH-40 one frame of Blue hour's weather at 3440x1440 builds within room_hours.FRAME_BUDGET_MS (p95)
+C inseason ran its checks without crashing
+S19 at 360 px on a fresh profile the year-round cards are whole across (as O11S B3)
+AW-19e at 360 px the card is whole across, its name not ellipsized, its poster drawn
+JA-19e at 360 px the card is whole across, its name not ellipsized, its poster drawn
+BH-19e at 360 px the card is whole across, its name not ellipsized, its poster drawn
+AW-19f at 360 px the playing room (the narrow layout) shows the room's name
+JA-19f at 360 px the playing room (the narrow layout) shows the room's name
+BH-19f at 360 px the playing room (the narrow layout) shows the room's name
+C narrow ran its checks without crashing
+AW-16 reduced motion: no weather running and two captures 3 s apart are the same picture
+JA-16 reduced motion: no weather running and two captures 3 s apart are the same picture
+BH-16 reduced motion: no weather running and two captures 3 s apart are the same picture
+C reduced ran its checks without crashing
+P25 premise: no room is playing before the stream-down entry
+AW-25 a stream that is down: the room is still entered with its scene on
+AW-25 a stream that is down: Now says in words that the music could not start
+C streamdown ran its checks without crashing
+S2 in June Rooms offers none of the Christmas rooms
+S2 in June Rooms offers the nine year-round rooms in their order
+C june ran its checks without crashing
+S6a at 23:59:30 on 6 January Rooms offers Advent window and Jouluaatto
+S6a the listener is in Advent window before midnight
+S6b within 60 s of midnight, without a restart, Rooms no longer offers Advent window and Jouluaatto
+S6c after midnight the listener is still in Advent window, its music playing
+S6d after midnight Now and the mini player still show "Advent window" and Now its scene
+S6e after midnight no error is shown in the window or the mini player
+S8 out of season the room saved from Advent window is under Yours, "saved from Advent window", with a poster
+C midnight ran its checks without crashing
+C candles-w1 ran its checks without crashing
+C candles-w2 ran its checks without crashing
+C candles-w3 ran its checks without crashing
+C candles-w4 ran its checks without crashing
+C candles-dec25 ran its checks without crashing
+C candles-jan06 ran its checks without crashing
+JA-36a on 24 December Jouluaatto is the first room named on Rooms
+C featured-dec24 ran its checks without crashing
+JA-36b on 27 December Jouluaatto is offered but no longer the first room named on Rooms
+C featured-dec27 ran its checks without crashing
+C hours-midday ran its checks without crashing
+C hours-dusk ran its checks without crashing
+C hours-night ran its checks without crashing
+AW-33a the first week (2026-12-03) shows 1 lit Advent candle: it differs from 21 December in exactly 3 darker small regions
+AW-33b the second week (2026-12-07) shows 2 lit Advent candles: it differs from 21 December in exactly 2 darker small regions
+AW-33c the third week (2026-12-14) shows 3 lit Advent candles: it differs from 21 December in exactly 1 darker small regions
+AW-33f the fourth week (2026-12-21) shows the scene (capture for the others to compare with)
+AW-33d Christmas Day (2026-12-25) shows 4 lit Advent candles: it is the four-candle picture of 21 December
+AW-33e Epiphany (2027-01-06) shows 4 lit Advent candles: it is the four-candle picture of 21 December
+AW-18 Now at midday, dusk and night shows Advent window graded by the hour
+JA-18 Now at midday, dusk and night shows Jouluaatto graded by the hour
+BH-18 Now at midday, dusk and night shows Blue hour graded by the hour

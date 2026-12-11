@@ -827,7 +827,18 @@ class Premises(unittest.TestCase):
     """The probe's and the oracles' premises, from the product's own data (these pass before the feature exists)."""
 
     def test_nine_builtin_rooms_with_card_text(self):
-        ids = re.findall(r"\{'id': '([a-z-]+)', 'name'", RECIPES_TEXT)
+        # XMAS acceptance revision R2 (docs/plans/listening-room-christmas-rooms.md): the nine are the YEAR-ROUND
+        # recipes, those without a `season` field; seasonal rooms have their own oracles (test_listening_xmas_oracles).
+        # Original, which any seasonal recipe in room_catalogue.py would fail whatever the date:
+        #     ids = re.findall(r"\{'id': '([a-z-]+)', 'name'", RECIPES_TEXT)
+        import ast
+        recipes = []
+        for node in ast.walk(ast.parse(RECIPES_TEXT)):
+            if isinstance(node, ast.Dict):
+                keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
+                if keys[:2] == ['id', 'name'] and isinstance(node.values[0], ast.Constant):
+                    recipes.append((node.lineno, node.col_offset, node.values[0].value, 'season' in keys))
+        ids = [room_id for _, _, room_id, seasonal in sorted(recipes) if not seasonal]
         self.assertEqual(tuple(ids), BUILTIN_ROOMS)
         for room_id in ids:
             self.assertTrue(card_text(room_id), room_id)
