@@ -349,6 +349,15 @@ once the recipes exist, keeping their meaning for the year-round rooms: `test_li
   stream that is down all pass for Northern quiet and After hours; the generic oracles of criteria 14-18 pass for
   the rooms with masks (see "Author-set numbers").
 
+## Evidence on `feat/xmas` (`39ca932` merged with this branch, 2026-12-11)
+
+- Oracles: XMAS 113 tests, 112 pass, 1 fails: `BlueHourScene.test_snow_stays_in_the_open_air_and_shows` (407 snow
+  pixels outside the reference air, 68 allowed). The implementer's open map for Blue hour includes the near red
+  house's chimney (its upper right half, x 0.08-0.12, y 0.19-0.24) and the mid ice lantern beside the lane (x 0.36-0.39,
+  y 0.68-0.74), and snow is drawn over both. An implementation defect (the map in `src/weather/rooms.json`), not
+  an oracle change. O20W 28 OK, O14L 37 OK, O10H 46 OK (1 skip).
+- Probe (`acceptance OUT xmas`): 73 passed, 0 failed, 0 new, 0 missing.
+
 ## Found on main while writing this
 
 - **360 px Rooms is wider than the window (O11S B3 fails on `1f3d026`).** At 360x800 on a fresh profile every room
