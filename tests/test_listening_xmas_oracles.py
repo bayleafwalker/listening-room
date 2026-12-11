@@ -1077,15 +1077,32 @@ class AdventCandles(RoomCase):
 
 # ============================================================================================ fallback (26)
 
+def rendered_assets():
+    """Revision R6: the rendered scene assets this run can see. LISTENING_HUB_ASSETS when the caller set it (the dev
+    script, the installed app), else the build's link at ./assets (nix/package.nix links the rendered assets there
+    for checkPhase). Never src/assets: the source tree has no rendered scenes."""
+    candidates = [os.environ.get('LISTENING_HUB_ASSETS'), ROOT / 'assets', Path.cwd() / 'assets']
+    for candidate in candidates:
+        if candidate and any(Path(candidate).glob('*.mp4')):
+            return Path(candidate)
+    return None
+
+
 class FallbackChecks:
     def test_missing_art_falls_back_with_a_poster(self):
         self.require()
         import ambience
         import room_catalogue
-        real = ambience.presets()
-        without = [dict(p, available=False) if p.get('id') == 'room-' + self.ROOM else p for p in real]
-        with pin(IN_SEASON), mock.patch.object(ambience, 'presets', return_value=without):
-            room = next((r for r in room_catalogue.rooms() if r['id'] == self.ROOM), None)
+        assets = rendered_assets()
+        if assets is None:
+            self.fail('criterion 26 needs the rendered scene assets and found none: set LISTENING_HUB_ASSETS (run '
+                      'scripts/listening-dev.sh test, which builds .#listening-hub.assets) or link them at ./assets')
+        # The views are judged as the app sees them with its rendered assets (R6), whatever this process inherited.
+        with mock.patch.object(ambience, 'ASSETS', assets):
+            real = ambience.presets()
+            without = [dict(p, available=False) if p.get('id') == 'room-' + self.ROOM else p for p in real]
+            with pin(IN_SEASON), mock.patch.object(ambience, 'presets', return_value=without):
+                room = next((r for r in room_catalogue.rooms() if r['id'] == self.ROOM), None)
         self.assertIsNotNone(room, 'in season the room is offered')
         self.assertNotEqual(room.get('view_id'), 'room-' + self.ROOM, 'criterion 26: the next view is shown')
         self.assertTrue(room.get('view_id'), 'criterion 26: a year-round view is the fallback')

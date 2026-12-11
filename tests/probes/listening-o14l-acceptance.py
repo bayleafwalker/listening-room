@@ -19,6 +19,8 @@ Children (each a subprocess, so a crash is a result):
           light zones, Long chant (derived zones, 4) and Finnish discoveries (no light zones).
   change  Midnight library -> Night drive on Now (8 dissolve, 9 crossover), -> Northern quiet whose stream fails
           (9: the old one is kept), and with reduced motion -> Atomic lounge (8: immediate).
+  season  (revision 2026-12-11, XMAS) every seasonal room with light zones (4), pinned in season (20 December
+          13:00 Helsinki), since out of season it refuses entry; the same check and bar as the light child's.
 
 Reads by meaning where the plan leaves the surface open (each also noted where used):
   * inspect is what `listening-roomctl inspect` prints: roomctl.main() run in the window's process, whose
@@ -71,7 +73,7 @@ oracles = load('o14l_oracles', '../test_listening_o14l_oracles.py')
 no_core_dumps, uptime = o10p.no_core_dumps, o10p.uptime
 np = oracles.np
 
-MODES = ('light', 'change')
+MODES = ('light', 'change', 'season')
 READY_S = 25.         # author: from a room's enter until its music plays
 SETTLE_S = 3.         # author: a report may be saved on a worker thread and lag
 OFF_WINDOW_S = 3.     # author: how long "no sampling" is watched in each off state
@@ -1096,7 +1098,18 @@ def light(rig, check, info, step):
     # ---- criterion 4: every room
     step('every room')
     lit, unlit = oracles.tuned_rooms()
-    for room_id in [r for r in lit if r not in ('velvet-circuit', 'after-hours')] + ['long-chant'] + unlit:
+    # Revision 2026-12-11 (XMAS): seasonal rooms are entered by the 'season' child on an in-season pin (they refuse
+    # entry out of season, XMAS D1); this child's June pin keeps the year-round rooms exactly as before.
+    lit = [r for r in lit if r not in seasonal_rooms()]
+    every_room(rig, check, info, [r for r in lit if r not in ('velvet-circuit', 'after-hours')] + ['long-chant'] + unlit,
+               lit)
+
+
+def every_room(rig, check, info, rooms, lit):
+    """Criterion 4 for each room in `rooms`: a lit room's zones brighten with the music, Long chant's derived zones
+    respond, a tuned room without zones does not modulate."""
+    env, fakes, scene = rig.env, rig.fakes, rig.scene
+    for room_id in rooms:
         known = set(fakes.music_units())
         rig.enter_cli(room_id)
         env.settle(1.)
@@ -1128,7 +1141,7 @@ def light(rig, check, info, step):
             rise = float(np.mean(oracles.relative(zone_on, rest_r)))
             check('Z %s: its light zones brighten with the music, and inspect counts its zones' % room_id,
                   rise >= max(.02, 3 * noise_r / 2) and isinstance(zones, int) and zones >= 1,
-                  (round(rise, 4), round(noise_r, 4), state, zones))
+                  (round(rise, 4), round(noise_r, 4), state, reason, zones))
         elif room_id == 'long-chant':
             fraction, _ = oracles.changed_fraction(pairs)
             # Null control: the same measure between paused windows only (the 48 s loop's own lightning and sigils).
@@ -1143,6 +1156,38 @@ def light(rig, check, info, step):
             check('Z %s (no light zones in its tuning) does not modulate, and inspect says so (no zones or 0 zones)' % room_id,
                   fraction <= .002 and (zones == 0 or (state == 'off' and reason == 'no zones')),
                   (fraction, state, reason, zones))
+
+
+# -------------------------------------------------------------------------------------------------- child: season
+
+# Revision 2026-12-11 (XMAS escalation B2): a seasonal room (a recipe with a 'season') is offered and entered only in
+# its season, so its criterion 4 check runs in its own child pinned to an in-season winter afternoon (20 December,
+# 13:00 Helsinki: every Christmas room is offered, none is featured, daylight). Same check, same bar as above.
+SEASON_PIN = '2026-12-20T13:00:00+02:00 Europe/Helsinki'
+
+
+def seasonal_rooms():
+    import room_catalogue
+    return [recipe['id'] for recipe in room_catalogue.RECIPES if 'season' in recipe]
+
+
+def season(rig, check, info, step):
+    import room_catalogue
+    step('every seasonal room')
+    lit, _ = oracles.tuned_rooms()
+    rooms = seasonal_rooms()
+    offered = {room['id'] for room in room_catalogue.rooms()}
+    check('S0 the season child runs in season: every seasonal room is offered at the pin (probe premise)',
+          os.environ.get('LISTENING_HOURS_AT') == SEASON_PIN and bool(rooms) and set(rooms) <= offered,
+          (os.environ.get('LISTENING_HOURS_AT'), rooms, sorted(offered)))
+    # In December the hours layer draws snow: under Xvfb's software renderer its frame clock starves the window's
+    # main loop (the 4dbd57f effect; XMAS plan, "Found on main") so the living-light sampler reads 'no level', and
+    # flakes cross the outdoor light zones. Follow the hour is turned off for this child: no grade and no weather,
+    # which is what the light child's June midday shows (a day grade, no weather). Measured 2026-12-11: with it on,
+    # year-round controls (Atomic lounge, Night drive) fail the same check in this child; with it off they pass.
+    rig.env.service.execute('settings', {'values': {'follow_hours': False}})
+    rig.env.pump(1.)
+    every_room(rig, check, info, rooms, lit)
 
 
 # --------------------------------------------------------------------------------------------------- child: change
@@ -1266,6 +1311,8 @@ MAPPINGS = {
     'light': {'lautfm-electro-swing': 'dynamics.flac', 'lautfm-nightcore': 'clicks.flac',
               'dark-academia-piano': 'steady.flac', 'truckersfm': 'steady.flac', 'somafm-drone-zone': 'steady.flac',
               'somafm-secret-agent': 'steady.flac', 'ylex': 'steady.flac', 'radio-rivendell': 'steady.flac'},
+    'season': {'somafm-christmas-lounge': 'steady.flac', 'yle-klassinen': 'steady.flac',
+               'yle-radio-suomi': 'steady.flac', '181fm-christmas-soundtracks': 'steady.flac'},
     'change': {'dark-academia-piano': 'steady.flac', 'truckersfm': 'slow-steady.flac',
                'somafm-drone-zone': 'missing.flac', 'somafm-secret-agent': 'steady.flac',
                'lautfm-electro-swing': 'steady.flac'},
@@ -1307,7 +1354,7 @@ def run_child(mode, args):
             window = env.launch(page='rooms')
             rig = Rig(env, window, fakes, server)
             try:
-                (light if mode == 'light' else change)(rig, check, info, step)
+                {'light': light, 'change': change, 'season': season}[mode](rig, check, info, step)
             except Exception as failure:          # an exception is a failed check, the rest still reported
                 import traceback
                 traceback.print_exc()
@@ -1344,6 +1391,8 @@ def run_parent(args):
         runtime = tempfile.mkdtemp(prefix='o14l-', dir='/tmp')
         os.chmod(runtime, 0o700)
         environment = dict(os.environ, PYTHONFAULTHANDLER='1', XDG_RUNTIME_DIR=runtime)
+        if mode == 'season':
+            environment['LISTENING_HOURS_AT'] = SEASON_PIN
         log = output / (mode + '.log')
         with open(log, 'w') as handle:
             process = subprocess.Popen(['dbus-run-session', '--', sys.executable, str(HERE), '--child', mode, '--source',

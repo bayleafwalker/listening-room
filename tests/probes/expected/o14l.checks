@@ -54,3 +54,8 @@ X3 the fade length matches the dissolve
 X4 when the new stream fails the old music keeps playing at its level and the room stays (previous state kept)
 D3 with reduced motion the room change is immediate (no dissolve, no blank frame)
 C change the change child ran its checks and exited without crashing (exit 0)
+S0 the season child runs in season: every seasonal room is offered at the pin (probe premise)
+Z advent-window: its light zones brighten with the music, and inspect counts its zones
+Z jouluaatto: its light zones brighten with the music, and inspect counts its zones
+Z blue-hour-snow: its light zones brighten with the music, and inspect counts its zones
+C season the season child ran its checks and exited without crashing (exit 0)
