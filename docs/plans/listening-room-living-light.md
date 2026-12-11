@@ -163,3 +163,18 @@ on Living light should reconcile that sentence rather than sit beside it.
 - Other readers checked with the release edit applied locally: the probes that read the CHANGELOG (o10c C6k, o11c
   X5, o11h C1, o11m N1, o11s H1) take everything above an older release (2.4.0 or 2.5.0) and are unaffected;
   o11ft N3 and o11fo C1 look for 2.7.1 entries; o13w's test looks for 2.8.0; million and o5 have no CHANGELOG check.
+
+### 2026-12-11, XMAS acceptance author: the probe's premise covers the seasonal rooms
+
+- Source: the XMAS implementer's escalation E4 (`feat/xmas` `e2ca312`; plan `listening-room-christmas-rooms.md`,
+  revision R5).
+- Original check: `Fixtures.test_premises` (`tests/test_listening_o14l_oracles.py`) asserted that the tuned rooms with
+  light zones are exactly `after-hours`, `atomic-lounge`, `midnight-library`, `night-drive`, `northern-quiet`,
+  `velvet-circuit` and `wizard-valley`.
+- Original failure: the three Christmas rooms ship tuning with light zones, as XMAS criterion 17 requires, so the list
+  had three more entries (`advent-window`, `blue-hour-snow`, `jouluaatto`).
+- New check: the seven year-round rooms plus every recipe with a `season` in `room_catalogue.RECIPES`; a seasonal room
+  without light zones fails it. Finnish discoveries is still the one tuned room without zones, Long chant still has no
+  tuning. No bound or oracle changed. Note for the probe: `listening-o14l-acceptance.py` walks `tuned_rooms()`, so it
+  now also visits the seasonal rooms; out of season they cannot be entered (XMAS D1), which the probe's June pin
+  will show if it tries.

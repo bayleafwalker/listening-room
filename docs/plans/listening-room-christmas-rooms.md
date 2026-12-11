@@ -349,6 +349,15 @@ once the recipes exist, keeping their meaning for the year-round rooms: `test_li
   stream that is down all pass for Northern quiet and After hours; the generic oracles of criteria 14-18 pass for
   the rooms with masks (see "Author-set numbers").
 
+## Evidence on `feat/xmas` (`39ca932` merged with this branch, 2026-12-11)
+
+- Oracles: XMAS 113 tests, 112 pass, 1 fails: `BlueHourScene.test_snow_stays_in_the_open_air_and_shows` (407 snow
+  pixels outside the reference air, 68 allowed). The implementer's open map for Blue hour includes the near red
+  house's chimney (its upper right half, x 0.08-0.12, y 0.19-0.24) and the mid ice lantern beside the lane (x 0.36-0.39,
+  y 0.68-0.74), and snow is drawn over both. An implementation defect (the map in `src/weather/rooms.json`), not
+  an oracle change. O20W 28 OK, O14L 37 OK, O10H 46 OK (1 skip).
+- Probe (`acceptance OUT xmas`): 73 passed, 0 failed, 0 new, 0 missing.
+
 ## Found on main while writing this
 
 - **360 px Rooms is wider than the window (O11S B3 fails on `1f3d026`).** At 360x800 on a fresh profile every room
@@ -364,8 +373,44 @@ once the recipes exist, keeping their meaning for the year-round rooms: `test_li
 
 ## Review records
 
-None yet. For each plate: reviewer, date, the still at full size, the 360 px card and the 3440x1440 crop looked at,
-and the findings for criteria 12, 15 (no painted falling snow) and 29.
+For each plate: reviewer, date, the still at full size, the 360 px card and the 3440x1440 crop looked at, and the
+findings for criteria 12, 15 (no painted falling snow) and 29.
+
+Common to the three (reviewer: the XMAS acceptance author, plate reviewer; 2026-12-11; plates as committed on
+`feat/xmas` at `e2ca312`, 1672x941 JPEG). Looked at: each plate at full size, the window panes or sky cropped at
+native resolution to look for flakes, a 3440x1440 crop made as `cover_rect` does (full width, rows from 0.42 of the
+spare height), and a narrow centre crop scaled to 328 px as a stand-in for the 360 px card (the app's own card at
+360 px is the probe's AW/JA/BH-19e screenshot, not this). The three prompts in `src/artwork/prompts-christmas.json`
+were read in full: they name forbidden terms only to exclude them (revision R3) and name no artist or studio.
+
+- **`advent-window`: pass.** 466,685 bytes. Criterion 12: a timber room at dusk with a three-sash small-paned window
+  over a window seat; through it a snow-laden apple tree, a fence, a neighbour's house with one warm window and an
+  open violet-blue sky. Warm sources at the focal point: four beeswax candles on the sill, painted lit (the flames are
+  composited by `scripts/xmas-art.py`, as the provenance says; the still shows them lit), a paper star and the
+  stove's ember glass. At 3440x1440 the candles, the panes and the stove stay in frame (blanket and window head
+  trimmed); in the narrow card the window, the four candles and the star read. Criterion 15: no falling snow, streaks
+  or suspended flakes in any pane; the snow is lying (branches, fence, ground, frost at the pane corners); the only
+  vapour is the mug's steam, indoors. Criterion 29: no Santa, mascot or character, no text or logo (mug and book are
+  plain), no people or pets, no recognisable place.
+- **`jouluaatto`: pass.** 476,661 bytes. Criterion 12: a log tupa at night; two casements show a spruce, an oat sheaf
+  on a pole by the gate, the frozen lake, a red log smoke sauna with a lit window and smoke, a far hillside of small
+  lights and a few stars. Warm sources at the focal point: the seven-light candle arch on the sill (seven lights,
+  counted, with their reflections in the glass) and the table candle; the large straw himmeli hangs upper left. At
+  3440x1440 the arch, the sauna, the himmeli and the table candle stay in frame (the pastries are cut to their top
+  edge); in the narrow card the arch, the sauna light and a corner of the himmeli read. Criterion 15: no falling
+  snow in either casement; the specks in the sky are a few stars, the bright marks above the arch are its flames'
+  reflections in the glass. Criterion 29: no Joulupukki, tonttu or any figure, no text, packaging, flag or crest, no
+  people. Observation, not a failure of these criteria: the hillside lights read as a far village's windows as much
+  as a field of grave candles.
+- **`blue-hour-snow`: pass.** 400,858 bytes. Criterion 12: a snowed lane with footprints and a sled track between
+  falu-red and ochre board houses, to a small plain white church with one lit window under a forest ridge and a large
+  open sky graded to a thin apricot seam (no moon, no stars); spruces right, a kick-sled at the fence, chimney smoke.
+  Warm sources near the focal point: three readable ice lanterns (near, mid, far) and the windows. At 3440x1440 the
+  lane, the church, the lanterns and the sled stay in frame; in the narrow card the lane, the church and the mid and
+  far lanterns read (the near lantern falls outside it). Criterion 15: the sky is a clean gradient, no flake, streak
+  or haze of falling snow anywhere; all snow is lying. Criterion 29: no people, characters, sleigh or signage, no
+  text or logo; the church and village are generic, not a landmark I can recognise. Observation: the eye level is
+  near the lane rather than the high viewpoint the prompt asked for; not a criterion.
 
 ## Acceptance revisions
 
@@ -383,6 +428,41 @@ and the findings for criteria 12, 15 (no painted falling snow) and 29.
 - **R2 (2026-12-11, before implementation).** O16A `Premises.test_nine_builtin_rooms_with_card_text` read every
   `{'id': ..., 'name'` in `room_catalogue.py`, so any seasonal recipe failed it in every month. It now reads the
   recipes without a `season` field; the original expression is kept in a comment. On main it finds the same nine.
+
+- **R3 (2026-12-11, after the plates landed; source: implementer escalation E1).** Criterion 29's prompt check.
+  Original failures on `feat/xmas` `e2ca312`: `*Scene.test_provenance` raised `AttributeError` (it iterated
+  `data.get('assets', [])` over every `src/artwork/prompts-*.json`, and the pre-existing `prompts-exteriors.json`
+  stores `assets` as a dict keyed by room id, with `method` for the generation method), and once past that,
+  `assertNotRegex(prompt, FORBIDDEN_PROMPT)` failed all three rooms because the verbatim prompts name forbidden
+  terms only in exclusion clauses ("no Santa, Joulupukki, tonttu or elf figures", "copyrighted or trademarked
+  designs", "Avoid: ... Moomin-like figures"). Why: the records are verbatim and must stay honest, and an exclusion is
+  not a request. Now: `prompt_records` reads both shapes; `requested_terms` reports every forbidden term outside an
+  exclusion clause (a negation, "no / without / avoid / not / never / nor" or an `Avoid:` line, runs to the end of
+  its clause and is closed early by any word that makes it a request again: with, featuring, but, except, an article,
+  ...). The term list is unchanged. New controls `PromptCheck`: the real exclusion forms pass, and eleven requests
+  still fail (a plain request, "in the style of", a request after a semicolon, after "but", "featuring", "except",
+  "and a", a term before the negation, after an `Avoid:` line's full stop, behind an article, and on another line).
+- **R4 (2026-12-11, after the plates landed; source: implementer escalation E3 and the seam "Author-chosen seams").**
+  Reference air masks. Original state: the snow check judged against the room's own `src/weather/<room>-open.png`,
+  which shows only that the weather follows the implementer's mask; O20W's roster test failed for the three rooms at
+  day and night ("has no unmistakable sky drawn and is not in NO_WEATHER") and its sheet test asserted nine rooms.
+  Now: the acceptance author drew `air`, `solid` and `sky` reference masks for the three rooms from the committed
+  paintings (in O20W's `REFERENCE`, not copied from `src/scene_tuning` or `src/weather`); the interiors' air is the
+  glass minus mullions and everything inside the glass, Blue hour's follows the outdoor rooms' convention. The XMAS
+  snow check (`*Scene.test_snow_stays_in_the_open_air_and_shows`) now judges against the reference air with O20W's
+  tolerance and stray allowance (stricter: a too-generous open map now fails); `test_open_air_maps` still checks the
+  implementer's maps exist and their share. O20W's sheet test now expects every room in `SCENES` (the eight
+  year-round painted rooms, Long chant and each seasonal room) instead of `len == 9`. Recorded in O20W's own revisions
+  (`listening-room-feedback-2026-12-06.md`, fifth entry).
+- **R5 (2026-12-11; source: implementer escalations E4, E5).** Two older oracles named the year-round rooms only.
+  O14L `Fixtures.test_premises` asserted exactly seven lit tuned rooms and failed on the three seasonal rooms' light
+  zones (criterion 17 requires them): it now expects the seven plus every recipe with a `season`, so each seasonal
+  room must be lit too (recorded in `listening-room-living-light.md`). O10H
+  `test_nothing_else_in_the_tuning_changed` compared the set of tuning files with main's and failed on the three new
+  files (criterion 32 requires them): a seasonal room's own file is now allowed, nothing else may be added, and every
+  file main had must still ship unchanged (O10H has no plan here; the revision is in the oracle's docstring).
+- **E2 (2026-12-11, no oracle change).** `*Scene.test_review_record` failed for the three rooms because this plan
+  had no review record. The plate reviewer viewed the plates and wrote the records above; the oracle is unchanged.
 
 ## Decisions taken (coordinator, 2026-12-11)
 

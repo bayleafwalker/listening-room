@@ -157,6 +157,68 @@ REFERENCE = {
         'solid': [rect(0.333, 0.555, 0.386, 0.60), rect(0.383, 0.555, 0.437, 0.60), rect(0.96, 0.33, 1.0, 0.60)],
         'sky': [rect(0.64, 0.02, 0.95, 0.30), rect(0.42, 0.18, 0.60, 0.30)],
     },
+    # O20W revision 2026-12-11 (XMAS escalation E3): the three seasonal rooms, drawn by the XMAS acceptance author
+    # from the committed paintings (1672x941, feat/xmas e2ca312) under a 1 % grid and per-column colour profiles,
+    # independently of the implementer's masks. Interiors: the observer is indoors, so every pixel seen through the
+    # glass is open air (the nearest flake falls just outside the pane, in front of whatever lies beyond); solid are
+    # the frames, the mullions and everything on the inside of the glass (candles, holders, sill things, cushions).
+    'room-advent-window': {
+        # Three sashes: left x 0.131-0.297 (from y 0.010), middle 0.325-0.477 (from 0.030), right 0.506-0.643 (from
+        # 0.048), glass down to the sill at y 0.61. Mullions as measured; the left cushion, the spruce sprig, the
+        # lingonberries, the four candles with their flames, and the right-hand cushion are inside the glass.
+        'air': [rect(0.131, 0.010, 0.297, 0.612), rect(0.325, 0.030, 0.477, 0.612), rect(0.506, 0.048, 0.643, 0.609)],
+        'solid': [rect(0.211, 0.0, 0.216, 0.62), rect(0.12, 0.174, 0.30, 0.186), rect(0.12, 0.336, 0.30, 0.346),
+                  rect(0.12, 0.488, 0.30, 0.497),
+                  rect(0.400, 0.0, 0.404, 0.62), rect(0.32, 0.177, 0.48, 0.186), rect(0.32, 0.337, 0.48, 0.346),
+                  rect(0.32, 0.488, 0.48, 0.497),
+                  rect(0.574, 0.0, 0.578, 0.62), rect(0.50, 0.186, 0.65, 0.196), rect(0.50, 0.341, 0.65, 0.350),
+                  rect(0.50, 0.488, 0.65, 0.495),
+                  [(0.10, 0.48), (0.128, 0.49), (0.15, 0.555), (0.168, 0.615), (0.10, 0.615)],
+                  [(0.231, 0.590), (0.25, 0.525), (0.265, 0.52), (0.297, 0.545), (0.297, 0.615), (0.231, 0.615)],
+                  rect(0.325, 0.583, 0.368, 0.615)]
+                 + [rect(cx - 0.0115, 0.525, cx + 0.0115, 0.615) for cx in (0.426, 0.4605, 0.4945, 0.529)]
+                 + [rect(cx - 0.005, 0.486, cx + 0.005, 0.53) for cx in (0.426, 0.4605, 0.4945, 0.529)]
+                 + [[(0.577, 0.615), (0.579, 0.54), (0.587, 0.503), (0.60, 0.497), (0.645, 0.508), (0.645, 0.615)]],
+        # Open dusk sky above the far treeline (y 0.31), right of the apple tree's branches.
+        'sky': [rect(0.42, 0.045, 0.47, 0.17), rect(0.51, 0.06, 0.57, 0.18), rect(0.582, 0.06, 0.638, 0.18),
+                rect(0.42, 0.19, 0.47, 0.29), rect(0.51, 0.20, 0.57, 0.29), rect(0.582, 0.20, 0.638, 0.29)],
+    },
+    'room-jouluaatto': {
+        # Two casements in perspective: left x 0.334-0.582 (top 0.075 to 0.062, sill 0.632-0.636), right 0.629-0.912
+        # (top 0.045 to 0.025, sill 0.642-0.656). Mullions as measured; the seven-light candle arch (candles, flames,
+        # bridge) stands on the sill inside the glass. The spruce, the oat sheaf, the fence and the sauna are outside.
+        'air': [[(0.334, 0.075), (0.582, 0.062), (0.582, 0.636), (0.334, 0.632)],
+                [(0.629, 0.045), (0.912, 0.025), (0.912, 0.656), (0.629, 0.642)]],
+        'solid': [rect(0.450, 0.0, 0.459, 0.70), rect(0.33, 0.222, 0.59, 0.243), rect(0.33, 0.411, 0.59, 0.426),
+                  rect(0.766, 0.0, 0.773, 0.70), rect(0.62, 0.206, 0.92, 0.229), rect(0.62, 0.409, 0.92, 0.424),
+                  rect(0.531, 0.594, 0.544, 0.67), rect(0.553, 0.572, 0.566, 0.67), rect(0.577, 0.553, 0.590, 0.67),
+                  rect(0.623, 0.558, 0.637, 0.67), rect(0.646, 0.572, 0.661, 0.67), rect(0.669, 0.594, 0.684, 0.67),
+                  [(0.524, 0.68), (0.524, 0.665), (0.545, 0.652), (0.56, 0.636), (0.58, 0.623), (0.605, 0.615),
+                   (0.63, 0.622), (0.65, 0.636), (0.665, 0.65), (0.69, 0.665), (0.69, 0.68)]],
+        # Night sky above the far hillside (y 0.29), right of the spruce, clear of the sauna smoke.
+        'sky': [rect(0.405, 0.10, 0.445, 0.21), rect(0.465, 0.09, 0.575, 0.21), rect(0.635, 0.07, 0.76, 0.195),
+                rect(0.78, 0.05, 0.905, 0.195), rect(0.465, 0.25, 0.575, 0.285), rect(0.635, 0.24, 0.76, 0.285)],
+    },
+    'room-blue-hour-snow': {
+        # Outdoors, drawn as the other outdoor rooms are: the sky (chimney smoke included), the forest ridge, the far
+        # village and the church at the end of the lane (skyline, as After hours' city), the lane and the open snow
+        # field. Solid: the near red house with its roof and chimney (left), the yellow house and its chimney, the
+        # right-hand red house and its chimney, the spruces (right; the sky pockets between their tips are air), the
+        # fence and kick-sled (lower right), the big ice lantern (lower left) and the mid lantern beside the lane.
+        'air': [[(0.0, 0.0), (0.853, 0.0), (0.851, 0.07), (0.84, 0.11), (0.823, 0.172), (0.826, 0.215),
+                 (0.806, 0.285), (0.801, 0.37), (0.792, 0.36), (0.786, 0.294), (0.776, 0.335), (0.765, 0.375),
+                 (0.760, 0.43), (0.758, 0.478), (0.708, 0.515), (0.708, 0.48), (0.69, 0.48), (0.69, 0.53),
+                 (0.611, 0.597), (0.619, 0.69), (0.70, 0.70), (0.715, 0.80), (0.705, 0.88), (0.70, 1.0),
+                 (0.20, 1.0), (0.20, 0.74), (0.225, 0.715), (0.24, 0.69), (0.30, 0.685), (0.39, 0.68),
+                 (0.39, 0.565), (0.341, 0.531),
+                 (0.341, 0.472), (0.323, 0.472), (0.323, 0.519), (0.232, 0.455), (0.252, 0.47), (0.252, 0.425),
+                 (0.24, 0.392), (0.175, 0.318), (0.123, 0.262), (0.123, 0.185), (0.077, 0.185), (0.077, 0.222),
+                 (0.0, 0.165)],
+                [(0.853, 0.0), (0.888, 0.0), (0.888, 0.022), (0.93, 0.022), (0.925, 0.04), (0.915, 0.06), (0.895, 0.08), (0.885, 0.10), (0.875, 0.12), (0.874, 0.16),
+                 (0.884, 0.205), (0.878, 0.175), (0.862, 0.15), (0.866, 0.13), (0.858, 0.105), (0.851, 0.07)]],
+        'solid': [rect(0.355, 0.67, 0.398, 0.75)],
+        'sky': [rect(0.16, 0.02, 0.79, 0.25)],
+    },
     # O20W revision 2026-12-08: the unmistakable sky of the other rooms with open air, for the roster check only
     # (no 'air' drawing: their masks are not judged here, only that the weather is there to see).
     'room-atomic-lounge': {'sky': [rect(0.62, 0.24, 0.80, 0.36), rect(0.48, 0.27, 0.57, 0.37)]},
@@ -1166,7 +1228,14 @@ class O20WContactSheet(unittest.TestCase):
                              ['o20w-sheet-autumn.png', 'o20w-sheet-spring.png', 'o20w-sheet-summer.png',
                               'o20w-sheet-winter.png'])
             self.assertTrue(all(p.stat().st_size > 1000 for p in made))
-        self.assertEqual(len(module.rooms()), 9, 'every room: the eight painted rooms and Long chant')
+        # O20W revision 2026-12-11 (XMAS E3): was len(module.rooms()) == 9. The sheet covers every room SCENES has:
+        # the eight year-round painted rooms, Long chant and each seasonal room, whatever the date.
+        import visual_scenes
+        year_round = ['room-' + r for r in ('midnight-library', 'night-drive', 'northern-quiet', 'velvet-circuit',
+                                            'after-hours', 'atomic-lounge', 'finnish-discoveries', 'wizard-valley')]
+        expected = set(year_round) | {r for r in visual_scenes.SCENES if r.startswith('room-')} | {LONG_CHANT}
+        self.assertEqual(set(module.rooms()), expected, 'every room: the painted rooms, seasonal ones too, and Long chant')
+        self.assertLessEqual(set(year_round) | {LONG_CHANT}, set(module.rooms()))
 
 
 

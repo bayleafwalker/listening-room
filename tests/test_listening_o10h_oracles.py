@@ -13,6 +13,12 @@ Familiarity) is the acceptance probe tests/probes/listening-o10h-acceptance.py. 
   process of the GUI tree is read from /proc.
 
 Where a check reads source text instead of running something, the test says why.
+
+Revisions (O10H has no plan in docs/plans; they are recorded here and in docs/plans/listening-room-christmas-rooms.md):
+* 2026-12-11, source: XMAS escalation E5. test_nothing_else_in_the_tuning_changed compared the set of tuning files
+  with main's exactly; on feat/xmas it failed with the three seasonal rooms' new files (advent-window, jouluaatto,
+  blue-hour-snow), which XMAS criterion 32 requires. A seasonal room's own file is now allowed; every file main had
+  must still be shipped and equal, and nothing else may be added.
 """
 import copy
 import json
@@ -91,7 +97,13 @@ class TuningKeysGone(unittest.TestCase):
                     del data['effects'][index]['color']
             expected[path.stem] = data
         shipped = {path.stem: json.loads(path.read_text()) for path in sorted((SOURCE / 'scene_tuning').glob('*.json'))}
-        self.assertEqual(sorted(shipped), sorted(expected), 'the set of tuning files')
+        # Revision 2026-12-11 (XMAS escalation E5): the set of files was compared with main's exactly. A seasonal room
+        # (a recipe with a 'season'; XMAS criterion 32) brings its own new tuning file; nothing else may be added, and
+        # every file main had is still shipped and still equal.
+        import room_catalogue
+        seasonal = {recipe['id'] for recipe in room_catalogue.RECIPES if 'season' in recipe}
+        self.assertEqual(sorted(set(shipped) - seasonal), sorted(expected), 'the set of tuning files')
+        self.assertFalse(seasonal & set(expected), 'a seasonal room never replaces a year-round tuning file')
         for room in expected:
             self.assertEqual(shipped[room], expected[room], room)
 
