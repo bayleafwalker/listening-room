@@ -464,6 +464,22 @@ were read in full: they name forbidden terms only to exclude them (revision R3) 
 - **E2 (2026-12-11, no oracle change).** `*Scene.test_review_record` failed for the three rooms because this plan
   had no review record. The plate reviewer viewed the plates and wrote the records above; the oracle is unchanged.
 
+- **R6 (2026-12-11, after implementation; source: coordinator escalation B1).** Criterion 26's oracle
+  (`*Fallback.test_missing_art_falls_back_with_a_poster`). Original failure: all three rooms failed only in the
+  package build (`nix build .#listening-hub`): `checkPhase` runs `tests/run_suites.py` without
+  `LISTENING_HUB_ASSETS`, so `ambience.ASSETS` was `src/assets`, every rendered view was unavailable and there was
+  no year-round view to fall back to; under `scripts/listening-dev.sh test` it passed. Why: the oracle judged the
+  environment it happened to inherit, not the app with its assets. Now the oracle points `ambience.ASSETS` at the
+  rendered assets for its own process (`LISTENING_HUB_ASSETS` if set, else the `./assets` link the build makes) and
+  fails with an actionable message if none exist anywhere. Not a skip; the assertions are unchanged.
+- **R7 (2026-12-11, after implementation; source: coordinator escalation B2).** O14L's window probe walked every
+  tuned room on its June pin; Advent window refuses entry out of season (D1), the light child raised `SessionError`
+  and seven `Z` checks went missing. The year-round rooms keep their checks in the light child unchanged; a new
+  `season` child pinned to 20 December 13:00 Helsinki enters each seasonal room with the same criterion 4 check
+  and bar (`Z <room>: its light zones brighten ...`) after a premise check `S0` that every seasonal room is offered
+  at the pin. Expected list `tests/probes/expected/o14l.checks` gains `S0`, the three `Z` checks and `C season`.
+  Recorded in `listening-room-living-light.md`.
+
 ## Decisions taken (coordinator, 2026-12-11)
 
 Following the operator's direction (holistic ambiance first; ship all three rooms, Advent window first):

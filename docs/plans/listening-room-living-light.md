@@ -178,3 +178,16 @@ on Living light should reconcile that sentence rather than sit beside it.
   tuning. No bound or oracle changed. Note for the probe: `listening-o14l-acceptance.py` walks `tuned_rooms()`, so it
   now also visits the seasonal rooms; out of season they cannot be entered (XMAS D1), which the probe's June pin
   will show if it tries.
+
+### 2026-12-11 (second entry), XMAS acceptance author: seasonal rooms in the window probe
+
+- Source: the coordinator's escalation B2 for XMAS (`feat/xmas` `5f59144`).
+- Original failure: `listening-o14l-acceptance.py`'s light child entered every tuned room from `tuned_rooms()` on the
+  probe's June pin; Advent window refuses entry out of season (XMAS decision D1), the child raised `SessionError` and
+  seven `Z` checks went missing.
+- Revision: the light child's criterion 4 loop now leaves out the seasonal rooms (recipes with a `season`); the
+  year-round rooms, their order and their checks are unchanged. A third child, `season`, runs with
+  `LISTENING_HOURS_AT=2026-12-20T13:00:00+02:00 Europe/Helsinki` (every Christmas room offered, daylight) and applies
+  the same check and bar to each seasonal room (`Z advent-window`, `Z jouluaatto`, `Z blue-hour-snow`), after its
+  premise `S0` (every seasonal room is offered at the pin). New expected checks: `S0`, the three `Z`, `C season`.
+
