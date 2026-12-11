@@ -1017,19 +1017,37 @@ class DesktopRequest(unittest.TestCase):
                 'active': {'music': {'reference': reference, 'station': definition, 'name': current['name']}},
                 'layers': {'music': {'status': 'Playing', 'item': current['id'], 'position': position}}}
 
-    def definition(self, generation):
-        return {'id': 'station-x', 'name': 'Phone station', 'sources': [track_source(SEED)], 'fallbacks': [],
+    def definition(self, generation, sources=None):
+        return {'id': 'station-x', 'name': 'Phone station', 'sources': sources or [track_source(SEED)], 'fallbacks': [],
                 'preferences': {}, 'end_policy': 'stop', 'arc': 'none', 'generation': {'kind': generation},
                 'presenter': {'enabled': False}, 'speech': False}
 
     def test_the_generation_goes_with_the_station(self):
+        """Revision 2026-12-11 (source: STS implementer escalation, feat/sts 88ba605; the coordinator's decision that
+        STS criterion 15 supersedes PHC decision D1(a)): a collection station of a song, an album or a playlist goes on
+        with related music on the desktop, so it is handed off as continuing (`audiomuse`). The first version expected
+        a one-song collection station to go as `collection` (or with no generation); with the handoff following STS 15
+        it failed: "{'kind': 'audiomuse'} not found in ({'kind': 'collection'}, None)". A station the desktop does not
+        continue (a genre: an Instant Mix already, STS) still goes as collection, and the service still ends such a
+        stream after its last track (scenario 'end stop')."""
         import desktop_link
-        for generation in ('audiomuse', 'collection'):
-            sent, _ = desktop_link.handoff_body(self.snapshot(self.definition(generation)))
+        album = {'source_id': 'library', 'reference': {'provider': 'jellyfin', 'id': ALBUM['id'], 'type': 'MusicAlbum',
+                                                       'name': ALBUM['name']}}
+        playlist = {'source_id': 'library', 'reference': {'provider': 'jellyfin', 'id': tid('Playlist'), 'type': 'Playlist',
+                                                          'name': 'Evening'}}
+        genre = {'source_id': 'library', 'reference': {'provider': 'jellyfin', 'id': tid('Ambient'), 'type': 'MusicGenre',
+                                                       'name': 'Ambient'}}
+        cases = (('an AudioMuse station', 'audiomuse', None, {'kind': 'audiomuse'}),
+                 ('a song station', 'collection', [track_source(SEED)], {'kind': 'audiomuse'}),
+                 ('an album station', 'collection', [album], {'kind': 'audiomuse'}),
+                 ('a playlist station', 'collection', [playlist], {'kind': 'audiomuse'}),
+                 ('a genre station (not continued by the desktop)', 'collection', [genre], {'kind': 'collection'}))
+        for label, generation, sources, wanted in cases:
+            sent, _ = desktop_link.handoff_body(self.snapshot(self.definition(generation, sources)))
             got = ((sent or {}).get('station') or {}).get('generation')
-            if generation == 'audiomuse' and got is None:
-                self.fail(NOT_YET + 'handoff_body drops the station\'s generation: %r' % (sent,))
-            self.assertIn(got, ({'kind': generation},) if generation == 'audiomuse' else ({'kind': 'collection'}, None))
+            if got is None and wanted == {'kind': 'audiomuse'}:
+                self.fail(NOT_YET + 'handoff_body sends %s without a continuing generation: %r' % (label, sent))
+            self.assertIn(got, (wanted, None) if wanted == {'kind': 'collection'} else (wanted,), label)
 
     def controller(self):
         from unittest import mock

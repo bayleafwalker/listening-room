@@ -67,6 +67,9 @@ YOUTUBE = 'https://www.youtube.com/watch?v=aaaaaaaaaaa'
 ONE_SONG = {'name': 'One song', 'sources': [{'source_id': 'library', 'reference': copy.deepcopy(o6_env.TRACKS[0])}],
             'fallbacks': [], 'preferences': {}, 'end_policy': 'stop', 'arc': 'none', 'generation': {'kind': 'collection'}}
 ONE_SONG_MIX = dict(copy.deepcopy(ONE_SONG), name='One song mix', generation={'kind': 'audiomuse'})
+LAST_SONG = dict(copy.deepcopy(ONE_SONG), name='Last song')       # played while nothing related can be found
+GENRE_REFERENCE = {'provider': 'jellyfin', 'id': 'genre-ambient', 'type': 'MusicGenre', 'name': 'Ambient'}
+GENRE = dict(copy.deepcopy(ONE_SONG), name='Ambient genre', sources=[{'source_id': 'library', 'reference': GENRE_REFERENCE}])
 
 
 def check(name, ok, detail=''):
@@ -464,8 +467,48 @@ def scenario_g(env, window, service):
     return station
 
 
+def ended_in_words(env, before):
+    return bool(new_sentences(env, before, r'(?i)ended|finished|came to an end|is over')
+                and any(re.search(r'(?i)last track|ran out|no more|played (all|every)|nothing (similar|new|more)', t)
+                        for t in texts(env) - before))
+
+
 def scenario_e(env, window, service):
-    for key, definition in (('E', ONE_SONG), ('EG', ONE_SONG_MIX)):
+    """Revision 2026-12-11 (source: STS implementer escalation, feat/sts 88ba605; coordinator decision on STS
+    criterion 15, which supersedes PHC decision D1(a), "PHC-1(a)"). A one-song station no longer ends after its song:
+    it goes on with related music, and its handoff names the playing item. The original E1 ("when One song ends, Now
+    says it ended") and E3 ("the phone resumes the station again from its start") failed on feat/sts 88ba605 with
+    the handoff change for that reason (Now showed "Quiet study", the request named track-2 at 7.7 s as AudioMuse).
+    "Ended in words" and the resume rules now run on stations that truly end: X, a song station for which nothing
+    related is found; EG, an AudioMuse station whose similar tracks are used up; GX, a genre station, which the
+    desktop does not continue (STS: a genre is an Instant Mix already) and which the phone restarts from its start."""
+    # E: a one-song station goes on, and the phone takes it from where it is
+    env.nothing_related = False
+    play_station(env, ONE_SONG)
+    window.show_now()
+    env.pump(1.)
+    check('E0 One song plays (probe premise)', music(env).get('status') == 'Playing', music(env))
+    before = texts(env)
+    end_track(env)
+    on = wait(env, lambda: music(env).get('status') == 'Playing' and music(env).get('item') not in (None, o6_env.TRACKS[0]['id']),
+              STATE_S)
+    check('E1 a one-song station goes on after its song with related music, and Now does not say it ended',
+          on and not ended_in_words(env, before), 'music %r; new texts %r' % (music(env), sorted(texts(env) - before)[:4]))
+    found = button(env)
+    check('E2 "Continue on phone" is offered while it goes on', found is not None and found.get_sensitive(), '')
+    layer = music(env)
+    pressed, body, _, shown = handoff(env, window, service)
+    item, position = (body.get('item') or {}).get('id'), body.get('position')
+    check('E3 the phone takes it as a continuing station from the playing item and position',
+          pressed and (body.get('station') or {}).get('generation') == {'kind': 'audiomuse'} and item == layer.get('item')
+          and isinstance(position, (int, float)) and abs(position - float(layer.get('position') or 0)) <= POSITION_S,
+          'sent item %r at %r; playing %r at %r; station %r' % (item, position, layer.get('item'), layer.get('position'),
+                                                                body.get('station')))
+    check('E4 the link is shown', shown, '')
+    dismiss(env, window)
+    # X and EG end for real; GX ends and restarts on the phone
+    for key, definition, nothing in (('X', LAST_SONG, True), ('EG', ONE_SONG_MIX, False), ('GX', GENRE, False)):
+        env.nothing_related = nothing
         play_station(env, definition)
         window.show_now()
         env.pump(1.)
@@ -473,8 +516,7 @@ def scenario_e(env, window, service):
         check('%s0 %s plays (probe premise)' % (key, definition['name']), layer.get('status') == 'Playing', layer)
         before = texts(env)
         end_track(env)
-        told = wait(env, lambda: new_sentences(env, before, r'(?i)ended|finished|came to an end|is over')
-                    and any(re.search(r'(?i)last track|ran out|no more|played (all|every)', t) for t in texts(env) - before), STATE_S)
+        told = wait(env, lambda: ended_in_words(env, before), STATE_S)
         check('%s1 when %s ends, Now says it ended and why, in words' % (key, definition['name']), told,
               sorted(texts(env) - before)[:6])
         found = button(env)
@@ -482,16 +524,19 @@ def scenario_e(env, window, service):
               found is not None and found.get_sensitive(), 'no mapped, sensitive "%s" button' % LABEL)
         pressed, body, _, shown = handoff(env, window, service)
         item, position = (body.get('item') or {}).get('id'), body.get('position')
-        if key == 'E':
-            ok = pressed and (item is None or (item == o6_env.TRACKS[0]['id'] and isinstance(position, (int, float)) and position <= POSITION_S))
+        generation = (body.get('station') or {}).get('generation')
+        if key == 'GX':
+            ok = pressed and generation in ({'kind': 'collection'}, None) and (item is None or (
+                item == o6_env.TRACKS[0]['id'] and isinstance(position, (int, float)) and position <= POSITION_S))
             what = 'the station again from its start'
         else:
             ok = (pressed and item == layer.get('item') and isinstance(position, (int, float)) and position >= 100 - POSITION_S
-                  and ((body.get('station') or {}).get('generation') == {'kind': 'audiomuse'}))
-            what = 'after its last track, with its continuation'
+                  and generation == {'kind': 'audiomuse'})
+            what = 'after its last track, with its continuation (never the song again)'
         check('%s3 the phone resumes %s' % (key, what), ok, 'sent item %r at %r; station %r' % (item, position, body.get('station')))
         check('%s4 the link is shown' % key, shown, '')
         dismiss(env, window)
+    env.nothing_related = False
 
 
 def scenario_l(env, window, service):
@@ -583,15 +628,30 @@ def scenario_r(env, window, service):
     dismiss(env, window)
 
 
+def related(env, found):
+    if getattr(env, 'nothing_related', False):
+        import online_services
+        raise online_services.ConnectionError('AudioMuse returned no similar tracks; check library analysis')
+    return found
+
+
 def run(env):
     import online_services
     from unittest.mock import patch
-    # A track's own queue is the track (as Jellyfin's); an AudioMuse station on the desktop plays one similar track.
+    # A track's own queue is the track (as Jellyfin's), a genre's is one fixture track; an AudioMuse station on the
+    # desktop plays one similar track.
     patches = [patch.object(online_services, 'jellyfin_queue',
                             side_effect=lambda item, cancel_event=None: [copy.deepcopy(item)] if item.get('type') == 'Audio'
+                            else [copy.deepcopy(o6_env.TRACKS[0])] if item.get('type') == 'MusicGenre'
                             else copy.deepcopy(o6_env.TRACKS)),
-               patch.object(online_services, 'audiomuse_similar',
-                            side_effect=lambda item, cancel_event=None: [copy.deepcopy(o6_env.TRACKS[1])])]
+               patch.object(online_services, 'audiomuse_similar', side_effect=lambda item, cancel_event=None: related(
+                   env, [copy.deepcopy(o6_env.TRACKS[1])]))]
+    # Jellyfin's Instant Mix (STS): a genre's mix is its one fixture track; a track's or an album's is the fixture
+    # tracks. With env.nothing_related set, neither AudioMuse nor Instant Mix finds anything.
+    if hasattr(online_services, 'jellyfin_instant_mix'):
+        patches.append(patch.object(online_services, 'jellyfin_instant_mix', side_effect=lambda item, limit=None, cancel_event=None: related(
+            env, [copy.deepcopy(o6_env.TRACKS[0])] if item.get('type') == 'MusicGenre' else copy.deepcopy(o6_env.TRACKS))))
+    env.nothing_related = False
     for item in patches:
         item.start()
     service = FakeService()
