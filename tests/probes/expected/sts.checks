@@ -1,0 +1,162 @@
+# STS acceptance (tests/probes/listening-sts-acceptance.py), written by the independent acceptance author from
+# docs/plans/listening-room-station-starts.md.
+# This is the TARGET: every check passes on the finished outcome. P1-P3 are the probe's premises and the "C ..."
+# checks say each scenario ran without crashing. W1 and W2 are listed once per scenario that checks them.
+# Against main fe4ec97 (New station opens on "Stream link", no shelves; stations managed only through "More actions"):
+# 45 of 151 pass. What passes there: P1-P3, the C checks, B3 (no search field on opening), B6 (moods in the dialog),
+# B4 (Library search still makes a playing station), G1-G3 (link, built-in radio and radio search still make stations),
+# M1 (no garbled markup, trivially while nothing is shown), W1, W2, X2-X5 (closing the dialog stays quiet, trivially while
+# nothing loads) and H2 (no stall, trivially). V1 is not reached on main (its flow cannot choose a shelf item).
+# Author-set limits: 3 s for the shelves (5 s huge), 6 s for a start, 3 s for a message, 1 s worst stall, 0.6 s after
+# Cancel, 12 choices per shelf. How the window is read: the probe's docstring. Not exercised: the plan's "Not encoded".
+P1 the fixture: Jellyfin and AudioMuse are connected and the history has the three library plays (probe premise)
+B1 New station opens on shelves: "Your playlists" is shown without typing or pressing anything
+B1 New station opens on shelves: "AudioMuse mixes" is shown without typing or pressing anything
+B1 New station opens on shelves: "From what you've been playing" is shown without typing or pressing anything
+B1 New station opens on shelves: "A genre" is shown without typing or pressing anything
+B1 New station opens on shelves: "An artist" is shown without typing or pressing anything
+B2 the shelves show within 3 s of opening
+B7 New station does not open on "Stream link": no link field is shown on opening
+B3 search is not the first thing shown: no search field is shown or focused on opening
+S1a "Your playlists" offers the listener's own Jellyfin playlists
+S1b no AudioMuse mix is on "Your playlists"
+S2a the AudioMuse shelf offers AudioMuse's mixes
+S2b the AudioMuse shelf holds none of the listener's own playlists (not even "automatic for the people", "Road trip instant" or "My_automatic_backup")
+S2c the AudioMuse shelf is labelled as AudioMuse's
+S2d AudioMuse's technical name endings (_automatic, _instant) are not shown
+S3a "From what you've been playing" offers a start
+S4a the genre shelf offers genres of the library
+S4b the artist shelf offers artists of the library
+B5 "Your playlists" offers a few choices at a time (1 to 12), not a listing
+R1 the choices on "Your playlists" are shown with artwork
+B5 "AudioMuse mixes" offers a few choices at a time (1 to 12), not a listing
+R1 the choices on "AudioMuse mixes" are shown with artwork
+B5 "From what you've been playing" offers a few choices at a time (1 to 12), not a listing
+R1 the choices on "From what you've been playing" are shown with artwork
+B5 "A genre" offers a few choices at a time (1 to 12), not a listing
+R1 the choices on "A genre" are shown with artwork
+B5 "An artist" offers a few choices at a time (1 to 12), not a listing
+R1 the choices on "An artist" are shown with artwork
+B6 the moods are offered beside the shelves, in the same dialog
+M1 names with markup characters, where shown, are shown as written (never parsed or blanked)
+M3 a playlist name of 350 characters does not widen the dialog past the window
+A1 a station from one song keeps going by default: no continuation option is left off for the listener to find
+B4 search is still there as a fallback: Library search finds a track and a station made from it plays
+W1 every Jellyfin request carried the MediaBrowser Authorization header and no token in the URL
+W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and asked to change nothing
+C shelves ran its checks without crashing
+L1 Listen > Library shows "Start a station" for an album without opening a menu
+L2 it starts a station from that album within 6 s
+C library_start ran its checks without crashing
+F1-a a station is made from "Your playlists", with the mood chosen in the dialog
+F1-b it plays within 6 s
+F1-c it plays only from what was chosen
+F1-d it is a running station: more than one track to play
+F1-e the station is named as the listener saw the choice (no ids, no technical endings)
+F1-f Now shows the station by that name
+F1-h Create station also starts it
+V1 a saved station never offers "Save as station" (Now, Listen, its card's menu)
+W1 every Jellyfin request carried the MediaBrowser Authorization header and no token in the URL
+W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and asked to change nothing
+C start_playlist ran its checks without crashing
+F2-a a station is made from "AudioMuse mixes", with the mood chosen in the dialog
+F2-b it plays within 6 s
+F2-c it plays only from what was chosen
+F2-d it is a running station: more than one track to play
+F2-e the station is named as the listener saw the choice (no ids, no technical endings)
+F2-f Now shows the station by that name
+F2-h Create station also starts it
+W1 every Jellyfin request carried the MediaBrowser Authorization header and no token in the URL
+W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and asked to change nothing
+C start_mix ran its checks without crashing
+F3-a a station is made from "A genre", with the mood chosen in the dialog
+F3-b it plays within 6 s
+F3-c it plays only from what was chosen
+F3-d it is a running station: more than one track to play
+F3-e the station is named as the listener saw the choice (no ids, no technical endings)
+F3-f Now shows the station by that name
+F3-h Create station also starts it
+F3-g Jellyfin was asked for an Instant Mix
+W1 every Jellyfin request carried the MediaBrowser Authorization header and no token in the URL
+W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and asked to change nothing
+C start_genre ran its checks without crashing
+F4-a a station is made from "An artist", with the mood chosen in the dialog
+F4-b it plays within 6 s
+F4-c it plays only from what was chosen
+F4-d it is a running station: more than one track to play
+F4-e the station is named as the listener saw the choice (no ids, no technical endings)
+F4-f Now shows the station by that name
+F4-h Create station also starts it
+F4-g Jellyfin was asked for an Instant Mix
+W1 every Jellyfin request carried the MediaBrowser Authorization header and no token in the URL
+W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and asked to change nothing
+C start_artist ran its checks without crashing
+P2 the history holds the three library plays and a radio play (probe premise)
+F5-a a station is made from what was played, with the mood chosen in the dialog
+F5-b it plays within 6 s
+F5-c it plays only what was played, its artists, its Instant Mix or AudioMuse's similar tracks
+F5-d it is a running station: more than one track to play
+W1 every Jellyfin request carried the MediaBrowser Authorization header and no token in the URL
+W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and asked to change nothing
+C start_history ran its checks without crashing
+Z1 a playlist with no playable track is not offered, or the listener is told in words that it cannot play, and nothing plays
+C nothing_playable ran its checks without crashing
+Z2 a genre with no tracks is not offered, or the listener is told in words that it cannot play, and nothing plays
+C empty_genre ran its checks without crashing
+N1 without Jellyfin, "Your playlists" says where to connect it (Jellyfin, Preferences)
+N1 without Jellyfin, "AudioMuse mixes" says where to connect it (Jellyfin, Preferences)
+N1 without Jellyfin, "A genre" says where to connect it (Jellyfin, Preferences)
+N1 without Jellyfin, "An artist" says where to connect it (Jellyfin, Preferences)
+N1 without Jellyfin, "From what you've been playing" says where to connect it (Jellyfin, Preferences)
+G1 a pasted stream link still makes a station
+G2 built-in radio still makes a station
+G3 a radio search still makes a station
+C no_jellyfin ran its checks without crashing
+E1 an empty "Your playlists" says why: it says what is missing, and does not call it a failure
+E1 an empty "AudioMuse mixes" says why: it says what is missing, and does not call it a failure
+E1 an empty "A genre" says why: it says what is missing, and does not call it a failure
+E1 an empty "An artist" says why: it says what is missing, and does not call it a failure
+E1 an empty "From what you've been playing" says why: it says what is missing, and does not call it a failure
+C empty_library ran its checks without crashing
+A1 without AudioMuse connected, its shelf lists the mixes found in Jellyfin or says where to connect AudioMuse
+A2 without AudioMuse connected, its mixes are still not on "Your playlists"
+A3 without AudioMuse, a station from what was played still plays from the history
+C audiomuse_off ran its checks without crashing
+D1 with AudioMuse unreachable the shelves still show within 3 s
+D2 with AudioMuse unreachable its shelf lists the mixes found in Jellyfin or says in words that AudioMuse could not be reached
+D3 with AudioMuse unreachable, a station from what was played still plays from the history
+C audiomuse_down ran its checks without crashing
+J1 when Jellyfin answers HTTP 500, "Your playlists" says so in words and does not call the library empty
+J1 when Jellyfin answers HTTP 500, "AudioMuse mixes" says so in words and does not call the library empty
+J1 when Jellyfin answers HTTP 500, "A genre" says so in words and does not call the library empty
+J1 when Jellyfin answers HTTP 500, "An artist" says so in words and does not call the library empty
+C jellyfin_fails ran its checks without crashing
+J2 when Jellyfin cannot be reached, "Your playlists" says so in words and does not call the library empty
+J2 when Jellyfin cannot be reached, "AudioMuse mixes" says so in words and does not call the library empty
+J2 when Jellyfin cannot be reached, "A genre" says so in words and does not call the library empty
+J2 when Jellyfin cannot be reached, "An artist" says so in words and does not call the library empty
+C jellyfin_down ran its checks without crashing
+X1 while the shelves load, the dialog shows that they are loading
+X2 Cancel closes the dialog while the shelves load
+X3 after closing, no new request goes to Jellyfin (from 0.6 s on)
+X4 after closing, nothing from the shelves appears anywhere and no error is shown
+X5 closing created no station
+X6 opening New station again shows the shelves
+C cancel_loading ran its checks without crashing
+H1 with a huge library the playlists shelf shows within 5 s
+H2 the window never stalls for more than 1 s while the shelves load
+H3 with a huge library "Your playlists" still offers a few choices (1 to 12), not a listing
+H3 with a huge library "AudioMuse mixes" still offers a few choices (1 to 12), not a listing
+H3 with a huge library "A genre" still offers a few choices (1 to 12), not a listing
+H3 with a huge library "An artist" still offers a few choices (1 to 12), not a listing
+C huge ran its checks without crashing
+P3 three saved stations: Morning lift, Delete me, Rename me (probe premise)
+K1 Delete is findable on the stations list without the "More actions" menu
+K2 Delete asks first: nothing is deleted until the listener confirms
+K3 after confirming, the station is gone and the listener is told (Undo, or a message saying it was deleted)
+K4 Undo, when offered, puts the station back as it was
+K7 the card of "Morning lift" has a menu with Delete and Rename
+K7 the card of "Rename me" has a menu with Delete and Rename
+K5 Rename is findable on the stations list without the "More actions" menu
+K6 Rename takes a new name and the station is saved under it
+C manage ran its checks without crashing
