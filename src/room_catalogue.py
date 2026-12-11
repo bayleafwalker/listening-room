@@ -69,14 +69,14 @@ RECIPES = (
      'description': 'A window seat in a timber house on an Advent evening. Snow beyond the glass, a low fire and the '
                     'candles of the week on the sill. SomaFM Christmas Lounge keeps the carols soft and unhurried.',
      'tags': ['Christmas', 'Advent', 'fireside', 'lounge'],
-     'atmosphere': 'fireplace', 'season': {'from': 'advent', 'to': '01-06'}},
+     'bed': 'fireplace', 'season': {'from': 'advent', 'to': '01-06'}},
     {'id': 'jouluaatto', 'name': 'Jouluaatto',
      'subtitle': 'Christmas Eve in a Finnish farmhouse', 'source_id': 'yle-klassinen',
      'view_ids': ('room-jouluaatto', 'northern-lake'),
      'description': 'Christmas Eve from a farmhouse window: the sauna lit by the frozen lake, candles in the snow and '
                     'a sheaf of oats for the birds. Yle Klassinen keeps the house quiet until Christmas comes.',
      'tags': ['Christmas', 'Finnish', 'joulu', 'Christmas Eve', 'sauna', 'Yle'],
-     'atmosphere': 'fireplace', 'season': {'from': 'advent', 'to': '01-06'}, 'featured': {'from': '12-23', 'to': '12-26'},
+     'bed': 'fireplace', 'season': {'from': 'advent', 'to': '01-06'}, 'featured': {'from': '12-23', 'to': '12-26'},
      'dated': ({'from': '12-24', 'to': '12-26', 'source_id': 'yle-radio-suomi',
                 'description': 'Christmas Eve from a farmhouse window: the sauna lit by the frozen lake, candles in the '
                                'snow and a sheaf of oats for the birds. Yle Radio Suomi carries the Christmas days.'},)},
@@ -87,7 +87,7 @@ RECIPES = (
                     'snowbanks and windows lit early. Christmas Soundtracks from 181.FM brings orchestral carols and '
                     'winter scores.',
      'tags': ['Christmas', 'winter', 'blue hour', 'walk', 'orchestral', 'landscape'],
-     'atmosphere': 'forest-wind', 'season': {'from': '12-01', 'to': '02-29'},
+     'bed': 'forest-wind', 'season': {'from': '12-01', 'to': '02-29'},
      # After Epiphany it stays as a winter room (operator decision D2) with winter classical music.
      'dated': ({'from': '01-07', 'to': '02-29', 'source_id': 'yle-klassinen', 'tags': ['winter', 'blue hour', 'walk',
                                                                                         'classical', 'landscape'],
@@ -103,24 +103,29 @@ def known(room_id):
     return next((recipe for recipe in RECIPES if recipe.get('id') == room_id), None)
 
 
+def _window(window, day, recipe=None, log=None):
+    """Whether a calendar window holds on a local date; a malformed one never does (one line into `log`)."""
+    try:
+        return room_hours.in_season(window, day)
+    except (ValueError, TypeError) as error:
+        if log is not None:
+            log.append('room %s is not offered: its season %r is malformed (%s)'
+                       % ((recipe or {}).get('id'), window, error))
+        return False
+
+
 def offered_now(recipe, day=None, log=None):
     """Whether a recipe is offered on a local date (today by default). A malformed season is never offered; `log`
     (a list) collects one line for it."""
-    if 'season' not in recipe:
-        return True
-    try:
-        return room_hours.in_season(recipe['season'], day)
-    except (ValueError, TypeError) as error:
-        if log is not None:
-            log.append('room %s is not offered: its season %r is malformed (%s)' % (recipe.get('id'), recipe['season'], error))
-        return False
+    return 'season' not in recipe or _window(recipe['season'], day, recipe, log)
 
 
 def on_days(window, day):
-    try:
-        return room_hours.in_season(window, day)
-    except (ValueError, TypeError):
-        return False
+    return _window(window, day)
+
+
+def featured(recipe, day):
+    return bool(recipe.get('featured')) and on_days(recipe['featured'], day)
 
 
 def for_day(recipe, day):
@@ -134,10 +139,18 @@ def for_day(recipe, day):
 
 
 def seasonal_offered(day=None):
-    """The ids of the seasonal rooms offered on a local date, in recipe order: cheap (no sources, no views), so a
-    poll can notice the season change (room_session's config generation)."""
+    """The ids of the seasonal rooms offered on a local date, in recipe order."""
     day = day or room_hours.local_date()
     return tuple(recipe['id'] for recipe in RECIPES if 'season' in recipe and offered_now(recipe, day))
+
+
+def seasonal_state(day=None):
+    """What the date decides about the seasonal rooms offered on it: each id, its source that day and whether it
+    is featured. Cheap (no sources, no views), so a poll notices every change of day that changes Rooms (room_session's
+    config generation)."""
+    day = day or room_hours.local_date()
+    return tuple('%s=%s%s' % (recipe['id'], for_day(recipe, day).get('source_id'), '*' if featured(recipe, day) else '')
+                 for recipe in RECIPES if 'season' in recipe and offered_now(recipe, day))
 
 
 def returns_on(room_id, day=None):
@@ -149,16 +162,27 @@ def returns_on(room_id, day=None):
         return None
 
 
+def out_of_season(room_id, day=None):
+    """One plain line for a known seasonal room asked for out of its season, naming the day it returns; else None."""
+    recipe = known(room_id)
+    returns = returns_on(room_id, day) if recipe else None
+    if not returns:
+        return None
+    month = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+             'November', 'December')[returns.month - 1]
+    return '%s is here from %d %s' % (recipe['name'], returns.day, month)
+
+
 def _offered_recipes(day):
     """Offered recipes in browsing order: a room on its featured days, the other seasonal rooms in season, then
-    the year-round rooms in their own order."""
+    the year-round rooms in their own order. Malformed seasons are logged in one line per call."""
     problems = []
     offered = [recipe for recipe in RECIPES if offered_now(recipe, day, problems)]
-    for line in problems:
-        LOG.warning('listening-room: %s', line)
-    featured = [r for r in offered if 'season' in r and r.get('featured') and on_days(r['featured'], day)]
-    seasonal = [r for r in offered if 'season' in r and r not in featured]
-    return featured + seasonal + [r for r in offered if 'season' not in r]
+    if problems:
+        LOG.warning('listening-room: %s', '; '.join(problems))
+    first = [r for r in offered if 'season' in r and featured(r, day)]
+    seasonal = [r for r in offered if 'season' in r and r not in first]
+    return first + seasonal + [r for r in offered if 'season' not in r]
 
 
 def _poster(view):
@@ -179,7 +203,7 @@ def _room_item(recipe, view_ids, sources, views, last):
     source = sources.get(recipe['source_id'])
     view = next((views[key] for key in view_ids
                  if key in views and views[key].get('available', True)), None)
-    item = {key: value for key, value in recipe.items() if key != 'view_ids' and key not in CALENDAR}
+    item = {key: value for key, value in recipe.items() if key != 'view_ids'}     # rooms() passes for_day's
     item.update(source_name=source['name'] if source else 'Source unavailable',
                 source_kind=source.get('kind') if source else None,
                 view_id=view['id'] if view else None,

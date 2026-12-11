@@ -307,7 +307,8 @@ def list_stations(context, arguments):
 def list_rooms(context, arguments):
     return {'rooms': [context.store.describe_room(r) for r in context.store.rooms()],
             'built_in': [{'room_id': r['id'], 'name': r['name'], 'subtitle': r['subtitle'],
-                          'description': r['description']} for r in mcp_store.ROOM_TEMPLATES.values()]}
+                          'description': r['description']} for r in mcp_store.ROOM_TEMPLATES.values()
+                         if mcp_store.room_catalogue.offered_now(r)]}      # XMAS: seasonal rooms only in season
 
 
 def search_library(context, arguments):
@@ -423,7 +424,11 @@ def create_station(context, arguments):
 
 
 def create_room(context, arguments):
-    room = context.store.create_room(_text(arguments, 'name'), _text(arguments, 'room_id', limit=100),
+    room_id = _text(arguments, 'room_id', limit=100)
+    template = mcp_store.ROOM_TEMPLATES.get(room_id)
+    if template and not mcp_store.room_catalogue.offered_now(template):      # XMAS: a seasonal room, out of season
+        raise ToolError(mcp_store.room_catalogue.out_of_season(room_id) or '%s is not offered now' % template['name'])
+    room = context.store.create_room(_text(arguments, 'name'), room_id,
                                      _text(arguments, 'station_id', required=False, limit=100))
     return context.store.describe_room(room)
 

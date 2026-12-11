@@ -70,8 +70,7 @@ def _seasonal(phase, now=None, zone=None):
         import room_catalogue
         day = room_hours.local_date(now, zone)
         offered = room_catalogue.seasonal_offered(day)
-        featured = [room for room in offered
-                    if room_catalogue.on_days(room_catalogue.known(room).get('featured') or {}, day)]
+        featured = [room for room in offered if room_catalogue.featured(room_catalogue.known(room), day)]
         if featured:
             return featured[0]
         if phase != 'night' and day.month == 12 and 'blue-hour-snow' in offered:

@@ -1,0 +1,152 @@
+"""Implementation tests for the seasonal rooms (XMAS review repairs): what an open window notices from day to day,
+the Advent candles across a Sunday, the candle patches during a loop's preroll, the phone service's templates,
+malformed seasons in one log line and the room's sound bed."""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(os.environ.get('LISTENING_HUB_SOURCE', Path(__file__).resolve().parents[1] / 'src/listening_hub.py')).parent))
+import room_catalogue
+
+HELSINKI = '%sT18:00:00+02:00 Europe/Helsinki'
+
+
+def at(day):
+    return mock.patch.dict(os.environ, {'LISTENING_HOURS_AT': HELSINKI % day})
+
+
+class WindowNoticesTheDay(unittest.TestCase):
+    """Review should-fix 1: the config generation changes whenever the date changes Rooms (criteria 34 and 36)."""
+
+    def generation(self, day):
+        import room_session
+        with at(day), tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': folder}), \
+                mock.patch.object(room_session.hub, 'STATE', Path(folder)):
+            return room_session._config_generation()
+
+    def test_featured_and_dated_days_change_the_generation(self):
+        days = ('2026-12-22', '2026-12-23', '2026-12-24', '2026-12-26', '2026-12-27')
+        generations = [self.generation(day) for day in days]
+        for (before, after), (one, two) in zip(zip(days, days[1:]), zip(generations, generations[1:])):
+            if (before, after) == ('2026-12-24', '2026-12-26'):
+                self.assertEqual(one, two, 'nothing changes between the Christmas days')
+            else:
+                self.assertNotEqual(one, two, '%s -> %s changes Rooms' % (before, after))
+
+    def test_a_quiet_day_keeps_the_generation(self):
+        self.assertEqual(self.generation('2026-12-10'), self.generation('2026-12-11'))
+
+
+class CandlesAcrossSunday(unittest.TestCase):
+    """Review should-fix 2: the scene recounts the candles itself, so a new week shows without Now redrawing."""
+
+    def scene(self):
+        import next_widgets
+        scene = next_widgets.Scene.__new__(next_widgets.Scene)
+        scene.picture = types.SimpleNamespace(patches=[], calls=[])
+        scene.picture.set_patches = lambda patches: (scene.picture.calls.append(len(patches)),
+                                                     setattr(scene.picture, 'patches', list(patches)))
+        scene.closed = False
+        scene._living_assets = {'still': '/assets/room-advent-window-still.jpg'}
+        return scene
+
+    def test_sunday_midnight_lights_the_next_candle(self):
+        import next_widgets
+        scene = self.scene()
+        with at('2026-12-12'):          # Saturday of the second week: two lit, two patches
+            self.assertTrue(next_widgets.Scene._recount_candles(scene))
+        with at('2026-12-13'):          # the third Sunday: one patch left
+            self.assertTrue(next_widgets.Scene._recount_candles(scene))
+        self.assertEqual(scene.picture.calls, [2, 1])
+        with at('2026-12-13'):
+            next_widgets.Scene._recount_candles(scene)
+        self.assertEqual(scene.picture.calls, [2, 1], 'no redraw while the count stands')
+
+    def test_the_watch_ends_with_the_scene(self):
+        import next_widgets
+        scene = self.scene()
+        scene.closed = True
+        self.assertFalse(next_widgets.Scene._recount_candles(scene))
+        scene = self.scene()
+        scene._living_assets = {'still': '/assets/room-night-drive-still.jpg'}
+        self.assertFalse(next_widgets.Scene._recount_candles(scene))
+
+
+class PatchesDuringPreroll(unittest.TestCase):
+    """Review minor 3: before a loop's first frame the patches still cover the candles, fitted by the still."""
+
+    def test_the_still_sizes_the_patches(self):
+        import next_widgets
+        sized = lambda ratio: types.SimpleNamespace(get_intrinsic_aspect_ratio=lambda: ratio)
+        drawn = []
+        picture = types.SimpleNamespace(paintable=sized(0), fallback=sized(16 / 9), focal=(.5, .5),
+                                        patches=[('texture', (.4, .4, .5, .5))])
+        snapshot = types.SimpleNamespace(append_texture=lambda texture, rect: drawn.append(
+            (texture, round(rect.get_width()), round(rect.get_height()))))
+        next_widgets.ScenePicture._draw_patches(picture, snapshot, 1600, 900)
+        self.assertEqual(drawn, [('texture', 160, 90)])
+
+
+class PhoneServiceTemplates(unittest.TestCase):
+    """Review minor 4: the service offers and creates a seasonal room only in its season."""
+
+    def context(self):
+        store = types.SimpleNamespace(rooms=lambda: [], describe_room=lambda room: room,
+                                      create_room=mock.Mock(return_value={'id': 'svc-room-1'}))
+        return types.SimpleNamespace(store=store)
+
+    def test_june_lists_and_creates_none_of_them(self):
+        import mcp_service
+        context = self.context()
+        with at('2026-06-21'):
+            listed = [room['room_id'] for room in mcp_service.list_rooms(context, {})['built_in']]
+            with self.assertRaisesRegex(mcp_service.ToolError, 'Advent window is here from 29 November'):
+                mcp_service.create_room(context, {'name': 'Mine', 'room_id': 'advent-window'})
+        self.assertNotIn('advent-window', listed)
+        self.assertIn('night-drive', listed)
+        context.store.create_room.assert_not_called()
+
+    def test_in_season_they_are_there(self):
+        import mcp_service
+        context = self.context()
+        with at('2026-12-20'):
+            listed = [room['room_id'] for room in mcp_service.list_rooms(context, {})['built_in']]
+            mcp_service.create_room(context, {'name': 'Mine', 'room_id': 'advent-window'})
+        self.assertIn('advent-window', listed)
+        context.store.create_room.assert_called_once()
+
+
+class MalformedSeasons(unittest.TestCase):
+    """Review minor 5: criterion 5's one line per call, however many rooms are malformed."""
+
+    def test_one_line_names_them_all(self):
+        broken = [dict(room_catalogue.RECIPES[0], id='broken-a', season={'from': '13-01', 'to': '01-01'}),
+                  dict(room_catalogue.RECIPES[0], id='broken-b', season='December')]
+        with mock.patch.object(room_catalogue, 'RECIPES', room_catalogue.RECIPES + tuple(broken)), \
+                self.assertLogs(room_catalogue.LOG, 'WARNING') as logs:
+            offered = room_catalogue._offered_recipes(room_catalogue.room_hours.local_date())
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn('broken-a', logs.output[0])
+        self.assertIn('broken-b', logs.output[0])
+        self.assertFalse({'broken-a', 'broken-b'} & {r['id'] for r in offered})
+
+
+class SoundBed(unittest.TestCase):
+    """Review minor 6: a room's suggested bed is its `bed`, never a string under the session's `atmosphere`."""
+
+    def test_the_bed_reaches_the_session_recipe_only(self):
+        import room_session
+        self.assertFalse([r['id'] for r in room_catalogue.RECIPES if 'atmosphere' in r])
+        with at('2026-12-20'):
+            item = room_catalogue.for_day(room_catalogue.known('advent-window'), room_catalogue.room_hours.local_date())
+        self.assertNotIn('atmosphere', item)
+        self.assertEqual(room_session._suggested_atmosphere(item['bed'])['source_id'], 'fireplace')
+
+
+if __name__ == '__main__':
+    unittest.main()

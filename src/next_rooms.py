@@ -171,7 +171,6 @@ class RoomsPage:
         return page
 
     def build_filters(self):
-        bar = Gtk.Box(spacing=8)
         wrap = Adw.WrapBox(child_spacing=8, line_spacing=8, hexpand=True)
         first = None
         self.chips = {}
@@ -186,7 +185,6 @@ class RoomsPage:
             chip.connect('toggled', lambda b, k=key: self.chose(k) if b.get_active() else None)
             wrap.append(chip)
             self.chips[key] = chip
-        bar.append(wrap)
         surprise = Gtk.Button(valign=Gtk.Align.START)
         surprise.add_css_class('rooms-ghost')
         inner = Gtk.Box(spacing=6)
@@ -209,7 +207,7 @@ class RoomsPage:
         actions.append(find)
         actions.append(surprise)
         wrap.append(actions)
-        return bar
+        return wrap
 
     def shape_cards(self, grid, _clock):
         """Keep every card 16:9 at the width the grid actually gives it (a homogeneous grid measures at the minimum)."""

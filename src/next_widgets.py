@@ -380,8 +380,9 @@ class ScenePicture(FocalPicture):
             self._draw_patches(snapshot, width, height)
 
     def _draw_patches(self, snapshot, width, height):
-        paintable = self.paintable
-        ratio = paintable.get_intrinsic_aspect_ratio() if paintable is not None else 0
+        # A loop has no size until its first frame (preroll): the still's, which is the same painting.
+        ratio = next((p.get_intrinsic_aspect_ratio() for p in (self.paintable, getattr(self, 'fallback', None))
+                      if p is not None and p.get_intrinsic_aspect_ratio()), 0)
         if not ratio:
             return
         # The cover fit FocalPicture draws (room_hours.cover_rect).
@@ -1352,6 +1353,19 @@ class Scene(Gtk.Overlay):
         self.living_player = player
         self._update_living()
 
+    def _recount_candles(self):
+        """Once a minute while Advent window's scene shows: a new week of Advent lights its candle even when Now
+        does not redraw (paused or quiet music; Now ignores the minute)."""
+        import advent_candles
+        assets = getattr(self, '_living_assets', None)
+        if getattr(self, 'closed', False) or not advent_candles.shows(assets):
+            self._candle_timer = 0
+            return False
+        patches = advent_candles.patches(assets)
+        if len(patches) != len(getattr(self.picture, 'patches', ())):
+            self.picture.set_patches(patches)
+        return True
+
     def show_room(self, assets, motion):
         import advent_candles
         patches = advent_candles.patches(assets)
@@ -1397,6 +1411,8 @@ class Scene(Gtk.Overlay):
         self.picture.set_paintable(texture)
         if patches or getattr(self.picture, 'patches', None):
             self.picture.set_patches(patches)
+        if advent_candles.shows(assets) and not getattr(self, '_candle_timer', 0):
+            self._candle_timer = GLib.timeout_add_seconds(60, self._recount_candles)
         if self.want_motion and self.motion_delay_ms:
             self.delayed = GLib.timeout_add(self.motion_delay_ms, Scene._motion_due, self, assets['loop'])
         elif self.want_motion:
