@@ -609,6 +609,9 @@ class Controller:
         self.worker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='room-session')
         self.presenter_worker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='room-presenter')
         self.presenter_play_worker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='room-presenter-play')
+        # Related music a station goes on with is asked for here, never on the start path or under the lock.
+        self.more_worker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='room-station-more')
+        self.more = None            # the request for it in flight (or the last that failed): see _ask_more
         stored = hub.load_json(self.directory / 'session.json', {})
         self.last_session = stored.get('last_session') if isinstance(stored, dict) else None
         # The scene opens where you are ("here"). Workspace 9 stays only when it was chosen explicitly:
@@ -1660,17 +1663,10 @@ class Controller:
                                     break
                         if station['preferences'].get('speech') == 'Likely instrumental':
                             self._schedule_analysis(candidates)
-                        # A song is its own seed, so the station goes on with related music from the start; an album or
-                        # a playlist asks for it only once its own tracks are used (Program.wants_more).
-                        goes_on = replay is None and station['generation']['kind'] == 'collection'
-                        continuation = (self._station_continuation(reference, candidates, cancel)
-                                        if goes_on and reference.get('type') == 'Audio' else None)
-                        if not valid():
-                            return
-                        new_program = station_engine.Program(station, candidates, trusted_resolver=self._metadata_cached,
-                                                             continuation=continuation)
-                        if goes_on and reference.get('type') in ('MusicAlbum', 'Playlist'):
-                            new_program.continue_from = {'reference': _copy(reference), 'seeds': _copy(candidates[:3])}
+                        new_program = station_engine.Program(station, candidates, trusted_resolver=self._metadata_cached)
+                        if replay is None and station_engine.goes_on(station, reference):
+                            # The seed plays at once; what it goes on with is asked for while its last track plays.
+                            new_program.go_on_from(reference, candidates)
                         if replay is None:
                             memory = self.station_memory.get(station['id']) or {}
                             new_program.liked_artists = {x for x in memory.get('liked_artists', []) if isinstance(x, str)}
@@ -1819,6 +1815,7 @@ class Controller:
                     self.program = program_next
                 elif not station or used_fallback or not continuation:
                     self.program = None
+                self._prefetch_more()
                 if station:
                     if not continuation:
                         self.presenter_ends = 0
@@ -2782,25 +2779,58 @@ class Controller:
         self.worker.submit(advance)
         return {'accepted': True, 'message': 'Changing background track'}
 
-    def _go_on(self, program, step, automatic, generation):
-        """The station's own tracks are used: ask once, off the lock, for what it goes on with, then step again."""
-        pending, program.continue_from = program.continue_from, None
-        cancel = self.cancel
+    def _prefetch_more(self):
+        """(Under the lock.) While the last known track of a station plays, ask for what it goes on with, so the
+        next track is there when this one ends; a request for a station that no longer plays is dropped."""
+        job, program = self.more, self.program
+        if job is not None and (program is None or job['run'] != program.run):
+            job['cancel'].set()
+            self.more = job = None
+        if program is not None and program.wants_more() and (job is None or job['state'] != 'asking'):
+            self._ask_more(program)
 
-        def fetch():
-            found = self._station_continuation(pending['reference'], pending['seeds'], cancel)
-            with self.lock:
-                if cancel.is_set() or self.program is not program or self.generation != generation:
-                    return
+    def _ask_more(self, program, step=None):
+        """(Under the lock.) Ask once, off the lock, for the related music `program` goes on with. A `step` (Next,
+        or the end of a track) waits for the answer and is taken when it lands, unless the session moved on."""
+        job = self.more
+        if job is not None and job['run'] == program.run and job['state'] == 'asking':
+            if step is not None:
+                job['step'] = step
+            return
+        if job is not None:
+            job['cancel'].set()
+        self.more = job = {'run': program.run, 'state': 'asking', 'cancel': threading.Event(), 'step': step,
+                           'ask': program.asking()}
+        try:
+            self.more_worker.submit(self._more_answer, job)
+        except RuntimeError:            # closing
+            self.more = None
+
+    def _more_answer(self, job):
+        found = self._station_continuation(job['ask']['reference'], job['ask']['seeds'], job['cancel'])
+        with self.lock:
+            if self.more is not job or job['cancel'].is_set() or self.closed:
+                return
+            program = self.program if self.program is not None and self.program.run == job['run'] else None
+            if program is None:
+                self.more = None
+                return
+            if found is None:
+                self.more = dict(job, state='failed', step=None)   # the step goes on as it would without it
+            else:
+                self.more = None
                 program.go_on_with(found)
+            step = job['step']
+            if step is not None and step[2] != self.generation:
+                step = None                                         # paused, stopped or changed since: no step
+                self.auto_advance_pending = False
+        if step is not None:
             try:
-                self.queue_step(step, automatic)
+                self.queue_step(step[0], step[1])
             except SessionError as error:
                 with self.lock:
                     self.errors['music'] = str(error)
-                self._changed()
-        self.worker.submit(fetch)
-        return {'accepted': True, 'message': 'Finding more music like this'}
+        self._changed()
 
     def queue_step(self, step, automatic=False):
         with self.lock:
@@ -2811,7 +2841,11 @@ class Controller:
             music = recipe['music']
             if self.program and music.get('station') and step > 0:
                 if self.program.wants_more():
-                    return self._go_on(self.program, step, automatic, expected_generation)
+                    job = self.more if self.more is not None and self.more['run'] == self.program.run else None
+                    if job is None or job['state'] == 'asking':
+                        self._ask_more(self.program, (step, automatic, expected_generation))
+                        return {'accepted': True, 'message': 'Finding more music like this'}
+                    self.more = None    # the last request failed: go on as the station would without it
                 next_program = _copy(self.program)
                 queued = next_program.override is not None
                 item = next_program.next()
@@ -3490,12 +3524,42 @@ class Controller:
             if self.transition or (self.active and self.active.get('music', {}).get('station', {}).get('id') == identity):
                 raise SessionError('Stop or leave this station before removing it')
             values = self.stations()
-            if not any(s['id'] == identity for s in values):
+            index = next((i for i, s in enumerate(values) if s['id'] == identity), None)
+            if index is None:
                 raise SessionError('Station not found')
-            hub.save_json(self.directory / 'stations.json', [s for s in values if s['id'] != identity])
-            self.station_memory.pop(identity, None)
+            hub.save_json(self.directory / 'stations.json', values[:index] + values[index + 1:])
+            memory = self.station_memory.pop(identity, None)
             self._persist()
-            return {'message': 'Station removed'}
+            # What Undo gives back (station.restore): the station where it was listed and what it learned.
+            return {'message': 'Station removed',
+                    'restore': {'station': _copy(values[index]), 'index': index, 'memory': _copy(memory)}}
+
+    @action('station.restore', args={'station': 'object', 'index': 'number', 'memory': 'object'})
+    def _act_station_restore(self, args):
+        """Undo of Delete: the station back at its place in the list, with what it learned (likes, dislikes, a
+        reset), as station.delete returned them."""
+        with self.lock:
+            if self.transition:
+                raise SessionError('Wait until the current room change finishes before saving a station')
+            station = station_engine.normalize(args.get('station'))
+            values = [s for s in self.stations() if s['id'] != station['id']]
+            index = args.get('index')
+            index = min(max(int(index), 0), len(values)) if isinstance(index, (int, float)) and not isinstance(index, bool) else len(values)
+            hub.save_json(self.directory / 'stations.json', values[:index] + [station] + values[index:])
+            memory = args.get('memory')
+            if isinstance(memory, dict):
+                kept = {}
+                if isinstance(memory.get('liked_artists'), list):
+                    kept['liked_artists'] = [x for x in memory['liked_artists'] if isinstance(x, str)][-100:]
+                if isinstance(memory.get('disliked'), list):
+                    kept['disliked'] = [x for x in memory['disliked'] if isinstance(x, list) and len(x) == 3
+                                        and all(isinstance(y, (str, type(None))) for y in x)][-200:]
+                if isinstance(memory.get('reset_at'), (int, float)) and not isinstance(memory.get('reset_at'), bool):
+                    kept['reset_at'] = memory['reset_at']
+                if kept:
+                    self.station_memory[station['id']] = kept
+                    self._persist()
+            return {'message': 'Station restored', 'station': station}
 
     @action('station.hold')
     def _act_station_hold(self, args):
@@ -3771,6 +3835,10 @@ class Controller:
         self.worker.shutdown(wait=False, cancel_futures=True)
         self.presenter_worker.shutdown(wait=False, cancel_futures=True)
         self.presenter_play_worker.shutdown(wait=False, cancel_futures=True)
+        with self.lock:
+            if self.more is not None:
+                self.more['cancel'].set()
+        self.more_worker.shutdown(wait=False, cancel_futures=True)
         with self.lock:
             for job in self.metadata_jobs.values():
                 job['_cancel'].set()

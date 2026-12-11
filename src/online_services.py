@@ -600,24 +600,49 @@ def jellyfin_instant_mix(item, limit=INSTANT_MIX_LIMIT, cancel_event=None):
                             'EnableUserData': 'true'}, cancel_event=cancel_event)
     if not isinstance(data, dict) or not isinstance(data.get('Items'), list):
         raise ConnectionError('Jellyfin returned an invalid Instant Mix; try again')
-    result = [ref for row in data['Items'][:limit] if isinstance(row, dict) and row.get('Type') == 'Audio'
-              and (ref := _jf_item(row))]
+    result = _jf_rows(data['Items'][:limit], 'Audio')
     if not result:
         raise ConnectionError(NO_MIX.get(item.get('type'), 'Jellyfin found no music related to this item, so there is nothing to play.'))
     return result
 
 
+def _jf_rows(rows, kind):
+    """The library items of `kind` among answer rows; a row that is not one (a bad id, no name) is left out."""
+    found = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get('Type') != kind:
+            continue
+        try:
+            reference = _jf_item(row)
+        except ConnectionError:
+            continue
+        if reference:
+            found.append(reference)
+    return found
+
+
+PLAYLIST_PAGE = 500
+
+
 def jellyfin_playlists(cancel_event=None, limit=2000):
-    """The listener's music playlists, favourites first: [reference]. One bounded listing (names only)."""
-    data = _request('jellyfin', '/Items', params={
-        'UserId': jellyfin_user(), 'IncludeItemTypes': 'Playlist', 'MediaTypes': 'Audio', 'Recursive': 'true',
-        'Limit': limit, 'SortBy': 'SortName', 'Fields': 'ChildCount', 'EnableUserData': 'true',
-        'EnableTotalRecordCount': 'false'}, cancel_event=cancel_event)
-    if not isinstance(data, dict) or not isinstance(data.get('Items'), list):
-        raise ConnectionError('Jellyfin returned an invalid playlist listing')
-    rows = [ref for row in data['Items'][:limit] if isinstance(row, dict) and row.get('Type') == 'Playlist'
-            and (ref := _jf_item(row))]
-    return sorted(rows, key=lambda ref: not ref.get('favorite'))
+    """The listener's music playlists, favourites first: [reference]. Asked in pages of names only (no images, no
+    extra fields), so a large library stays well inside one answer's size."""
+    found, seen, start = [], set(), 0
+    while len(found) < limit:
+        data = _request('jellyfin', '/Items', params={
+            'UserId': jellyfin_user(), 'IncludeItemTypes': 'Playlist', 'MediaTypes': 'Audio', 'Recursive': 'true',
+            'StartIndex': start, 'Limit': min(PLAYLIST_PAGE, limit - len(found)), 'SortBy': 'SortName',
+            'EnableImages': 'false', 'EnableUserData': 'true', 'EnableTotalRecordCount': 'false'},
+            cancel_event=cancel_event)
+        if not isinstance(data, dict) or not isinstance(data.get('Items'), list):
+            raise ConnectionError('Jellyfin returned an invalid playlist listing')
+        page = data['Items'][:PLAYLIST_PAGE]
+        start += len(page)
+        new = [ref for ref in _jf_rows(page, 'Playlist') if ref['id'] not in seen and not seen.add(ref['id'])]
+        found += new
+        if len(page) < PLAYLIST_PAGE or not new:
+            break
+    return sorted(found[:limit], key=lambda ref: not ref.get('favorite'))
 
 
 def jellyfin_playable(item, cancel_event=None):

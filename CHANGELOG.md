@@ -5,6 +5,29 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- New station opens on shelves to start from without typing (STS): what you have been playing (recent library
+  plays, also those recorded by 2.14.0, and the artists you gave "More like this"), your own playlists, the mixes
+  AudioMuse saved to Jellyfin (shown without `_automatic`/`_instant`, even when AudioMuse is not connected), a genre
+  and an artist. Each shelf offers a few choices with artwork, says in words when it has nothing to offer, when
+  Jellyfin is not connected or when it does not answer, and stops loading when the dialog closes. Search, a stream
+  link and the built-in radio stay one press away.
+- A Jellyfin genre or artist can be a station: it plays Jellyfin's Instant Mix of it.
+- Listen > Library offers **Start a station** beside each item: it plays at once as an unsaved run; Save as station
+  keeps it.
+- Your stations shows Rename and Delete beside each station, and every station card has a menu with both. Delete
+  asks first and offers Undo, which brings the station back in its place with what it learned.
+
+### Changed
+- Create station also starts the new station.
+- No station ends after its own tracks: a station from a song, an album or a playlist goes on with related music,
+  AudioMuse's similar tracks when AudioMuse answers, else Jellyfin's Instant Mix, asked for while the last known
+  track plays (never before the first one) and again from the latest track whenever it runs out. The "Keep adding
+  similar tracks" option is gone.
+- "Save as station" is no longer offered for a station that is already saved.
+- On the phone, a genre or artist station plays its Instant Mix, and an album or playlist station goes on with
+  similar music as it does here.
+
 ## [2.15.0] - 2026-12-11
 
 ### Added
@@ -37,24 +60,7 @@ All notable changes are recorded here. The format follows
   When such an address cannot be reached, the error says HTTPS was assumed and to type `http://` if the server
   has none.
 
-- New station opens on shelves to start from without typing (STS): what you have been playing (recent library
-  plays, also those recorded by 2.14.0, and the artists you gave "More like this"), your own playlists, the mixes
-  AudioMuse saved to Jellyfin (shown without `_automatic`/`_instant`, even when AudioMuse is not connected), a genre
-  and an artist. Each shelf offers a few choices with artwork, says in words when it has nothing to offer, when
-  Jellyfin is not connected or when it does not answer, and stops loading when the dialog closes. Search, a stream
-  link and the built-in radio stay one press away.
-- A Jellyfin genre or artist can be a station: it plays Jellyfin's Instant Mix of it.
-- Listen > Library offers **Start a station** beside each item: it plays at once as an unsaved run; Save as station
-  keeps it.
-- Your stations shows Rename and Delete beside each station, and every station card has a menu with both. Delete
-  asks first and offers Undo.
-
 ### Changed
-- Create station also starts the new station.
-- No station ends after its own tracks: a station from a song, an album or a playlist goes on with related music,
-  AudioMuse's similar tracks when AudioMuse answers, else Jellyfin's Instant Mix of the seed. The "Keep adding
-  similar tracks" option is gone.
-- "Save as station" is no longer offered for a station that is already saved.
 - Connection pages are never silent. A failed Save, Test, Jellyfin sign-in, Twitch sign-in step, saved sign-in
   check or lighting link is said beside the button that was pressed and as a toast, not only in the Status row at
   the bottom. A password sign-in that Jellyfin answers with HTTP 500 (its answer for an unknown account) now says

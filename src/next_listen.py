@@ -1766,6 +1766,8 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         and offered to open; a new one is saved beside the others, and only then can Undo remove it."""
         if isinstance(item, dict) and item.get('sources'):
             station = dict(item)
+            if station_engine.is_run(station):
+                station['id'] = None            # an unsaved run is saved as a station of its own
         else:
             station = next_station.station_from_source(item)
         stations = self.saved_stations()
@@ -1846,6 +1848,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         """Start a station from a library item without saving it (STS decision 4): an unsaved run that goes on with
         related music; Save as station keeps it."""
         station = station_engine.beside(next_station.new_station(item.get('name'), item, {}), self.saved_stations())
+        station['id'] = station_engine.run_identity()
         return self.window.start('station.start', {'station': station}, next_station.name(station))
 
     # ---- station detail ----------------------------------------------------
@@ -2345,8 +2348,11 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
             if response != 'delete':
                 return
 
-            def deleted(_result):
-                self.window.toast('Deleted ' + name, 'Undo', lambda: self.window.command('station.save', {'station': station}))
+            def deleted(result):
+                restore = (result or {}).get('restore') if isinstance(result, dict) else None
+                # Undo brings it back as it was: in its place in the list, with what it learned.
+                self.window.toast('Deleted ' + name, 'Undo', lambda: self.window.command(
+                    'station.restore', restore) if isinstance(restore, dict) else self.window.command('station.save', {'station': station}))
                 if self.station_id == station.get('id'):
                     self.station = self.station_id = None
                     self.show_index()
@@ -2410,7 +2416,8 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
             entry['action'] = ('Tune in', lambda row=row: self.tune_history(row))
         else:
             # The station was deleted since (or never saved): tuning in could only fail, so the row offers to save it.
-            entry['detail'] = row['detail'] + ' · station deleted'
+            entry['detail'] = row['detail'] + (' · not saved' if station_engine.is_run(row.get('station'))
+                                               else ' · station deleted')
             entry['action'], menu = save, []
         url = next_station.first_source(row['station']).get('url')
         if hub.valid_url(url or ''):

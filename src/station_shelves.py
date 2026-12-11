@@ -8,6 +8,7 @@ not connected, said where to connect it) or 'failed' (said in words); `choices` 
 item whose picture stands for it; `more` holds further choices for "Show others". Every request reads and can be
 cancelled; nothing is sent to AudioMuse (its mixes are Jellyfin playlists).
 """
+import concurrent.futures
 import re
 
 import online_services
@@ -16,6 +17,7 @@ import play_history
 SHOWN = 8
 HISTORY_SHOWN = 6
 PLAYABLE_CHECKS = 16          # playlists checked for a music track before the shelf shows
+CHECKS_AT_ONCE = 8
 # AudioMuse-AI 0.8.8 names the Jellyfin playlists it makes "<name>_automatic", "<name>_automatic (N)" when a
 # clustering result is split, and "<name>_instant" when made from its own UI or chat.
 AUDIOMUSE_NAME = re.compile(r'^(?P<name>.*\S)_(?:automatic(?: \((?P<chunk>\d+)\))?|instant)$')
@@ -90,15 +92,14 @@ def playlists(cancel):
         found = online_services.jellyfin_playlists(cancel_event=cancel)
         own = [item for item in found if not mix_name(item.get('name'))]
         mixes = [item for item in found if mix_name(item.get('name'))]
-        kept = {}
-        for key, items in (('playlists', own), ('mixes', mixes)):
-            playable, checked = [], 0
-            while checked < min(len(items), PLAYABLE_CHECKS) and len(playable) < SHOWN:
-                if online_services.jellyfin_playable(items[checked], cancel_event=cancel):
-                    playable.append(items[checked])
-                checked += 1
-            kept[key] = playable + items[checked:]      # the unchecked rest is offered by "Show others"; starting
-            #                                             one without music is refused in words
+        # The first of each are checked together, not one after another; the unchecked rest is offered by "Show
+        # others", and starting one without music is refused in words.
+        heads = {'playlists': own[:PLAYABLE_CHECKS], 'mixes': mixes[:PLAYABLE_CHECKS]}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=CHECKS_AT_ONCE, thread_name_prefix='shelf-check') as pool:
+            answers = {key: [pool.submit(online_services.jellyfin_playable, item, cancel_event=cancel) for item in head]
+                       for key, head in heads.items()}
+            kept = {key: [item for item, answer in zip(heads[key], answers[key]) if answer.result()] + items[len(heads[key]):]
+                    for key, items in (('playlists', own), ('mixes', mixes))}
     except (OSError, ValueError) as error:
         if cancel.is_set():
             raise
