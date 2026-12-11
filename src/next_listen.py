@@ -112,8 +112,17 @@ def saved_twin(station, stations):
     identity = (station or {}).get('id')
     if identity:
         return next((item for item in saved if item.get('id') == identity), None)
-    url = next_station.first_source(station).get('url')
-    return next((item for item in saved if url and next_station.first_source(item).get('url') == url), None)
+    key = source_key(next_station.first_source(station))
+    return next((item for item in saved if key and source_key(next_station.first_source(item)) == key), None)
+
+
+def source_key(source):
+    """What a source plays: its stream URL, or for library music (which has none) its provider and item id."""
+    reference = source.get('reference') if isinstance(source, dict) else None
+    if isinstance(reference, dict) and reference.get('id'):
+        return ('reference', str(reference.get('provider') or ''), str(reference['id']))
+    url = source.get('url') if isinstance(source, dict) else None
+    return ('url', url) if url else None
 
 
 def _clear(box):
@@ -2195,6 +2204,12 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.pending_station = station
         self.save_serial = getattr(self, 'save_serial', 0) + 1
         serial = self.save_serial
+        announced = self.__dict__.setdefault('announced_saves', set())
+        if station.get('id') not in announced and not any(item.get('id') == station.get('id')
+                                                          for item in self.saved_stations()):
+            # A setting changed on a station that only played: the change saves it, and that is said, with Undo.
+            announced.add(station.get('id'))
+            self.unsaved_delete = station.get('id')
         self.render_station()
         run_async(lambda: session_client.request('station.save', {'station': station}, 5),
                   lambda result: self.save_finished(serial, result, None, toast, undo),
@@ -2222,7 +2237,11 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
             # Polls already sent may predate this save: until one sent after it lands, keep the saved
             # station, or the next quick choice would build on stale preferences and undo this one.
             self.saved_mark = self.window.polls_sent
-        if toast:
+        fresh, self.unsaved_delete = getattr(self, 'unsaved_delete', None), None
+        if fresh:
+            self.window.toast('Saved ' + next_station.name(self.station) + ' as one of your stations', 'Undo',
+                              lambda: self.window.command('station.delete', {'id': fresh}))
+        elif toast:
             self.window.toast(toast, 'Undo', (lambda: self.undo_change(undo)) if undo else None)
         if latest:
             self.refresh_station()

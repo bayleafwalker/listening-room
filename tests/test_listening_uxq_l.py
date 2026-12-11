@@ -68,6 +68,11 @@ def tearDownModule():
     ENV.__exit__(None, None, None)
 
 
+def next_station_end(station):
+    import next_station
+    return next_station.with_end(station, 'Stop' if next_station.end_label(station) == 'Repeat' else 'Repeat')
+
+
 class Pure(unittest.TestCase):
     """What needs no window."""
 
@@ -82,6 +87,20 @@ class Pure(unittest.TestCase):
         self.assertEqual(parse(['listening-room://open?url=']), ('browse', ''))
         self.assertEqual(parse(['not a link at all']), ('browse', 'not a link at all'))
         self.assertEqual(parse(['--mini', OPEN]), ('mini', STREAM))
+
+    def test_save_as_station_knows_a_saved_library_station_by_its_item(self):
+        # Operator report 2026-12-11: library music has no stream URL, so after the review repair a saved album was
+        # never recognised and its row kept offering Save as station.
+        import next_listen
+        import next_station
+        album = {'provider': 'jellyfin', 'id': 'album-1', 'type': 'MusicAlbum', 'name': 'Set Free'}
+        saved = dict(next_station.station_from_source(album), id='station-saved')
+        twin = next_listen.saved_twin(next_station.station_from_source(album), [saved])
+        self.assertEqual((twin or {}).get('id'), 'station-saved')
+        other = dict(album, id='album-2')
+        self.assertIsNone(next_listen.saved_twin(next_station.station_from_source(other), [saved]))
+        self.assertIsNone(next_listen.saved_twin(next_station.station_from_source(dict(album, name='Other')),
+                                                 [dict(saved, sources=[{'url': 'https://radio.example.org/a.mp3'}])]))
 
     def test_a_new_station_never_takes_the_place_of_a_saved_one(self):
         import station_engine
@@ -400,6 +419,39 @@ class Window(unittest.TestCase):
         self.assertIn('desktop link is not set up', self.said[0])
         self.assertNotIn('hunter2', self.said[0])
         self.assertNotIn('--service', self.said[0])
+
+    def test_a_setting_changed_on_a_station_that_only_played_says_it_saved_it(self):
+        # Operator report 2026-12-11: a setting changed on an unsaved station's page saved it into Your stations
+        # without a word.
+        env = self.env
+        window = self.open()
+        listen = window.listen
+        station = dict(o6_env.RADIO_STATION, name='Only played', id='station-only-played')
+        listen.station, listen.station_id = station, station['id']
+        listen.save_station(next_station_end(station))
+        env.settle(1.0)
+        self.assertIn('Only played', self.stations())
+        self.assertIn('Saved Only played as one of your stations', self.said)
+        listen.save_station(next_station_end(listen.station))
+        env.settle(.8)
+        self.assertEqual(self.said.count('Saved Only played as one of your stations'), 1)
+
+    def test_a_dialog_on_now_keeps_the_cursor_and_brings_it_back(self):
+        # Operator report 2026-12-11: on a floating window, a dialog over Now could sit under a hidden cursor, since
+        # the idle fade hid it and a dialog's pointer never reaches the Now overlay that brings it back.
+        env = self.env
+        window = self.open(page='now')
+        name = lambda: (window.get_cursor().get_name() if window.get_cursor() else None)   # noqa: E731
+        window.set_cursor_from_name('none')         # as the idle fade leaves it
+        dialog = env.Adw.AlertDialog(heading='A question', body='Close me')
+        dialog.add_response('close', 'Close')
+        dialog.present(window)
+        env.pump(.4)
+        self.assertNotEqual(name(), 'none')
+        self.assertFalse(window.fades())
+        window.fade_out()
+        self.assertNotEqual(name(), 'none')
+        self.close_dialog(window)
 
     # ---- layers without a room ---------------------------------------------------------------------------
 

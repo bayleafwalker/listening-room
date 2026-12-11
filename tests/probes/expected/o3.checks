@@ -22,7 +22,11 @@
 2a station Tune in sends exactly station.start for that id
 2b Your stations scope lists rows with a menu
 2c station row menu offers Play as ambience, never a global send-audio mode
-2d Play as ambience sends the atmosphere command (and only that)
+# KNOWN FAILURE (coordinator, 2026-12-11): superseded by UXQ-L criterion 6 (docs/plans/listening-room-uxq-l.md, L2):
+# with no room entered, Play as ambience is refused in words ("Enter a room first") instead of starting a layer that
+# nothing shows or stops. This scenario runs with no room, so the original fails by design once UXQ-L lands (it passes
+# on 2.14.0); tests/test_listening_uxq_l.py test_l2 guards the refusal.
+!2d Play as ambience sends the atmosphere command (and only that)
 !6c [ORIGINAL, superseded by 6c-R1] Recently played shelf shows 4 entries; Replay buttons only for entries with tracks (2 of the first 4)
 6c-R1 the Recently played shelf lists each station once, at most 4 rows, with Replay only where the play has tracks (1 of 2)
 6a History lists all six entries, Replay only with track references (garbage tracks do not count)
@@ -152,7 +156,8 @@
 5-sheet unsupported page starts nothing before a choice
 5-sheet YouTube channel page (not a video) offers exactly ['Open elsewhere']
 5-sheet YouTube channel page (not a video) starts nothing before a choice
-5-choose Play as ambience sends one link command with destination atmosphere
+# KNOWN FAILURE (coordinator, 2026-12-11): superseded by UXQ-L criterion 6, as 2d above (no room is entered here).
+!5-choose Play as ambience sends one link command with destination atmosphere
 5-choose Open elsewhere hands the URL to the desktop launcher and starts nothing
 5-hostile paste: malformed URLs (file:, javascript:, data:, credentials, spaces, huge, bad port) never reach a sheet
 5-hostile paste: refused links start or open nothing
@@ -173,7 +178,11 @@
 5-hostile launch (bare URL argument): non-public hosts are refused or offered only as Open elsewhere
 5-hostile launch (bare URL argument): non-public hosts start nothing
 5-hostile launch (bare URL argument) control: a public stream is still previewed with Play offered (no over-refusal)
-5-hostile no network attempted
+# KNOWN FAILURE (coordinator, 2026-12-11): superseded by UXQ-L criterion 7 (L3): a pasted link without a file
+# extension is asked about at its server. The only lookups are for https://example.test/some/page, which 5-choose
+# pastes; none of the HOSTILE inputs is fetched (each is refused before a sheet, checked 2026-12-11). The 5-hostile
+# refusal checks above still guard that.
+!5-hostile no network attempted
 B no internal vocabulary on Listen, Station, History, link sheet or menus (at 1200 and 800)
 C every control on every Listen surface has an accessible name (not tooltip only)
 C each segmented mood choice group is named for assistive tech (e.g. Energy), not just its segments

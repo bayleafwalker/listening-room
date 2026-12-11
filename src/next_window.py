@@ -320,6 +320,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.start_dismiss = Gtk.Button(label='Dismiss', valign=Gtk.Align.CENTER)
         self.start_dismiss.connect('clicked', lambda *_: self.dismiss_pending())
         for button in (self.start_retry, self.start_open, self.start_cancel, self.start_dismiss):
+            button.set_visible(False)       # shown by render_start_bar; hidden, the folded bar asks for no width
             box.append(button)
         self.start_bar.set_child(box)
         return self.start_bar
@@ -337,8 +338,11 @@ class NextWindow(Adw.ApplicationWindow):
         self.start_spinner.set_spinning(shown and connecting)
         self.start_spinner.set_visible(connecting)
         if not pending:
+            for button in (self.start_retry, self.start_open, self.start_cancel, self.start_dismiss):
+                button.set_visible(False)       # the folded bar keeps no width the narrow window cannot give
             return
         failed = not connecting
+        self.start_open.set_visible(True)
         self.start_retry.set_visible(failed)
         self.start_retry.set_sensitive(failed and not pending['inflight'])
         self.start_dismiss.set_visible(failed)
@@ -552,6 +556,8 @@ class NextWindow(Adw.ApplicationWindow):
         motion = Gtk.EventControllerMotion()
         motion.connect('motion', lambda *_: self.kick_idle())
         overlay.add_controller(motion)
+        # A dialog opening or closing brings the cursor and controls back (and the fade waits while it is open).
+        self.connect('notify::visible-dialog', lambda *_: self.kick_idle())
         click = Gtk.GestureClick()
         click.connect('pressed', lambda *_: self.kick_idle())
         overlay.add_controller(click)
@@ -1473,6 +1479,7 @@ class NextWindow(Adw.ApplicationWindow):
         """No idle fade under reduced motion, when it is turned off, with Mix open, or while a banner shows."""
         settings = self.snapshot.get('settings') or {}
         return (self.system_animations and not settings.get('reduced_motion') and not settings.get('keep_controls')
+                and self.get_visible_dialog() is None      # a dialog's pointer never reaches the Now overlay
                 and not self.sheet.get_open() and not self.banner.get_visible() and not self.action_toasts
                 and not any(button.get_active() for button in (self.timer_button, self.output_button, self.menu_button)))
 
