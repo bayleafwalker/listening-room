@@ -300,4 +300,13 @@ weakened.
   the coverage of typing-to-search, so 1b and 1g are live again: the o3 probe now starts past the first launch, with
   `arrival.json` recording the doorway dismissed (the record o6_env seeds), because the suite's premise predates
   O16R's doorway. App code is unchanged; the `!` marks are dropped and the check texts are unchanged.
+- 2026-12-12, during integration (source: implementer escalation, o3 2l on `feat/sts` 4fb07ca). o3 2l ("no provider
+  call used a real network") failed with `resolve 'jellyfin.example.test'`: criterion 15 makes a station ask for its
+  continuation while its last known track plays (o3's one-track album, right after start), through
+  `room_session._prefetch_more` -> `_station_continuation` -> `online_services.audiomuse_similar`, then
+  `jellyfin_instant_mix`, both in the provider layer o3 already stubs (`jellyfin_queue`, `browse_jellyfin`) but new
+  to it. Confirmed independently (source read and a resolver trace). The o3 fixture now stubs both: AudioMuse has no
+  similar tracks and Jellyfin refuses the Instant Mix in words, so the station ends as o3's other checks expect, and
+  each call is recorded and shown in 2l's evidence. 2l stays strict (any resolve or connect fails it); its name is
+  unchanged. `audiomuse_configured` reads the stubbed config and needs no stub.
 
