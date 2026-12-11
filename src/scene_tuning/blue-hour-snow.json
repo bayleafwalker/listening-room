@@ -1,5 +1,5 @@
 {
-  "motion": "The ice lanterns flicker, chimney smoke rises straight into the cold air and the snow glints now and then.",
+  "motion": "The ice lanterns flicker, the windows glow and chimney smoke rises straight into the cold air.",
   "effects": [
     {
       "kind": "candle",
@@ -368,25 +368,6 @@
       ],
       "source_threshold": 75,
       "amplitude": 8
-    },
-    {
-      "kind": "glint",
-      "rect": [
-        0.1974,
-        0.8077,
-        0.5383,
-        0.9883
-      ],
-      "strength": 0.5,
-      "count": 3,
-      "seed": 9331,
-      "cycles": 1,
-      "feather": 0.02,
-      "color": [
-        255,
-        226,
-        180
-      ]
     }
   ],
   "rigid": [
