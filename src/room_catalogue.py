@@ -80,6 +80,19 @@ RECIPES = (
      'dated': ({'from': '12-24', 'to': '12-26', 'source_id': 'yle-radio-suomi',
                 'description': 'Christmas Eve from a farmhouse window: the sauna lit by the frozen lake, candles in the '
                                'snow and a sheaf of oats for the birds. Yle Radio Suomi carries the Christmas days.'},)},
+    {'id': 'blue-hour-snow', 'name': 'Blue hour',
+     'subtitle': 'A snowed-in lane at kaamos', 'source_id': '181fm-christmas-soundtracks',
+     'view_ids': ('room-blue-hour-snow', 'northern-lake'),
+     'description': 'A lane through a small wooden village in the short northern afternoon. Ice lanterns in the '
+                    'snowbanks and windows lit early. Christmas Soundtracks from 181.FM brings orchestral carols and '
+                    'winter scores.',
+     'tags': ['Christmas', 'winter', 'blue hour', 'walk', 'orchestral', 'landscape'],
+     'atmosphere': 'forest-wind', 'season': {'from': '12-01', 'to': '02-29'},
+     # After Epiphany it stays as a winter room (operator decision D2) with winter classical music.
+     'dated': ({'from': '01-07', 'to': '02-29', 'source_id': 'yle-klassinen', 'tags': ['winter', 'blue hour', 'walk',
+                                                                                        'classical', 'landscape'],
+                'description': 'A lane through a small wooden village in the short northern afternoon. Ice lanterns '
+                               'in the snowbanks and windows lit early. Yle Klassinen keeps the winter music slow.'},)},
 )
 # Recipe fields that say when, not what: they never reach a room item.
 CALENDAR = ('season', 'featured', 'dated')

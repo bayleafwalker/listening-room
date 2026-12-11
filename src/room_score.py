@@ -87,6 +87,9 @@ PROFILES = {
     'jouluaatto': {'root': 51, 'mode': 'ionian', 'tempo': 46, 'progression': (1, 4, 1, 5),
                    'lead': 'bell', 'pad': 'choir', 'density': .2, 'reverb': 4.6,
                    'words': 'slow church bells over a wordless choir, E-flat major, a Christmas Eve hush'},
+    'blue-hour-snow': {'root': 59, 'mode': 'dorian', 'tempo': 42, 'progression': (1, 7, 4, 1),
+                       'lead': 'bell', 'pad': 'warm', 'density': .14, 'reverb': 5.0,
+                       'words': 'sparse distant bells with a long decay over a cold open pad, B dorian'},
 }
 
 

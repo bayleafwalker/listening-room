@@ -63,6 +63,11 @@ AUTHORED = {
         'lingonberries. A seven-light candle arch glows on the sill of a tall small-paned window. Beyond lie a snowy '
         'yard with a sheaf of oats on a pole, a red log sauna with a lit window and smoking chimney by a frozen lake, '
         'and a far hillside of tiny candle lights.'),
+    'blue-hour-snow': (
+        'A snowy village lane at blue hour, seen from the top of a gentle slope. Footprints and a sled track lead down '
+        'between red and ochre wooden houses with lit windows towards a white wooden church tower. Ice lanterns glow in '
+        'the snowbanks, the nearest at the left. Snow-laden spruces and a fence with a wooden kick-sled stand at the '
+        'right. Above a dark forested ridge the deep blue sky fades to a thin apricot band, and two chimneys smoke.'),
 }
 
 DESCRIPTION_MAX = 600

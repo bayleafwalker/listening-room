@@ -21,6 +21,11 @@ All notable changes are recorded here. The format follows
   its chimney smoking, candles on the far hillside and a sheaf of oats for the birds. Yle Klassinen plays until
   Christmas Eve and Yle Radio Suomi over the Christmas days (24-26 December), over a low fireplace bed, with a
   bell-and-choir score of its own. Yle Radio Suomi and Yle Vega are new in Listen.
+- **Blue hour**, offered from 1 December to the end of February: a snowed-in village lane at kaamos blue hour,
+  ice lanterns in the banks, chimney smoke rising straight up and the church lit beyond, with snow falling over
+  the lane and the sky. 181.FM Christmas Soundtracks plays until Epiphany and Yle Klassinen after it, when it
+  stays on as a winter room; a soft forest-wind bed and a sparse bell score of its own. 181.FM Christmas
+  Soundtracks and Christmas Classics are new in Listen.
 
 ### Fixed
 - At 360 px Rooms no longer lays out wider than the window: "Find me a room" and "Surprise me" now flow after the

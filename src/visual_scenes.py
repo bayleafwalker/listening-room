@@ -90,6 +90,14 @@ SCENES = {
         'plate': 'jouluaatto.jpg',
         'effects': [{'kind': 'candle', 'rect': (0.4, 0.63, 0.43, 0.73)}],
     },
+    'room-blue-hour-snow': {
+        'title': 'Blue Hour', 'accent': '#8FB4DE', 'kind': 'outdoor',
+        'description': 'A snowed-in village lane at blue hour, ice lanterns in the banks and the church lit beyond.',
+        'motion': 'The ice lanterns flicker, chimney smoke rises straight into the cold air and the snow glints now and then.',
+        'audio_tone': 'Orchestral carols and winter scores, then slow winter classical after Epiphany; a soft forest wind.',
+        'plate': 'blue-hour-snow.jpg',
+        'effects': [{'kind': 'candle', 'rect': (0.09, 0.71, 0.19, 0.93)}],
+    },
 }
 
 

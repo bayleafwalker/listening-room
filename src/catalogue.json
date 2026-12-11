@@ -199,6 +199,26 @@
       "tags": ["Finland", "Swedish", "talk", "music"]
     },
     {
+      "id": "181fm-christmas-soundtracks",
+      "name": "181.FM Christmas Soundtracks",
+      "group": "Seasonal",
+      "kind": "radio",
+      "url": "https://listen.181fm.com/181-xsoundtrax_128k.mp3",
+      "website": "https://181.fm/",
+      "description": "Orchestral carols and winter film scores from the 181.FM network, with its own station IDs and ads.",
+      "tags": ["Christmas", "seasonal", "orchestral", "soundtrack"]
+    },
+    {
+      "id": "181fm-christmas-classics",
+      "name": "181.FM Christmas Classics",
+      "group": "Seasonal",
+      "kind": "radio",
+      "url": "https://listen.181fm.com/181-xtraditional_128k.mp3",
+      "website": "https://181.fm/",
+      "description": "The crooner Christmas standards from the 181.FM network, with its own station IDs and ads.",
+      "tags": ["Christmas", "seasonal", "standards", "vocal"]
+    },
+    {
       "id": "youtube-music",
       "name": "YouTube Music",
       "group": "Apps and discovery",
