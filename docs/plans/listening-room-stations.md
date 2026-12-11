@@ -348,7 +348,18 @@ No criterion and no bound is weakened. A product defect that the oracle's fake c
 
 - Decision 7 and criterion 18's "the desktop's music keeps playing" are superseded by PHC D6 (a handoff is a move;
   criteria 20 and 21). Public radio goes to the phone by its own public address (PHC D3, criterion 15), which
-  supersedes criterion 18's L1 answer for radio. The probe checks H8 and L1a-L1b are recorded as known failures in
+  supersedes criterion 18's L1 answer for radio. The probe checks H8 and L1b are recorded as known failures (L1a stays a pass, see below) in
   `tests/probes/expected/o18s.checks` by the PHC acceptance author.
 - The interface contract names the handoff's `generation`, `GET /desktop/handoff` and `POST /desktop/handoff/next`
   (PHC D4). No token gains reach beyond its own session's handoff.
+### 2026-12-11, PHC acceptance author: how criterion 18 reads beside PHC (source: the PHC implementer's escalation)
+
+- Probe check H9 ("the window asked the service for nothing else") covers the interval from pressing "Continue on
+  phone" until its dialog is dismissed: while the dialog shows the link, the handoff is the window's only request.
+  The PHC outcome (`listening-room-phone-continuation.md`, criterion 18) adds Now's reading of `GET /desktop/handoff`
+  after the dialog closes; that is not a request "while handing off". The check is unchanged.
+- PHC supersedes H8 (its decision D2: a handoff is a move, so the desktop's music pauses) and L1b (its decision D1:
+  public radio shows its own public address and QR code). L1a stays: the radio dialog still says in words why the
+  radio is not streamed by the service. Decision 7 above and criterion 18's "the desktop's music keeps playing" are
+  superseded by PHC's D2; the implementation's documentation updates them (PHC criterion 16).
+

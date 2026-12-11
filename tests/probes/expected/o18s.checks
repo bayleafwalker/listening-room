@@ -29,9 +29,14 @@ H9 the window asked the service for nothing else
 D1a with the service down: the window says why in words
 D1b with the service down: no link and no QR code are shown
 P1 a radio station plays and Now is shown (probe premise)
+# Revision 2026-12-11 (PHC acceptance author, on the implementer's escalation from feat/phc 80230e8): L1a is NOT
+# superseded. Its intent (a station that may not leave through the service is explained in words, never silently)
+# holds under PHC decision D1: the radio dialog shows the radio's own public address with a sentence saying so. The
+# first PHC revision marked it a known failure; that was wrong, and it is a plain pass again. PHC's probe check R2b
+# now requires the same words beside the radio's own link.
+L1a with a station that may not leave this machine: the window says why in words
 # SUPERSEDED (PHC acceptance author, 2026-12-11; PHC decision D1 and criterion 15): public radio goes to the phone
-# as its own public stream address, so a radio station shows that link instead of saying why. They pass on main
-# fe4ec97 and fail once PHC lands; PHC's probe check R2 replaces them. L1c (the service is told nothing) stays.
-!L1a with a station that may not leave this machine: the window says why in words
+# as its own public stream address, so a radio station shows that link and its QR code. It passes on main fe4ec97
+# and fails once PHC lands; PHC's probe check R2 replaces it. L1c (the service is told nothing) stays.
 !L1b with a station that may not leave this machine: no link and no QR code are shown
 L1c the service was told nothing about the local-only source

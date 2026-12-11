@@ -353,3 +353,9 @@ Kept as written before the 2026-12-11 settlement, so the change is visible:
   as known failures in `tests/probes/expected/o18s.checks` with the reason; they pass on main and fail once PHC
   lands. The stations plan's Decision 7 and criterion 18 need the same revision in the implementation's docs
   (criterion 16).
+- 2026-12-11, after the implementer's escalation on `feat/phc` 80230e8 (phc 53/53): the first settlement marked O18S
+  L1a as superseded; its intent (explained in words, never silent) holds under D1, so it is a plain pass again in
+  `expected/o18s.checks`, and the PHC probe gained check R2b (a sentence beside the radio's own link), a
+  strengthening. L1b stays superseded. O18S H9 is read as covering the dialog's interval only; Now's later reads of
+  `GET /desktop/handoff` are this plan's criterion 18 (G19 limits them to the handoff routes). Recorded in the
+  stations plan's Revisions and beside H9 in its probe; no check was weakened.
