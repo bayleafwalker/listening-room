@@ -5,6 +5,7 @@ reproducible maps, depth layers, shared wind, sway, tumbling, local light, entri
 release maps, and the frame budget.
 """
 import io
+import os
 import math
 from pathlib import Path
 import sys
@@ -284,7 +285,10 @@ class WindowLayerTests(unittest.TestCase):
         self.assertEqual(layer.built, (None, None, 0.0))
         self.assertEqual(layer.refreshed, 0)
 
+    @patch.dict(os.environ, {'LISTENING_HOURS_AT': '2026-12-20T18:00:00+02:00 Europe/Helsinki'})
     def test_a_view_without_maps_is_asked_again_after_a_while(self):
+        # A winter evening, so the hour has weather to ask for: run_suites.py pins June midday (no weather), and
+        # unpinned this test passed only in the months with weather (XMAS acceptance revision R1).
         import next_hours
         layer = next_hours.HoursLayer.__new__(next_hours.HoursLayer)
         layer.__dict__.update(view_id='scene-not-yet-imported', building=None, enabled=True, motion=True, drawn=0,
