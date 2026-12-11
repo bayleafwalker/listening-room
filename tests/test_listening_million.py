@@ -387,8 +387,10 @@ class ScoreTests(unittest.TestCase):
 
     def test_every_built_in_room_has_a_hand_chosen_profile(self):
         import room_catalogue
-        self.assertEqual({recipe['id'] for recipe in room_catalogue.RECIPES}, set(self.ROOMS))
-        self.assertEqual(set(room_score.PROFILES), set(self.ROOMS))
+        # XMAS: seasonal recipes (with a `season`) joined RECIPES; the nine year-round rooms are still these, and every
+        # built-in room, seasonal ones included, still has a hand-chosen profile.
+        self.assertEqual({recipe['id'] for recipe in room_catalogue.RECIPES if 'season' not in recipe}, set(self.ROOMS))
+        self.assertEqual(set(room_score.PROFILES), {recipe['id'] for recipe in room_catalogue.RECIPES})
         keys = {room_score.describe(room)['key'] for room in self.ROOMS}
         self.assertGreaterEqual(len(keys), 8)
         other = room_score.profile('scene-winter-lake')
@@ -508,7 +510,10 @@ class ScoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_CACHE_HOME': folder}):
             self.assertEqual(len(atmosphere_catalogue.presets()), len(atmosphere_catalogue.SOUNDS))
             scores = atmosphere_catalogue.scores()
-            self.assertEqual({item['id'] for item in scores}, {'score-' + room for room in self.ROOMS})
+            # XMAS: every built-in room has a score, the seasonal ones too (they are listed all year).
+            import room_catalogue
+            self.assertEqual({item['id'] for item in scores}, {'score-' + recipe['id'] for recipe in room_catalogue.RECIPES})
+            self.assertTrue({'score-' + room for room in self.ROOMS} <= {item['id'] for item in scores})
             self.assertTrue(all(item['kind'] == 'local' and item['license'] == 'CC0-1.0' for item in scores))
             self.assertFalse(any(Path(item['url']).exists() for item in scores))     # listing renders nothing
             self.assertEqual(atmosphere_catalogue.find('score-night-drive')['name'], 'Room score · Night drive')

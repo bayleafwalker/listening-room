@@ -203,8 +203,12 @@ class RoomsPage:
         find.set_child(inner)
         find.connect('clicked', lambda *_: self.window.open_doorway() or self.window.toast('The rooms are still loading; try again in a moment'))
         self.find_button = find
-        bar.append(find)
-        bar.append(surprise)
+        # The buttons flow after the mood chips: beside a wrap box they set a minimum wider than a 360 px window,
+        # and the page was then laid out wider than the window, cutting off every card (O11S B3).
+        actions = Gtk.Box(spacing=8)
+        actions.append(find)
+        actions.append(surprise)
+        wrap.append(actions)
         return bar
 
     def shape_cards(self, grid, _clock):

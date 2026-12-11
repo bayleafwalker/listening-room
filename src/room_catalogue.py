@@ -1,8 +1,19 @@
-"""Room recipes compose existing sources and views; browsing has no effects."""
+"""Room recipes compose existing sources and views; browsing has no effects.
+
+Known and offered (outcome XMAS): `RECIPES` holds every built-in room all year ("known"); `rooms()` offers a recipe
+with a `season` only on the local days of its window (room_hours.in_season), asking the clock at each call. While
+offered, the seasonal rooms lead the built-in rooms, and a room on its `featured` days leads them all. `dated`
+entries change what a seasonal room plays (and says) on some of its days. Saved rooms, scene import, lighting and
+scores read the known rooms, so nothing made from a seasonal room is lost out of season.
+"""
+import logging
 from pathlib import Path
 
 import ambience
 import player_core as hub
+import room_hours
+
+LOG = logging.getLogger(__name__)
 
 
 RECIPES = (
@@ -51,7 +62,80 @@ RECIPES = (
      'view_ids': ('scene-long-chant-ritual', 'moonlit-lake'),
      'description': 'A ritual circle of scholars under a stormy sky, arcs of light between the towers and glowing sigils in the dark. Radio Rivendell leans to its dramatic side.',
      'tags': ['fantasy', 'dramatic', 'instrumental']},
+    # Seasonal rooms (outcome XMAS): known all year, offered in their season (docs/plans/listening-room-christmas-rooms.md).
+    {'id': 'advent-window', 'name': 'Advent window',
+     'subtitle': 'Firelight and lounge carols', 'source_id': 'somafm-christmas-lounge',
+     'view_ids': ('room-advent-window', 'moonlit-lake'),
+     'description': 'A window seat in a timber house on an Advent evening. Snow beyond the glass, a low fire and the '
+                    'candles of the week on the sill. SomaFM Christmas Lounge keeps the carols soft and unhurried.',
+     'tags': ['Christmas', 'Advent', 'fireside', 'lounge'],
+     'atmosphere': 'fireplace', 'season': {'from': 'advent', 'to': '01-06'}},
 )
+# Recipe fields that say when, not what: they never reach a room item.
+CALENDAR = ('season', 'featured', 'dated')
+
+
+def known(room_id):
+    """A built-in recipe by id, in season or not (saved rooms, scene import, lighting and scores use these)."""
+    return next((recipe for recipe in RECIPES if recipe.get('id') == room_id), None)
+
+
+def offered_now(recipe, day=None, log=None):
+    """Whether a recipe is offered on a local date (today by default). A malformed season is never offered; `log`
+    (a list) collects one line for it."""
+    if 'season' not in recipe:
+        return True
+    try:
+        return room_hours.in_season(recipe['season'], day)
+    except (ValueError, TypeError) as error:
+        if log is not None:
+            log.append('room %s is not offered: its season %r is malformed (%s)' % (recipe.get('id'), recipe['season'], error))
+        return False
+
+
+def on_days(window, day):
+    try:
+        return room_hours.in_season(window, day)
+    except (ValueError, TypeError):
+        return False
+
+
+def for_day(recipe, day):
+    """The recipe as it is on a local date: its `dated` changes applied, its calendar fields dropped."""
+    result = {key: value for key, value in recipe.items() if key not in CALENDAR}
+    for change in recipe.get('dated') or ():
+        if isinstance(change, dict) and on_days(change, day):
+            result.update({key: value for key, value in change.items() if key not in ('from', 'to')})
+            break
+    return result
+
+
+def seasonal_offered(day=None):
+    """The ids of the seasonal rooms offered on a local date, in recipe order: cheap (no sources, no views), so a
+    poll can notice the season change (room_session's config generation)."""
+    day = day or room_hours.local_date()
+    return tuple(recipe['id'] for recipe in RECIPES if 'season' in recipe and offered_now(recipe, day))
+
+
+def returns_on(room_id, day=None):
+    """The first day a known seasonal room is offered again after a local date, or None."""
+    recipe = known(room_id)
+    try:
+        return room_hours.season_returns(recipe['season'], day) if recipe and 'season' in recipe else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _offered_recipes(day):
+    """Offered recipes in browsing order: a room on its featured days, the other seasonal rooms in season, then
+    the year-round rooms in their own order."""
+    problems = []
+    offered = [recipe for recipe in RECIPES if offered_now(recipe, day, problems)]
+    for line in problems:
+        LOG.warning('listening-room: %s', line)
+    featured = [r for r in offered if 'season' in r and r.get('featured') and on_days(r['featured'], day)]
+    seasonal = [r for r in offered if 'season' in r and r not in featured]
+    return featured + seasonal + [r for r in offered if 'season' not in r]
 
 
 def _poster(view):
@@ -72,7 +156,7 @@ def _room_item(recipe, view_ids, sources, views, last):
     source = sources.get(recipe['source_id'])
     view = next((views[key] for key in view_ids
                  if key in views and views[key].get('available', True)), None)
-    item = {key: value for key, value in recipe.items() if key != 'view_ids'}
+    item = {key: value for key, value in recipe.items() if key != 'view_ids' and key not in CALENDAR}
     item.update(source_name=source['name'] if source else 'Source unavailable',
                 source_kind=source.get('kind') if source else None,
                 view_id=view['id'] if view else None,
@@ -102,8 +186,10 @@ def rooms():
     views = {item['id']: item for item in ambience.presets()}
     last = hub.state().get('last_room')
     overrides, extra = _scene_rooms()
+    day = room_hours.local_date()
     result = []
-    for recipe in RECIPES:
+    for recipe in _offered_recipes(day):
+        recipe = for_day(recipe, day)
         view_ids = recipe['view_ids']
         if overrides.get(recipe['id']):
             view_ids = (overrides[recipe['id']],) + tuple(view_ids)

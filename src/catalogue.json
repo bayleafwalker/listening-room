@@ -159,6 +159,26 @@
       "tags": ["Finland", "Finnish", "classical", "orchestral"]
     },
     {
+      "id": "somafm-christmas-lounge",
+      "name": "SomaFM Christmas Lounge",
+      "group": "Seasonal",
+      "kind": "radio",
+      "url": "https://somafm.com/christmas.pls",
+      "website": "https://somafm.com/christmas/",
+      "description": "Seasonal SomaFM channel: chilled holiday grooves and classic winter lounge. Listener-supported; on air in December.",
+      "tags": ["Christmas", "seasonal", "lounge", "winter"]
+    },
+    {
+      "id": "somafm-jolly-soul",
+      "name": "SomaFM Jolly Ol' Soul",
+      "group": "Seasonal",
+      "kind": "radio",
+      "url": "https://somafm.com/jollysoul.pls",
+      "website": "https://somafm.com/jollysoul/",
+      "description": "Seasonal SomaFM channel: soul and R&B for Christmas, livelier than Christmas Lounge.",
+      "tags": ["Christmas", "seasonal", "soul", "R&B"]
+    },
+    {
       "id": "youtube-music",
       "name": "YouTube Music",
       "group": "Apps and discovery",

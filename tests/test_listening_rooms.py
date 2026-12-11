@@ -21,7 +21,9 @@ class RoomTests(unittest.TestCase):
             target.start(); self.addCleanup(target.stop)
 
     def test_browsing_rooms_never_starts_playback_or_changes_state(self):
-        with mock.patch.object(rooms.hub, 'play') as play, mock.patch.object(rooms.ambience, 'start') as start:
+        # XMAS: rooms() offers by the date; out of season (June) it is the nine year-round rooms, as before.
+        with mock.patch.object(rooms.hub, 'play') as play, mock.patch.object(rooms.ambience, 'start') as start, \
+                mock.patch.dict(os.environ, {'LISTENING_HOURS_AT': '2026-06-21T13:00:00+03:00 Europe/Helsinki'}):
             choices = rooms.rooms()
         self.assertEqual(len(choices), 9)
         self.assertEqual(len({item['id'] for item in choices}), 9)
@@ -29,7 +31,7 @@ class RoomTests(unittest.TestCase):
         self.assertFalse(rooms.hub.STATE.exists())
 
     def test_long_chant_is_the_ninth_built_in_room(self):
-        last = rooms.RECIPES[-1]
+        last = [recipe for recipe in rooms.RECIPES if 'season' not in recipe][-1]     # XMAS: seasonal rooms follow it
         self.assertEqual((last['id'], last['name'], last['subtitle'], last['source_id']),
                          ('long-chant', 'Long chant', 'Dramatic fantasy radio', 'radio-rivendell'))
         self.assertEqual(last['view_ids'], ('scene-long-chant-ritual', 'moonlit-lake'))

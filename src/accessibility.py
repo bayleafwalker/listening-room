@@ -52,6 +52,11 @@ AUTHORED = {
         'with candles, books and scrolls, casting blue, green and violet lightning across the valley. Tall stone '
         'towers with glowing sigils and floating islands with waterfalls surround a river, and the arcs of light '
         'join the towers.'),
+    'advent-window': (
+        'A window seat in a log-walled room on a winter evening. Through a small-paned window lies a snowy garden '
+        'under a blue dusk sky, with an apple tree, a fence and one lit window far off. Four beeswax candles stand '
+        'on the sill beside a bowl of lingonberries. To the right a stone stove glows behind its door glass and a '
+        'paper star lamp hangs on the wall. A knitted blanket, a steaming mug and an open book lie in front.'),
 }
 
 DESCRIPTION_MAX = 600

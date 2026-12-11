@@ -156,6 +156,19 @@ The window adapts down to narrow widths:
 light between the towers and glowing sigils in the dark. Radio Rivendell leans
 to its dramatic side.
 
+### Seasonal rooms
+
+Some rooms come with the season and are offered only then (by your own local date); anything you save from one
+stays yours all year.
+
+| | |
+|---|---|
+| ![Advent window](docs/rooms/advent-window.jpg)<br>Advent window · first Sunday of Advent to 6 January | |
+
+**Advent window.** A window seat by the stove on an Advent evening, with snow
+in the garden beyond the panes. The candles on the sill count the weeks of
+Advent. SomaFM Christmas Lounge keeps the carols soft.
+
 The room art and scene inputs are **AI-generated** and released under
 [CC0-1.0](LICENSES/CC0-1.0.txt) (see `src/artwork/LICENSE`); the prompts are in `src/artwork/`.
 

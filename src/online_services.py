@@ -1282,6 +1282,8 @@ def remote_commands():
     }
     import room_catalogue
     for room in room_catalogue.RECIPES:
+        if 'season' in room:        # XMAS criterion 9: a seasonal room's phone command would be clutter most of the year
+            continue
         commands['listening-room-enter-' + room['id']] = {
             'name': 'Enter ' + room['name'], 'command': command + 'enter ' + shlex.quote(room['id'])}
     return commands

@@ -69,6 +69,19 @@ SCENES = {
         'plate': 'wizard-valley.png',
         'effects': [{'kind': 'mist', 'rect': (0.55, 0.45, 0.64, 0.49)}],
     },
+    # Seasonal rooms (outcome XMAS). Effects and rigid structure are in scene_tuning/<room>.json.
+    'room-advent-window': {
+        'title': 'Advent Window', 'accent': '#ecb460',
+        'description': 'A window seat by the stove on an Advent evening, snow in the garden beyond the panes.',
+        'motion': 'The Advent candles flicker, the stove fire breathes and steam curls from the mug.',
+        'audio_tone': 'Soft lounge carols and winter jazz; the fire stays low.',
+        'plate': 'advent-window.jpg',
+        'effects': [{'kind': 'candle', 'rect': (0.41, 0.48, 0.54, 0.53)}],
+        # The candles not yet lit in an earlier week of Advent, left to right (advent_candles.py,
+        # made by scripts/xmas-art.py with scene_tuning/advent-window-unlit.png).
+        'unlit_candles': ((0.406699, 0.4644, 0.442584, 0.553666), (0.441388, 0.4644, 0.477273, 0.553666),
+                          (0.476077, 0.4644, 0.511962, 0.553666), (0.510167, 0.4644, 0.546053, 0.553666)),
+    },
 }
 
 

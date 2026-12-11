@@ -585,11 +585,35 @@ class Backend:
         return details
 
 
-def _config_generation():
-    """Changes when a library connection or a radio favourite is saved, so windows reload them.
+def _out_of_season(room_id):
+    """One plain line for a known seasonal room entered out of its season, naming the day it returns; else None."""
+    recipe = room_catalogue.known(room_id)
+    returns = room_catalogue.returns_on(room_id) if recipe else None
+    if not returns:
+        return None
+    month = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+             'November', 'December')[returns.month - 1]
+    return '%s is here from %d %s' % (recipe['name'], returns.day, month)
 
-    Only stats the two files (mtime, size, inode); it never reads them."""
-    parts = []
+
+def _suggested_atmosphere(identity):
+    """A room's own sound bed (a recipe's `atmosphere`, an offline bed id), low under the music; none without one."""
+    if identity:
+        import atmosphere_catalogue
+        sound = next((s for s in atmosphere_catalogue.SOUNDS if s['id'] == identity), None)
+        if sound:
+            return {'kind': 'local', 'source_id': sound['id'], 'name': sound['name'], 'volume': 15, 'muted': False,
+                    'window_open': 35}
+    return {'kind': 'none', 'volume': 20, 'muted': False, 'window_open': 35}
+
+
+def _config_generation():
+    """Changes when a library connection or a radio favourite is saved, or when the date changes which seasonal
+    rooms are offered, so windows reload them.
+
+    Only stats the two files (mtime, size, inode); it never reads them. The seasonal part reads only the recipes
+    and the clock (room_catalogue.seasonal_offered)."""
+    parts = [','.join(room_catalogue.seasonal_offered())]
     for path in (Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'listening-hub' / 'connections.json',
                  hub.STATE / 'favorites.json'):
         try:
@@ -1419,11 +1443,11 @@ class Controller:
         elif identity:
             room = next((r for r in room_catalogue.rooms() if r['id'] == identity), None)
             if not room:
-                raise SessionError('Room not found')
+                raise SessionError(_out_of_season(identity) or 'Room not found')
             recipe = {'id': room['id'], 'room_id': room['id'], 'name': room['name'],
                       'poster_path': room.get('poster_path'), 'accent': room.get('accent'),
                       'music': {'source_id': room['source_id'], 'volume': 50, 'muted': False},
-                      'atmosphere': {'kind': 'none', 'volume': 20, 'muted': False, 'window_open': 35},
+                      'atmosphere': _suggested_atmosphere(room.get('atmosphere')),
                       'picture': {'preset_id': room.get('view_id'), 'enabled': True,
                                   'still': self.settings['still'] or self.settings['reduced_motion'],
                                   'placement': self.settings['placement'],

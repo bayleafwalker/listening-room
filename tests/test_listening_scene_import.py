@@ -554,7 +554,8 @@ class SceneImportTest(unittest.TestCase):
                                                source='somafm-drone-zone')
         self.assertEqual(result['status'], 'imported')
         rooms = room_catalogue.rooms()
-        self.assertEqual(len(rooms), len(room_catalogue.RECIPES) + 1)
+        built_in = len([r for r in room_catalogue.RECIPES if room_catalogue.offered_now(r)])   # XMAS: offered today
+        self.assertEqual(len(rooms), built_in + 1)
         added = rooms[-1]
         self.assertEqual((added['id'], added['name'], added['source_id'], added['view_id']),
                          ('local-winter-lake', 'My imported room', 'somafm-drone-zone', 'scene-winter-lake'))
@@ -562,7 +563,7 @@ class SceneImportTest(unittest.TestCase):
         self.assertEqual(scene_import.local_rooms()[0]['id'], 'local-winter-lake')
 
         scene_import.remove_scene('winter-lake')
-        self.assertEqual(len(room_catalogue.rooms()), len(room_catalogue.RECIPES))
+        self.assertEqual(len(room_catalogue.rooms()), built_in)
         self.assertNotIn('local-winter-lake', [room['id'] for room in room_catalogue.rooms()])
 
     def test_roomctl_scene_commands_and_inspect(self):

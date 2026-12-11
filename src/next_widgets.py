@@ -308,6 +308,14 @@ class ScenePicture(FocalPicture):
         self.level = 0
         self._nodes = {}          # (level, width, height) -> the glow's render node
         self._screen = None       # ((width, height), the tiles resampled to that size)
+        self.patches = []         # [(Gdk.Texture, (left, top, right, bottom) in painting units)] drawn over it
+
+    def set_patches(self, patches):
+        """Small pieces of painting drawn over the scene, cover-fitted like it: Advent window's unlit candles
+        (advent_candles.py). They take the hour's grade and the weather as the painting does."""
+        self.patches = [(Gdk.MemoryTexture.new(w, h, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(rgba), w * 4), box)
+                        for rgba, (w, h), box in patches or ()]
+        self.queue_draw()
 
     def set_tiles(self, source_size, tiles):
         self.source_size = tuple(source_size or (0, 0))
@@ -365,11 +373,23 @@ class ScenePicture(FocalPicture):
                 self.paintable = paintable
         else:
             super().do_snapshot(snapshot)
-        if not self.level or not self.tiles or not self.source_size[0] or not self.source_size[1]:
-            return
         width, height = self.get_width(), self.get_height()
-        if width and height:
+        if self.level and self.tiles and self.source_size[0] and self.source_size[1] and width and height:
             snapshot.append_node(self._light_node(width, height))
+        if self.patches and width and height:
+            self._draw_patches(snapshot, width, height)
+
+    def _draw_patches(self, snapshot, width, height):
+        paintable = self.paintable
+        ratio = paintable.get_intrinsic_aspect_ratio() if paintable is not None else 0
+        if not ratio:
+            return
+        # The cover fit FocalPicture draws (room_hours.cover_rect).
+        draw_w, draw_h = (width, width / ratio) if width / ratio >= height else (height * ratio, height)
+        left, top = -(draw_w - width) * self.focal[0], -(draw_h - height) * self.focal[1]
+        for texture, (x0, y0, x1, y1) in self.patches:
+            snapshot.append_texture(texture, Graphene.Rect().init(left + x0 * draw_w, top + y0 * draw_h,
+                                                                   (x1 - x0) * draw_w, (y1 - y0) * draw_h))
 
 
 class Afterimage(Gtk.Widget):
@@ -1333,7 +1353,9 @@ class Scene(Gtk.Overlay):
         self._update_living()
 
     def show_room(self, assets, motion):
-        key = (assets.get('still'), assets.get('loop'), bool(motion))
+        import advent_candles
+        patches = advent_candles.patches(assets)
+        key = (assets.get('still'), assets.get('loop'), bool(motion), len(patches))
         if key == self.key:
             return
         self._finish_dissolve()
@@ -1350,6 +1372,7 @@ class Scene(Gtk.Overlay):
             self.error_handler = 0
             self.base.set_paintable(self.picture.paintable)
             self.base.set_tiles(self.picture.source_size, self.picture.tiles)
+            self.base.patches = getattr(self.picture, 'patches', [])
             self.base.set_light_level(self.picture.level)
             # Set before anything below can ask for the light (attaching the loop does): none during the change.
             self._outgoing = outgoing
@@ -1370,6 +1393,8 @@ class Scene(Gtk.Overlay):
         self._living_assets = dict(assets)
         self.picture.fallback = texture
         self.picture.set_paintable(texture)
+        if patches or getattr(self.picture, 'patches', None):
+            self.picture.set_patches(patches)
         if self.want_motion and self.motion_delay_ms:
             self.delayed = GLib.timeout_add(self.motion_delay_ms, Scene._motion_due, self, assets['loop'])
         elif self.want_motion:

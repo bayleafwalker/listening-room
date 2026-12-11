@@ -5,6 +5,22 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Seasonal rooms (XMAS). A room may now have a season: it is always known (saved rooms, scene import, lighting
+  and its score work all year) but Rooms, Surprise me, the mini player and `listening-roomctl` offer it only on the
+  local days of its window, and the open window notices midnight without a restart. Entering one out of season says
+  when it returns; a room saved from it keeps playing all year. Phone commands never list seasonal rooms.
+- **Advent window**, offered from the first Sunday of Advent to 6 January: a window seat by a stone stove on an
+  Advent evening, December snow falling in the garden beyond the panes, the fire breathing and steam rising from a
+  mug. The candles on the sill count the week: one in the first week of Advent, two in the second, three in the
+  third and all four from the fourth Sunday to Epiphany. SomaFM Christmas Lounge plays (Jolly Ol' Soul is in Listen),
+  over a low fireplace bed, with its own glass-lead score and arrival chime. Around the season's evenings,
+  "Find me a room" proposes it.
+
+### Fixed
+- At 360 px Rooms no longer lays out wider than the window: "Find me a room" and "Surprise me" now flow after the
+  mood chips, so every card is whole across again (O11S B3).
+
 ## [2.15.0] - 2026-12-11
 
 ### Added

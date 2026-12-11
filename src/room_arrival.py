@@ -37,7 +37,14 @@ LINE = {'midnight-library': 'a quiet library keeps its lamps low', 'night-drive'
         'northern-quiet': 'the north is open and still', 'velvet-circuit': 'the evening wants something warm and swung',
         'after-hours': 'the city is bright and awake', 'atomic-lounge': 'a lounge with a vibraphone fits the light',
         'finnish-discoveries': 'a gentle morning among the trees', 'wizard-valley': 'a slow valley with harps and voices',
-        'long-chant': 'a low chant fits the long dark'}
+        'long-chant': 'a low chant fits the long dark',
+        'advent-window': 'the candles are lit in the window and the fire is low',
+        'jouluaatto': 'the house is quiet for Christmas and the sauna is lit',
+        'blue-hour-snow': 'the lanterns are lit along the snowy lane'}
+# Seasonal rooms (outcome XMAS) take the winter evening and night while they are offered: Jouluaatto on its featured
+# days (23-26 December), else Blue hour at dusk in December and Advent window otherwise. Never Blue hour after
+# Epiphany, though it stays offered into February as a winter room.
+SEASONAL_PHASES = ('golden-evening', 'dusk', 'night')
 
 
 def _fallback(now):
@@ -55,11 +62,30 @@ def hour_state(now=None, zone=None):
         return _fallback(now)
 
 
+def _seasonal(phase, now=None, zone=None):
+    """A seasonal room for a winter evening or night while it is offered, or None (also when anything fails)."""
+    if phase not in SEASONAL_PHASES:
+        return None
+    try:
+        import room_catalogue
+        day = room_hours.local_date(now, zone)
+        offered = room_catalogue.seasonal_offered(day)
+        featured = [room for room in offered
+                    if room_catalogue.on_days(room_catalogue.known(room).get('featured') or {}, day)]
+        if featured:
+            return featured[0]
+        if phase != 'night' and day.month == 12 and 'blue-hour-snow' in offered:
+            return 'blue-hour-snow'
+        return 'advent-window' if 'advent-window' in offered else None
+    except Exception:   # noqa: BLE001 - the year-round table is always there
+        return None
+
+
 def propose(now=None, zone=None):
     """The room for this hour and season, with the plain words that say why."""
     value = hour_state(now, zone)
     phase, season = value['phase'], value['season']
-    room = CHOICES.get(phase, CHOICES['day']).get(season, 'midnight-library')
+    room = _seasonal(phase, now, zone) or CHOICES.get(phase, CHOICES['day']).get(season, 'midnight-library')
     line = LINE.get(room, 'a quiet room for the hour')
     reason = '%s in %s: %s.' % (HOUR.get(phase, 'now').capitalize(), season, line[0].upper() + line[1:])
     return {'room': room, 'phase': phase, 'season': season, 'reason': reason}
