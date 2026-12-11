@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-11
+
 ### Added
 - Jellyfin Quick Connect sign-in, for accounts that sign in through SSO and so have no Jellyfin password (JQC).
   Preferences > Connections > Jellyfin > **Get a code** shows a short code and where to enter it in Jellyfin
@@ -69,6 +71,14 @@ All notable changes are recorded here. The format follows
 - With only the mini player open, an outage of the room service shows there (LC-3): its line says the service is
   not running, its controls are off and **Start again** starts it. Messages appear on the window in view: the mini
   player while the main window is hidden, or an open Preferences dialog.
+- Preferences → Phone and desktop installs the phone commands into KDE Connect's own configuration directory
+  (kdeconnectd creates it readable by others); only directories others can write to are refused.
+- A dialog over Now keeps the mouse pointer: the idle fade waits while a dialog is open, and opening or closing one
+  brings the pointer and controls back.
+- The folded "Connecting to …" bar no longer keeps the window wider than 360 px.
+- **Save as station** recognises a saved library station by its album, playlist or track, and changing a setting on
+  a station that only played says that it saved it, with Undo.
+- The window test suites no longer hang the package build in winter.
 
 ## [2.14.0] - 2026-12-10
 

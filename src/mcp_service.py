@@ -67,7 +67,7 @@ from mcp_store import GRANTS, StoreError
 import station_stream
 from station_stream import StreamError
 
-VERSION = '2.14.0'
+VERSION = '2.15.0'
 station_stream.SERVICE_VERSION = VERSION
 PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26')
 MAX_BODY = 64 * 1024
