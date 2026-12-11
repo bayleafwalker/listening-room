@@ -289,3 +289,11 @@ weakened.
   that is not at the start (`re.error: global flags not at the start of the expression`), so the said-in-words route
   raised instead of matching. The patterns are now joined by `either()`, which puts one `(?i)` first. Both routes (not
   offered; told in words and nothing plays) and every alternative are kept; no check name changed.
+- 2026-12-11, during implementation (source: implementer escalation 3). o3 1b ("typing without focus lands in the search
+  entry", got `''`) and 1g ("... started or changed nothing", got `arrival.resolve {"outcome": "dismissed"}`) failed on
+  the implementer's base 358cc39. They fail identically on v2.14.0 f57355c and on main f3317c0, each run alone, and in
+  every kept o3 run since 2026-12-07, so they are not an STS regression or load flakiness. Mechanism: the suite starts
+  from a fresh state, so the first-launch doorway (O16R, v2.11.0) opens over Listen; typing is ignored while a dialog
+  is shown and closing the doorway records its dismissal. With the doorway disabled in a scratch copy of main both
+  pass. Recorded as known failures in `tests/probes/expected/o3.checks` with this reason; the check texts are unchanged.
+
