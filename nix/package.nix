@@ -190,10 +190,10 @@ stdenvNoCC.mkDerivation {
     # Every tests/test_*.py runs unless tests/suites-manual.txt names it; the window suites and
     # station EOF below need their own environment and run after.
     export LISTENING_LIBMPV="${mpv.unwrapped or mpv}/lib/libmpv.so.2"
-    python3 tests/run_suites.py --except test_listening_window_smoke.py test_listening_o10_control.py test_listening_station_eof.py
+    python3 tests/run_suites.py --except test_listening_window_smoke.py test_listening_o10_control.py test_listening_uxq_l.py test_listening_station_eof.py
     # The sandbox has no /etc/dbus-1, so the private bus gets its config explicitly; the test sees
     # it is already isolated (LISTENING_PROBE_ISOLATED) and does not re-execute itself.
-    for window_suite in test_listening_window_smoke.py test_listening_o10_control.py; do
+    for window_suite in test_listening_window_smoke.py test_listening_o10_control.py test_listening_uxq_l.py; do
       smoke_runtime=$(mktemp -d)
       chmod 700 "$smoke_runtime"
       XDG_RUNTIME_DIR="$smoke_runtime" GDK_BACKEND=x11 GDK_DEBUG=no-portals GSK_RENDERER=cairo \
