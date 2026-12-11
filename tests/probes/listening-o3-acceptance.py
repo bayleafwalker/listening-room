@@ -35,6 +35,13 @@ from gi.repository import Gio, GObject  # noqa: E402
 import online_services  # noqa: E402
 import twitch_channels  # noqa: E402
 
+# The suite's premise is a listener past the first launch: O16R's first-launch doorway (v2.11.0) would open over Listen
+# in this fresh state, take the typing (1b) and record its dismissal when closed (1g). Seed the record a dismissed
+# doorway leaves, as o6_env does; the controller reads the file again when it changes. The doorway has its own suite.
+_arrival = Path(os.environ['XDG_STATE_HOME']) / 'listening-hub' / 'arrival.json'
+_arrival.parent.mkdir(parents=True, exist_ok=True)
+_arrival.write_text('{"version": 1, "doorway": "dismissed"}\n')
+
 MAIN_THREAD = threading.get_ident()
 
 # ---------------------------------------------------------------- isolation: no network, no launcher

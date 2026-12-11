@@ -3,7 +3,7 @@
 # This is the TARGET: every check passes on the finished outcome. P1-P5 are the probe's premises and the "C ..."
 # checks say each scenario ran without crashing. W1 and W2 are listed once per scenario that checks them.
 # Against main 1f3d026 (New station opens on "Stream link", no shelves; stations managed only through "More actions"):
-# 49 of 164 pass. What passes there: P1-P5, the C checks, B3 (no search field on opening), B6 (moods in the dialog),
+# 49 of 165 pass. What passes there: P1-P5, the C checks, B3 (no search field on opening), B6 (moods in the dialog),
 # B4 (Library search still makes a playing station), G1-G3 (link, built-in radio and radio search still make stations),
 # M1 (no garbled markup, trivially while nothing is shown), W1, W2, X2-X5 (closing the dialog stays quiet, trivially while
 # nothing loads) and H2 (no stall, trivially). V1 is not reached on main (its flow cannot choose a shelf item).
@@ -11,6 +11,7 @@
 # Cancel, 12 choices per shelf. How the window is read: the probe's docstring. Not exercised: the plan's "Not encoded".
 # Revision 2026-12-11 (coordinator decisions 1-4, see the plan): Y1, Y2, P4, P5, L3-L5 added; A1 (AudioMuse off) requires
 # the mixes to be offered.
+# Revision 2026-12-11 (implementer escalation, see the plan): S2d names only AudioMuse mixes; S2e added.
 P1 the fixture: Jellyfin and AudioMuse are connected and the history has the three library plays (probe premise)
 B1 New station opens on shelves: "Your playlists" is shown without typing or pressing anything
 B1 New station opens on shelves: "AudioMuse mixes" is shown without typing or pressing anything
@@ -25,7 +26,8 @@ S1b no AudioMuse mix is on "Your playlists"
 S2a the AudioMuse shelf offers AudioMuse's mixes
 S2b the AudioMuse shelf holds none of the listener's own playlists (not even "automatic for the people", "Road trip instant" or "My_automatic_backup")
 S2c the AudioMuse shelf is labelled as AudioMuse's
-S2d AudioMuse's technical name endings (_automatic, _instant) are not shown
+S2d no AudioMuse mix is shown with its technical name ending (_automatic, _instant)
+S2e the listener's playlist "My_automatic_backup" is on "Your playlists" as written (criteria 3, 12)
 S3a "From what you've been playing" offers a start
 S4a the genre shelf offers genres of the library
 S4b the artist shelf offers artists of the library

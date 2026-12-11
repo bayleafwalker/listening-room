@@ -67,8 +67,12 @@ Each gives its reason; "Escalate when" lists what reopens one.
   `collection` keeps O18S's meaning of `end_policy`: `repeat` repeats its listed tracks, `stop` ends after its last
   track with the reason in words. That is the one case that ends "merely because its tracks ran out", and it says so.
   Library music handed over without a station (criterion 14) is sent as `audiomuse`: it continues.
-  An operator decision is open on whether a stored `stop` on a collection station counts as explicit (see Operator
-  decisions, OD1); the criteria follow D1 until it is decided.
+  **Superseded in part 2026-12-11** (coordinator decision on STS criterion 15; source: STS implementer escalation,
+  `feat/sts` 88ba605): no station ends after its seed. A collection station of a song, an album or a playlist goes
+  on with related music on the desktop (`station_engine.goes_on`), so its handoff is continuing (`audiomuse`) too,
+  whatever its `end_policy`. A station the desktop does not continue (a genre or an artist: an Instant Mix already)
+  goes as `collection`, and on the service a `collection` stream with `stop` still ends after its last track in words
+  (criterion 5, unchanged). OD1 is closed by this; option (a) ("PHC-1(a)") no longer applies to those stations.
 - **D2. Where an ended station resumes on the phone.** The offer stays while that station is the room's last music
   (until another room, station or music starts, or the room is left); there is no timer. A generated station resumes
   after its last aired track with its continuation: the request names that track with a position at or past its
@@ -198,11 +202,14 @@ Numbers in *italics* are bounds the author set; they are listed again in the ora
     When the service cannot be reached, Now says so in words within *12 s*. Every request carries the desktop token
     in its header, none in its URL; the window uses no route but the four handoff routes. Next and Stop on the phone
     stream change nothing on the desktop, and the room (its scene and ambience) is never left or replaced.
-19. **An ended station is not a dead end.** When a station's last track ends on the desktop (a Stop collection
-    station, and a generated station whose tracks ran out), Now says in words that it ended and why (not "Station
-    queue exhausted"), and "Continue on phone" is still offered. Pressing it resumes as D2 says: a generated station
-    after its last track (that track, at a position within 3 s of its end or beyond) with its generation; a Stop
-    collection station from its start (no item, or its first track at 3 s or less).
+19. **An ended station is not a dead end.** A one-song station goes on after its song with related music (Now does
+    not say it ended), and "Continue on phone" hands it off as continuing from the playing item and position (within
+    3 s). When a station truly ends on the desktop (a song station for which nothing related is found, a generated
+    station whose similar tracks are used up, a genre station the desktop does not continue), Now says in words that
+    it ended and why (not "Station queue exhausted"), and "Continue on phone" is still offered. Pressing it resumes
+    as D2 says: a continuing station after its last track (that track, at a position within 3 s of its end or
+    beyond) with `audiomuse`, never that song again from its start; a station handed off as `collection` from its
+    start (no item, or its first track at 3 s or less).
 
 20. **A handoff is a move.** Within *3 s* of the handoff the desktop's music is paused and the room is still on
     (no leave, stop or new start). The dialog offers "Also keep playing here"; choosing it has the desktop's music
@@ -309,9 +316,9 @@ and screen-reader use of the Now controls; the public-radio link (until OD2 is d
 
 OD2 (public radio) and the review's D2 and D3 were settled on 2026-12-11 (see Operator direction). Open:
 
-- **OD1. Is a stored `stop` on a collection station explicit?** (a) Yes: it ends after its last track and says so
-  (D1; the station editor shows "Stop when it runs out"). (b) No: a collection station whose sources hold one track
-  continues with similar music too. Recommendation: (a), and let the New station dialog show the end choice (STS).
+- **OD1 (closed 2026-12-11, superseded by STS criterion 15).** Was: is a stored `stop` on a collection station
+  explicit? (a) Yes: it ends after its last track and says so (recommended then). (b) No: it continues too. The
+  coordinator's decision (STS 15: no station ends after its seed) takes (b) for song, album and playlist stations.
 - **OD2 (settled, recorded).** Public radio: (a) its own public link, chosen; (b) a service relay, left for the
   whole-room outcome (needs the stations plan's Decision 4 reopened); (c) explain only, superseded.
 
@@ -332,6 +339,11 @@ for several people and devices at once. PHC must not preclude it:
 ## Superseded drafts
 
 Kept as written before the 2026-12-11 settlement, so the change is visible:
+
+- PHC-1(a) (D1 and OD1 (a), superseded by STS criterion 15): "A station whose generation is `collection` keeps
+  O18S's meaning of `end_policy`: ... `stop` ends after its last track with the reason in words." Criterion 19
+  (draft): "When a station's last track ends on the desktop (a Stop collection station, ...) ... a Stop collection
+  station from its start." The desktop now continues song, album and playlist stations; see the revision below.
 
 - D3 (draft): "Until the operator chooses (OD2), pressing it may either show the radio's own public link ... or say
   in words why the radio stays here." Criterion 15 (draft) accepted either. Superseded by settled D1: the link.
@@ -359,3 +371,16 @@ Kept as written before the 2026-12-11 settlement, so the change is visible:
   strengthening. L1b stays superseded. O18S H9 is read as covering the dialog's interval only; Now's later reads of
   `GET /desktop/handoff` are this plan's criterion 18 (G19 limits them to the handoff routes). Recorded in the
   stations plan's Revisions and beside H9 in its probe; no check was weakened.
+- 2026-12-11, STS criterion 15 supersedes PHC-1(a) (coordinator decision; source: STS implementer escalation,
+  `feat/sts` 88ba605). No station ends after its seed: a collection station of a song, an album or a playlist goes on
+  with related music and is handed off as `audiomuse` from its playing item. Original failures on `feat/sts` 88ba605
+  with the handoff following STS 15 (`handoff_body` using `goes_on` for songs too): probe E1 ("when One song ends,
+  Now says it ended", Now showed the next track "Quiet study") and E3 ("resumes from its start", the request named
+  track-2 at 7.7 s as AudioMuse); oracle `test_the_generation_goes_with_the_station` ("{'kind': 'audiomuse'} not
+  found in ({'kind': 'collection'}, None)"). Re-aimed, not weakened: E now checks that a one-song station goes on
+  and hands off its playing item and position; "ended in words", "still offered" and the resume rules run on
+  stations that truly end: X (a song station for which nothing related is found; resumes after its last track),
+  EG (unchanged) and GX (a genre station; restarts from its start). The oracle now requires song, album and
+  playlist stations to go as `audiomuse` and a genre station as `collection`. The service side is unchanged:
+  scenario `end stop` (a `collection` stream with `stop` ends after its last track) and the generated stations that
+  end in words when nothing new is found stay as they were.

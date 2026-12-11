@@ -37,6 +37,7 @@ QUIET_S: no request to Jellyfin from 0.6 s after the dialog was closed.
 Writes OUTPUT/sts-acceptance.json (judged by acceptance_verdict.py against expected/sts.checks). Ends with
 "N passed, M failed".
 """
+import functools
 import json
 import os
 from pathlib import Path
@@ -81,6 +82,11 @@ def check(name, ok, detail=''):
 
 def part_file(output, scenario):
     return Path(output) / ('sts-part-%s.json' % scenario)
+
+
+def either(*patterns):
+    """One case-insensitive pattern for any of `patterns` (Python 3.11+ refuses a global (?i) that does not lead)."""
+    return '(?i)' + '|'.join('(?:%s)' % p.removeprefix('(?i)') for p in patterns)
 
 
 def sentence(text, *patterns):
@@ -629,9 +635,12 @@ def s_shelves(s):
           and not any(o in t for t in shelves.texts('audiomuse') for o in own), shelves.texts('audiomuse'))
     check('S2c the AudioMuse shelf is labelled as AudioMuse\'s', bool(re.search('(?i)audiomuse', shelves.heading_text('audiomuse') or '')),
           shelves.heading_text('audiomuse'))
-    check('S2d AudioMuse\'s technical name endings (_automatic, _instant) are not shown',
-          shelves.texts('audiomuse') is not None and not [t for t in s.texts(dialog) if re.search(r'_automatic|_instant', t)],
-          [t for t in s.texts(dialog) if re.search(r'_automatic|_instant', t)])
+    # An ending that is part of the listener's own playlist name ("My_automatic_backup") is that name, not AudioMuse's.
+    endings = [t for t in s.texts(dialog) if re.search(r'_automatic|_instant', functools.reduce(lambda t, o: t.replace(o, ''), own, t))]
+    check('S2d no AudioMuse mix is shown with its technical name ending (_automatic, _instant)',
+          shelves.texts('audiomuse') is not None and not endings, endings)
+    check('S2e the listener\'s playlist "My_automatic_backup" is on "Your playlists" as written (criteria 3, 12)',
+          'My_automatic_backup' in own and shelves.has('playlists', 'My_automatic_backup'), shelves.texts('playlists'))
     check('S3a "From what you\'ve been playing" offers a start', choices(s, shelves, 'history') > 0, shelves.texts('history'))
     genres = [g['Name'] for g in lib.of('MusicGenre')]
     artists = [a['Name'] for a in lib.of('MusicArtist')]
@@ -927,15 +936,15 @@ def refused_in_words(s, shelf, name, label, what):
     try:
         shelves.choose(shelf, name)
         said_now = sorted(s.watch(1.) - before)
-        if any(sentence(t, FAILURE + '|' + EMPTY) for t in said_now) and not s.buttons('Create station', dialog) or \
-                [b for b in s.buttons('Create station', dialog) if not b.get_sensitive()] and any(sentence(t, FAILURE + '|' + EMPTY) for t in said_now):
+        if any(sentence(t, either(FAILURE, EMPTY)) for t in said_now) and not s.buttons('Create station', dialog) or \
+                [b for b in s.buttons('Create station', dialog) if not b.get_sensitive()] and any(sentence(t, either(FAILURE, EMPTY)) for t in said_now):
             check(name_check, True, 'said on choosing: %r' % said_now)
             return
         new, seconds, said = create_and_start(s, dialog)
     except Missing as error:
         check(name_check, False, str(error))
         return
-    told = [t for t in said if sentence(t, FAILURE + r'|(?i)no playable|nothing to play|no (music|tracks|songs)')]
+    told = [t for t in said if sentence(t, either(FAILURE, r'no playable|nothing to play|no (music|tracks|songs)'))]
     check(name_check, seconds is None and told and not s.station_state().get('current'), 'said %r' % said[:8])
 
 
