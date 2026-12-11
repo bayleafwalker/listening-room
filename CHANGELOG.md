@@ -5,7 +5,29 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-11
+
 ### Added
+- Phone continuation (PHC). A station handed to the phone keeps playing similar music instead of going silent when
+  its listed tracks run out, and the desktop shows and controls the phone stream.
+  - On the service, a station whose generation is *Keep adding similar tracks (AudioMuse)* (and library music
+    handed over without a station) continues after its last listed track: AudioMuse-AI's similar tracks first
+    (`AUDIOMUSE_URL`, with `AUDIOMUSE_TOKEN` sent as a bearer when set), each confirmed in the Jellyfin library as
+    audio before it airs, then Jellyfin's Instant Mix when AudioMuse is not set, fails or finds nothing new. No
+    track repeats within 40 aired tracks. When nothing new is found the station ends with a stated reason; a
+    collection station set to stop ends after its last track and says so.
+  - `GET /desktop/handoff` (the phone stream's state, with its listener count) and `POST /desktop/handoff/next`,
+    for the desktop token's own handoff only.
+  - On Now, *Continue on phone* is there whenever something plays. Library music started from Listen goes as a
+    generated station of what plays (nothing is saved); public radio goes by its own public address (no service,
+    no token); YouTube, Twitch and private streams say why they stay here.
+  - A handoff is a move: the desktop's music pauses and the room stays; *Also keep playing here* keeps it playing.
+    Now then says *Playing on phone* with the station, the track and how many listen, offers *Next* and *Stop*
+    (for everyone listening) and *Bring back here*, and says in words when the stream ends or the service cannot
+    be reached.
+  - A station that played its last track on the desktop says it ended and why (no longer "Music couldn't start"),
+    and *Continue on phone* resumes it there: a generated station after its last track, a collection station from
+    its start.
 - Jellyfin Quick Connect sign-in, for accounts that sign in through SSO and so have no Jellyfin password (JQC).
   Preferences > Connections > Jellyfin > **Get a code** shows a short code and where to enter it in Jellyfin
   (your profile > Quick Connect). The app waits for up to five minutes without blocking the window; Cancel, leaving
@@ -86,6 +108,14 @@ All notable changes are recorded here. The format follows
 - With only the mini player open, an outage of the room service shows there (LC-3): its line says the service is
   not running, its controls are off and **Start again** starts it. Messages appear on the window in view: the mini
   player while the main window is hidden, or an open Preferences dialog.
+- Preferences → Phone and desktop installs the phone commands into KDE Connect's own configuration directory
+  (kdeconnectd creates it readable by others); only directories others can write to are refused.
+- A dialog over Now keeps the mouse pointer: the idle fade waits while a dialog is open, and opening or closing one
+  brings the pointer and controls back.
+- The folded "Connecting to …" bar no longer keeps the window wider than 360 px.
+- **Save as station** recognises a saved library station by its album, playlist or track, and changing a setting on
+  a station that only played says that it saved it, with Undo.
+- The window test suites no longer hang the package build in winter.
 
 ## [2.14.0] - 2026-12-10
 

@@ -550,6 +550,10 @@ with tempfile.TemporaryDirectory(prefix='listening-prefs-') as folder:
             check('Scene and motion shows %r' % expected, expected in scene, scene[:240])
         window.show_now()
         pump(.8)
+        # Revision 2026-12-11 (coordinator): Now no longer fades while a dialog is open (operator report: a dialog
+        # sat under the hidden cursor), and Preferences is that dialog. The premise and the check below are judged
+        # as if it were closed, so they still test Keep controls visible and nothing else.
+        window.get_visible_dialog = lambda: None
         window.kick_idle()
         before = window.idle_timer is not None
         mark = len(LOG)
@@ -562,6 +566,8 @@ with tempfile.TemporaryDirectory(prefix='listening-prefs-') as folder:
         check('Keep controls visible turns Now’s idle fade off',
               before and controller.settings.get('keep_controls') and window.idle_timer is None,
               (before, controller.settings.get('keep_controls'), window.idle_timer))
+        del window.get_visible_dialog
+        window.kick_idle()
         dialog.set_visible_page(dialog.pages['scene'])
         pump(.6)
         dialog.reduced_switch.set_active(True)

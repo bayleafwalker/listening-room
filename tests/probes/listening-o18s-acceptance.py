@@ -442,6 +442,10 @@ def run(env):
           pressed and bool(env.controller.active) and after.get('item') == layer.get('item') and after.get('status') == layer.get('status')
           and float(after.get('position') or 0) >= float(layer.get('position') or 0) and not stopping,
           'session actions %r; music before %r, after %r' % (stopping, layer, after))
+    # H9 covers the interval from the press until the dialog is dismissed (the line after it): while the dialog shows
+    # the link, the handoff is the window's only request. Reading the handoff's state afterwards, on Now, is PHC
+    # criterion 18 (docs/plans/listening-room-phone-continuation.md; its probe check G19 limits the window to the
+    # handoff routes). Interpretation recorded 2026-12-11 on the PHC implementer's escalation; the check is unchanged.
     others = [(r['method'], r['path'].split('?', 1)[0]) for r in service.requests[count:] if r not in requests]
     check('H9 the window asked the service for nothing else', bool(requests) and not others, others)
     dismiss(env, window)
