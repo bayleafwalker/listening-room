@@ -236,7 +236,7 @@ acceptance author raised them as open questions.
 |---|---|---|
 | 1 | B1 (five shelves), B2, B3, B6, B7 | |
 | 2 | B4, G1, G2, G3 | StillWorks.test_the_existing_seed_kinds_still_make_stations |
-| 3 | S1a, S1b, A2 | Oracle.test_the_audiomuse_naming_rule_is_audiomuse_0_8_8s |
+| 3 | S1a, S1b, S2e, A2 | Oracle.test_the_audiomuse_naming_rule_is_audiomuse_0_8_8s |
 | 4 | S2a-S2d, F2-e | |
 | 5 | S3a, F5-a..d, Y1-a..c (2.14.0 plays), Y2-a..c ("More like this"), A3, D3 | Oracle 2.14.0 play format |
 | 6 | S4a, S4b, F3, F4 (-g Instant Mix asked) | InstantMix (genre, artist, restart) |
@@ -245,7 +245,7 @@ acceptance author raised them as open questions.
 | 9 | J1, J2, D1, D2, D3 | InstantMix.test_jellyfin_failing_during_a_mix_is_told_in_words |
 | 10 | X1-X6 | InstantMix.test_leaving_while_the_mix_loads_plays_nothing_later |
 | 11 | B5, R1 (five shelves each), H1, H2, H3 | huge playlist (guard), huge genre |
-| 12 | M1, M3, F*-e, F*-f | |
+| 12 | M1, M3, S2e, F*-e, F*-f | |
 | 13 | F1-F4 a-d | StillWorks playlist, album, moods; InstantMix moods |
 | 14 | K1-K7 | |
 | 15 | A1 (dialog) | Continues (playlist, album, song with and without AudioMuse) |
@@ -278,3 +278,14 @@ weakened.
   fixture library). Criterion 7: A1 requires the mixes to be offered (the alternative "says where to connect
   AudioMuse" is withdrawn). Criteria 17-18: the library run is unsaved and no saves are implicit (L3-L5). The branch
   was rebased onto main `1f3d026`; the evidence was rerun there.
+- 2026-12-11, during implementation (source: implementer escalation 1). S2d failed on `feat/sts` af8a9ae with
+  `['My_automatic_backup']`: it flagged every label holding `_automatic` or `_instant`, including the fixture's own
+  playlist, which criterion 3 calls the listener's and criterion 12 says is shown as written. The check contradicted the
+  criteria, so it now flags an ending only outside the listener's own playlist names (criterion 4: no AudioMuse mix is
+  shown with its ending, anywhere in the dialog). Strengthened in the same step: S2e requires `My_automatic_backup` on
+  "Your playlists" as written. Target 165 checks; 49 still pass on main.
+- 2026-12-11, during implementation (source: implementer escalation 2). The "refused in words" checks Z1 and Z2 (`refused_in_words`)
+  built `FAILURE + '|(?i)…'` and `FAILURE + '|' + EMPTY`; Python 3.14 refuses a global `(?i)`
+  that is not at the start (`re.error: global flags not at the start of the expression`), so the said-in-words route
+  raised instead of matching. The patterns are now joined by `either()`, which puts one `(?i)` first. Both routes (not
+  offered; told in words and nothing plays) and every alternative are kept; no check name changed.
