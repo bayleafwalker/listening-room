@@ -1141,7 +1141,7 @@ def every_room(rig, check, info, rooms, lit):
             rise = float(np.mean(oracles.relative(zone_on, rest_r)))
             check('Z %s: its light zones brighten with the music, and inspect counts its zones' % room_id,
                   rise >= max(.02, 3 * noise_r / 2) and isinstance(zones, int) and zones >= 1,
-                  (round(rise, 4), round(noise_r, 4), state, zones))
+                  (round(rise, 4), round(noise_r, 4), state, reason, zones))
         elif room_id == 'long-chant':
             fraction, _ = oracles.changed_fraction(pairs)
             # Null control: the same measure between paused windows only (the 48 s loop's own lightning and sigils).
@@ -1180,6 +1180,13 @@ def season(rig, check, info, step):
     check('S0 the season child runs in season: every seasonal room is offered at the pin (probe premise)',
           os.environ.get('LISTENING_HOURS_AT') == SEASON_PIN and bool(rooms) and set(rooms) <= offered,
           (os.environ.get('LISTENING_HOURS_AT'), rooms, sorted(offered)))
+    # In December the hours layer draws snow: under Xvfb's software renderer its frame clock starves the window's
+    # main loop (the 4dbd57f effect; XMAS plan, "Found on main") so the living-light sampler reads 'no level', and
+    # flakes cross the outdoor light zones. Follow the hour is turned off for this child: no grade and no weather,
+    # which is what the light child's June midday shows (a day grade, no weather). Measured 2026-12-11: with it on,
+    # year-round controls (Atomic lounge, Night drive) fail the same check in this child; with it off they pass.
+    rig.env.service.execute('settings', {'values': {'follow_hours': False}})
+    rig.env.pump(1.)
     every_room(rig, check, info, rooms, lit)
 
 

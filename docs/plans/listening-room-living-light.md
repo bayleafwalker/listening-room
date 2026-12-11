@@ -190,4 +190,8 @@ on Living light should reconcile that sentence rather than sit beside it.
   `LISTENING_HOURS_AT=2026-12-20T13:00:00+02:00 Europe/Helsinki` (every Christmas room offered, daylight) and applies
   the same check and bar to each seasonal room (`Z advent-window`, `Z jouluaatto`, `Z blue-hour-snow`), after its
   premise `S0` (every seasonal room is offered at the pin). New expected checks: `S0`, the three `Z`, `C season`.
-
+- The `season` child turns Follow the hour off before it enters the rooms. With it on, December snow kept the window's
+  main loop busy under Xvfb (the 4dbd57f effect) and crossed the outdoor zones: in a control run on 2026-12-11 the
+  year-round Atomic lounge and Night drive failed the same `Z` check in that child (`no level`, negative rise); with
+  it off they passed. That matches the light child's June midday (a day grade, no weather). The `Z` detail now also
+  names inspect's reason.

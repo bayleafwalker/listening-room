@@ -478,7 +478,11 @@ were read in full: they name forbidden terms only to exclude them (revision R3) 
   `season` child pinned to 20 December 13:00 Helsinki enters each seasonal room with the same criterion 4 check
   and bar (`Z <room>: its light zones brighten ...`) after a premise check `S0` that every seasonal room is offered
   at the pin. Expected list `tests/probes/expected/o14l.checks` gains `S0`, the three `Z` checks and `C season`.
-  Recorded in `listening-room-living-light.md`.
+  The `season` child turns Follow the hour off: in December the hours layer's snow starves the window's main loop
+  under Xvfb (the 4dbd57f effect) and crosses outdoor zones. Measured on 2026-12-11 with Atomic lounge and Night
+  drive as controls in that child: with it on, the controls failed too (`no level`, or a negative rise); with it off,
+  they passed, so the condition matches the light child's June midday (no weather). Recorded in
+  `listening-room-living-light.md`.
 
 ## Decisions taken (coordinator, 2026-12-11)
 
