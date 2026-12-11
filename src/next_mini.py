@@ -52,7 +52,7 @@ class MiniPlayer(Gtk.Overlay):
     return_room() and catalogue/presets for art."""
     def __init__(self, host, extras=False, closable=False):
         super().__init__()
-        self.host, self.extras = host, extras
+        self.host, self.extras, self.closable = host, extras, closable
         self.add_css_class('mini')
         self.updating = False
         self.volume_timer = None
@@ -121,6 +121,13 @@ class MiniPlayer(Gtk.Overlay):
         self.return_button.add_css_class('mini-return')
         self.return_button.connect('clicked', lambda *_: self.play_clicked())
         bottom.append(self.return_button)
+        # The room service does not answer (set_offline): the one thing left to do from here. Only where the
+        # host can start it and no banner of the window already offers it (the separate mini window).
+        self.offline = False
+        self.start_button = Gtk.Button(label='Start again', visible=False)
+        self.start_button.add_css_class('mini-return')
+        self.start_button.connect('clicked', lambda *_: self.start_clicked())
+        bottom.append(self.start_button)
         # With nothing playing, Return is not the only way on: rooms can be browsed from here too.
         self.browse_button = Gtk.Button(label='Browse rooms', visible=False)
         self.browse_button.add_css_class('mini-glass')
@@ -174,13 +181,44 @@ class MiniPlayer(Gtk.Overlay):
         self.return_button.set_sensitive(False)
 
         def restore():
-            self.play.set_sensitive(True)
-            self.return_button.set_sensitive(True)
+            self.play.set_sensitive(not self.offline)
+            self.return_button.set_sensitive(not self.offline)
             if self.play.get_icon_name() is None and icon:
                 self.play.set_icon_name(icon)
         self.play.set_child(Gtk.Spinner(spinning=True))
         ticket = self.host.return_room() if self.state == 'return' else self.host.actions.toggle()
         when_finished(ticket, restore)
+
+    OFFLINE_LINE = 'The room service isn’t running. Nothing can play until it is back.'
+
+    def set_offline(self, offline, starting=False):
+        """While the room service does not answer, the player says so instead of showing a room that looks
+        live: its line names the outage, its controls are off, and (in its own window) Start again starts the
+        service. Back online, the next snapshot draws the room again."""
+        offline = bool(offline)
+        can_start = offline and self.closable and callable(getattr(self.host, 'start_service', None))
+        self.start_button.set_visible(can_start)
+        self.start_button.set_sensitive(not starting)
+        self.start_button.set_label('Starting…' if starting else 'Start again')
+        if offline == self.offline:
+            return
+        self.offline = offline
+        (self.add_css_class if offline else self.remove_css_class)('offline')
+        for widget in [self.play, self.return_button, self.volume, self.timer_button, self.pills, self.layer_line]:
+            widget.set_sensitive(not offline)
+        if offline:
+            self.line.set_text(self.OFFLINE_LINE)
+            self.line.set_tooltip_text(self.OFFLINE_LINE)
+            self.play.set_tooltip_text(self.OFFLINE_LINE)
+        else:
+            self.line.set_tooltip_text(None)
+            snapshot = getattr(self.host, 'snapshot', None)
+            if snapshot:
+                self.update(snapshot)
+
+    def start_clicked(self):
+        self.set_offline(True, starting=True)
+        self.host.start_service()
 
     def layer_clicked(self, layer):
         button = self.layer_buttons[layer]
@@ -246,7 +284,8 @@ class MiniPlayer(Gtk.Overlay):
                 self.state = info['state']
                 self.name.set_text(info['name'])
                 line, detail = model.without_name(info['name'], info['line'], info['detail'])
-                self.line.set_text(line + (' · ' + detail if detail else ''))
+                if not self.offline:
+                    self.line.set_text(line + (' · ' + detail if detail else ''))
                 self.play.set_icon_name('media-playback-pause-symbolic' if info['state'] == 'playing'
                                         else 'media-playback-start-symbolic')
                 name_it(self.play, 'Pause the room' if info['state'] == 'playing' else 'Play the room')
@@ -262,7 +301,8 @@ class MiniPlayer(Gtk.Overlay):
                 hero = model.hero(snapshot, getattr(self.host, 'catalogue', ()) or ())
                 self.state = 'return' if hero['kind'] == 'return' else 'none'
                 self.name.set_text(hero['title'] if hero['kind'] == 'return' else 'Listening room')
-                self.line.set_text(hero.get('detail') or ('Pick a room to begin' if hero['kind'] == 'first-run' else ''))
+                if not self.offline:
+                    self.line.set_text(hero.get('detail') or ('Pick a room to begin' if hero['kind'] == 'first-run' else ''))
                 self.return_button.set_label(hero.get('button', 'Return'))
                 # Ellipsized, so Return and Browse rooms both fit at the narrowest width.
                 self.return_button.get_child().set_ellipsize(Pango.EllipsizeMode.END)
@@ -464,8 +504,10 @@ class PopoverHost:
             if not self.offline:
                 self.toast('The room service isn’t running. Open the room window to start it again.')
             self.offline = True
+            self.window.player.set_offline(True)
             return False
         self.offline = False
+        self.window.player.set_offline(False)
         self.snapshot = snapshot
         self.render(snapshot)
         return False
