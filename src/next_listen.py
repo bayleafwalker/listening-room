@@ -27,6 +27,7 @@ import next_station
 import session_client
 import station_engine
 import youtube_search
+import link_protocol
 from next_listen_more import LIBRARY_SETUP, MORE_SCOPES, ServicesMixin
 from next_listen_plays import PlaysMixin
 from next_listen_sources import SourcesMixin
@@ -102,6 +103,18 @@ LISTEN_CSS = '''
 .next .bar-volume highlight { background: #ffffff; }
 .next .error { color: #ffb4a6; }
 '''
+
+
+def saved_twin(station, stations):
+    """The saved station ``station`` already is: the one with its identity, else one playing the same first source.
+    A name alone is no match: another stream called the same is saved beside it."""
+    saved = [item for item in stations or [] if isinstance(item, dict)]
+    identity = (station or {}).get('id')
+    if identity:
+        return next((item for item in saved if item.get('id') == identity), None)
+    url = next_station.first_source(station).get('url')
+    return next((item for item in saved if url and next_station.first_source(item).get('url') == url), None)
+
 
 def _clear(box):
     child = box.get_first_child()
@@ -1720,7 +1733,9 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         else:
             station = next_station.station_from_source(item)
         stations = self.saved_stations()
-        existing = station_engine.same_station(station, stations)
+        existing = saved_twin(station, stations)
+        if existing is None and station.get('id') and station_engine.same_station(dict(station, id=None), stations):
+            station = dict(station, id=None)        # a deleted station whose name was taken since: saved beside it
         if existing is not None:
             self.window.toast(next_station.name(existing) + ' is already one of your stations. Nothing was changed.',
                               'Open', lambda: self.show_station(existing))
@@ -2313,9 +2328,11 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
 
     def render_history(self):
         rows = self.history_rows()
-        if rows == self.history_sig:
+        # A row offers Tune in or "station deleted" by the saved stations, so they are part of what it shows.
+        sig = (rows, sorted(str(station.get('id')) for station in self.saved_stations()))
+        if sig == self.history_sig:
             return
-        self.history_sig = rows
+        self.history_sig = sig
         self.rebuilds['history'] += 1
         _clear(self.history_body)
         self.runs_title.set_visible(bool(rows))
@@ -2482,7 +2499,12 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
                 return
             ask_play_here(self.window, resolved)
         self.window.show_listen()
-        run_async(lambda: desktop_link.resolve(uri), ask,
+        def resolve():
+            try:
+                return desktop_link.resolve(uri)
+            except link_protocol.ConfigError:     # its words are for the command line and may quote the service URL
+                raise RuntimeError('the desktop link is not set up; pair this desktop with the service first') from None
+        run_async(resolve, ask,
                   lambda error: self.window.toast('This Play here link could not be opened: ' + error_text(error),
                                                   urgent=True), getattr(self, 'executor', None))
 

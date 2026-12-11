@@ -354,6 +354,53 @@ class Window(unittest.TestCase):
         self.assertEqual(entry['action'][0], 'Tune in')
         self.assertEqual(entry['detail'], row['detail'])
 
+    def test_l9_review_history_is_drawn_again_when_the_saved_stations_change(self):
+        # Review 2026-12-11: the drawn history was cached by its rows alone, so deleting or saving the station
+        # left a stale Tune in or "station deleted" until the rows themselves changed.
+        env = self.env
+        window = self.open()
+        listen = window.listen
+        row = {'id': 7, 'name': 'Gone', 'tracks': 0, 'station_id': 'station-gone', 'action': 'tune',
+               'detail': 'Station · no tracks kept · today', 'station': dict(o6_env.RADIO_STATION, name='Gone')}
+        with mock.patch.object(listen, 'history_rows', return_value=[row]):
+            listen.render_history()
+            drawn = listen.rebuilds['history']
+            listen.render_history()
+            self.assertEqual(listen.rebuilds['history'], drawn)
+            env.service.execute('station.save', {'station': dict(o6_env.RADIO_STATION, name='Gone', id='station-gone')})
+            env.settle(.8)
+            listen.render_history()
+            self.assertEqual(listen.rebuilds['history'], drawn + 1)
+
+    def test_l1_review_another_stream_under_a_saved_name_is_saved_beside_it(self):
+        # Review 2026-12-11: Save as station matched by name alone, so a different stream called like a saved
+        # station was refused as "already one of your stations".
+        env = self.env
+        window = self.open()
+        env.service.execute('station.save', {'station': dict(o6_env.RADIO_STATION, name='Evening')})
+        env.settle(.8)
+        item = {'kind': 'radio', 'name': 'Evening', 'url': self.base + '/other-evening.mp3'}
+        window.listen.save_as_station(item)
+        env.settle(.8)
+        stations = self.stations()
+        self.assertEqual(sorted(stations), ['Evening', 'Evening 2'])
+        self.assertEqual(stations['Evening 2']['sources'][0]['url'], item['url'])
+        self.assertNotIn('Evening is already one of your stations. Nothing was changed.', self.said)
+
+    def test_lc1_review_a_desktop_link_setup_error_never_shows_its_settings(self):
+        # Review 2026-12-11: the command-line wording of a setup error reached the toast and could quote a
+        # service URL with its password.
+        import desktop_link
+        import link_protocol
+        window = self.open()
+        error = link_protocol.ConfigError("--service 'https://ada:hunter2@desk.example:99999' is not a valid URL")
+        with mock.patch.object(desktop_link, 'resolve', side_effect=error):
+            self.launch('listening-room://play?station=abc')
+        self.assertEqual(len(self.said), 1)
+        self.assertIn('desktop link is not set up', self.said[0])
+        self.assertNotIn('hunter2', self.said[0])
+        self.assertNotIn('--service', self.said[0])
+
     # ---- layers without a room ---------------------------------------------------------------------------
 
     def test_l2_ambience_and_a_scene_are_refused_in_words_with_no_room(self):
