@@ -383,3 +383,17 @@ and the findings for criteria 12, 15 (no painted falling snow) and 29.
 - **R2 (2026-12-11, before implementation).** O16A `Premises.test_nine_builtin_rooms_with_card_text` read every
   `{'id': ..., 'name'` in `room_catalogue.py`, so any seasonal recipe failed it in every month. It now reads the
   recipes without a `season` field; the original expression is kept in a comment. On main it finds the same nine.
+
+## Decisions taken (coordinator, 2026-12-11)
+
+Following the operator's direction (holistic ambiance first; ship all three rooms, Advent window first):
+- D1: (a) out of season, entering refuses in words, naming the room and when it returns.
+- D2: (b) Blue hour stays as a winter room to the end of February, with Yle Klassinen from 7 January; the doorway
+  never proposes it after 6 January.
+- D3: (a) the Advent candles count the Advent week by date.
+- D4: keep the concept's colour families with distinct values meeting ΔE >= 5 (e.g. #ECB460, #ECC06C); the
+  implementer chooses the final values within the criteria.
+
+Scene art route: the existing room art was made with Codex's built-in image tool (src/artwork/prompts-*.json). The
+three paintings are made the same way by a separate Codex worker from concepts.md, with prompts and provenance
+recorded beside them; the implementer tunes and packages them.
