@@ -25,6 +25,7 @@ import next_model as model
 from next_actions import RoomActions, Ticket, when_finished
 from next_async import call_on_main, error_text, pool, run_async
 from next_mini import MINI_CSS, MiniPlayer, MiniWindow
+from next_phone import PhoneStream
 from next_hours import HoursLayer
 from next_mix import MIX_SHORTCUTS, MixSheet
 from next_rooms import RoomsPage
@@ -484,7 +485,8 @@ class NextWindow(Adw.ApplicationWindow):
         self.choose_scene.add_css_class('glass')
         self.choose_scene.add_css_class('pill')
         self.choose_scene.connect('clicked', lambda *_: self.choose_other('picture'))
-        for widget in (chips, self.room_name, line, self.choose_scene):
+        self.phone_stream = PhoneStream(self)   # "Playing on phone" with Next, Stop and Bring back here, after a handoff
+        for widget in (chips, self.room_name, line, self.phone_stream.box, self.choose_scene):
             text.append(widget)
         self.title_dissolve = TitleDissolve(text)
         self.scene.dissolve_listener = self.title_dissolve
@@ -536,7 +538,8 @@ class NextWindow(Adw.ApplicationWindow):
         centre.append(self.more)
         self.controls.set_center_widget(centre)
         volume = Gtk.Box(spacing=10, halign=Gtk.Align.END)
-        # A station can go on to the service's station stream; the button only asks, the room keeps playing.
+        # Whatever plays has the phone control: library music goes to the service's station stream, public radio
+        # by its own address, and what may not leave says why in the dialog before anything is attempted.
         self.phone = icon_button('phone-symbolic', 'Continue on phone', self.continue_on_phone, ['skip-button', 'circular'])
         self.phone.set_valign(Gtk.Align.CENTER)
         self.phone.set_margin_end(8)
@@ -904,7 +907,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.skip.set_visible(info['can_next'])
         self.more.set_visible(info['can_feedback'])
         self.less.set_visible(info['can_feedback'])
-        self.phone.set_visible(bool(snapshot.get('station')))
+        self.phone.set_visible(bool(snapshot.get('station') or (snapshot.get('active') or {}).get('music')))
         self.updating = True
         if self.volume_timer is None:
             self.volume.set_value(float(info['room_volume']))
@@ -917,6 +920,7 @@ class NextWindow(Adw.ApplicationWindow):
             self.banner_title.set_text(failed['title'])
             self.banner_detail.set_text(failed['detail'])
             self.show_details(self.banner_details, failed['error'])
+            self.banner_retry.set_visible(not failed.get('ended'))     # an ended station did not fail: nothing to retry
         self.apply_accent(info['accent'])
         shown = (failed and failed['layer'], tuple(item['kind'] for item in info['timers']), info['state'])
         if shown != getattr(self, 'shown', None):
@@ -1896,6 +1900,7 @@ class NextWindow(Adw.ApplicationWindow):
             return True
         self.closed = True
         self.watching.close()
+        self.phone_stream.close()
         self.vista.close()
         self.mini_player.close()
         for source in (self.poll_source, self.volume_timer, self.idle_timer):

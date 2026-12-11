@@ -223,6 +223,8 @@ def room_badge(snapshot):
         return 'Playing'
     if state == 'paused':
         return 'Paused'
+    if station_end(snapshot):
+        return 'Ended'
     if (snapshot.get('errors') or {}).get('music') and not failed_elsewhere(snapshot):
         return 'Couldn’t start'
     return 'Not playing'
@@ -236,10 +238,34 @@ def presenter_station(snapshot):
     return bool(definition.get('id') and definition['id'] in saved)
 
 
+def station_end(snapshot):
+    """The banner for a station that played its last track and stopped there, or None. It is not a failure: Now says
+    that it ended and why, and Continue on phone stays (PHC criterion 19)."""
+    import desktop_link
+    if not desktop_link.station_ended(snapshot):
+        return None
+    definition = (snapshot.get('station') or {}).get('definition') or {}
+    name = str(definition.get('name') or 'The station')
+    generated = (definition.get('generation') or {}).get('kind') == 'audiomuse'
+    if generated:
+        detail = ('It played its last track and nothing similar was left to add here. Continue on phone keeps '
+                  'finding similar music there.')
+    elif definition.get('end_policy') == 'repeat':
+        detail = 'It played its last track and could not start again.'
+    else:
+        detail = 'It played its last track and stops there, as it is set to. Play the station again to hear it from the start.'
+    return {'layer': 'music', 'title': name + ' has ended', 'detail': detail, 'error': '', 'ended': True}
+
+
 def failure(snapshot):
-    """One banner for the highest-priority failing layer, or None."""
+    """One banner for the highest-priority failing layer, or None. A station that ended is told as such."""
     errors = dict(snapshot.get('errors') or {})
     if failed_elsewhere(snapshot):
+        errors.pop('music', None)
+    ended = station_end(snapshot)
+    if ended and not any(errors.get(name) for name in LAYER_ORDER if name != 'music'):
+        return ended
+    if ended:
         errors.pop('music', None)
     for name in LAYER_ORDER:
         if errors.get(name):
@@ -294,7 +320,7 @@ def mix_rows(snapshot):
         layer, selection = layers.get(name) or {}, active.get(name) or {}
         status = layer.get('status', 'Stopped')
         closed = status == 'Stopped' or selection.get('kind') == 'none' or selection.get('enabled') is False
-        failed = bool(errors.get(name))
+        failed = bool(errors.get(name)) and not (name == 'music' and station_end(snapshot))
         if name == 'music':
             source = layer.get('station') or layer.get('name') or selection.get('name') or 'Nothing chosen'
             detail = source_chip(active)
@@ -310,10 +336,10 @@ def mix_rows(snapshot):
         else:
             source = layer.get('name') or 'Scene'
             detail = ''
-        state = 'couldn’t start' if failed else 'closed' if closed and name == 'picture' else (
+        state = 'couldn’t start' if failed else 'ended' if name == 'music' and station_end(snapshot) else 'closed' if closed and name == 'picture' else (
             'stopped' if closed else status.lower())
         row = {'layer': name, 'title': LAYER_WORDS[name], 'source': source, 'detail': detail,
-               'state': state, 'failed': failed, 'closed': closed, 'error': errors.get(name)}
+               'state': state, 'failed': failed, 'closed': closed, 'error': errors.get(name) if failed else None}
         if name in ('music', 'atmosphere'):
             level = levels.get(name)
             row.update(level=level if isinstance(level, (int, float)) else selection.get('volume', 50),

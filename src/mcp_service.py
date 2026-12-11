@@ -31,6 +31,10 @@ target, or by a desktop session's POST /desktop/handoff ("Continue on phone"). G
 token (401; 403 when it is scoped to another station), then the station (404 when it is not on air). A listener token
 is a third kind: it plays streams and nothing else. Because a phone's player cannot send a header, the stream routes
 alone also read it from `?token=`; only a listener token is accepted there, and a query string is never logged.
+The desktop token also reads and skips its own handoff (PHC decision D4): GET /desktop/handoff answers its state
+and POST /desktop/handoff/next moves every listener of it to the next track; both act on handoff-<session> of the
+token's own session only, with the token in the header only. A handoff station with `generation: audiomuse` goes on
+with similar music when its tracks run out (station_stream.Similar: AUDIOMUSE_URL, optional AUDIOMUSE_TOKEN).
 
 `--public-listen` adds a second listener for claude.ai and ChatGPT (PublicHandler below, mcp_public.py and
 docs/plans/listening-room-public-mcp.md). It shares the state and the desktop links with the first and no
@@ -785,11 +789,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path, started = self.path.split('?', 1)[0], time.monotonic()
         if not self.framed():
             return
-        if path not in ('/mcp', '/desktop/handoff'):
+        if path not in ('/mcp', '/desktop/handoff', '/desktop/handoff/next'):
             return self.refuse(404, 'not found')
         entry = self.gate('client' if path == '/mcp' else 'desktop')
         if entry is None:
             return
+        if path == '/desktop/handoff/next':
+            return self.handoff_next(entry)
         if path == '/mcp':
             return self.rpc(Context(self.server.store, self.server.links, entry, stations=self.server.stations))
         raw = self.posted()
@@ -833,6 +839,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             entry = self.gate('desktop')
             if entry is not None:
                 self.play_here(query)
+        elif path == '/desktop/handoff':
+            entry = self.gate('desktop')
+            if entry is not None:
+                self.reply(200, self.server.handoff_state(entry['session']))
         elif path == '/mcp':
             if self.gate('client') is not None:
                 self.refuse(405, 'POST JSON-RPC to /mcp; this service opens no event stream', [('Allow', 'POST')])
@@ -951,14 +961,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not isinstance(message, dict) or not isinstance(message.get('station'), dict):
                 raise ValueError('send {"station": {name, sources}, "item": {provider, id}, "position": seconds}')
             definition, item, position = message['station'], message.get('item'), message.get('position', 0)
-            if set(definition) - {'id', 'name', 'sources', 'presenter', 'end_policy'}:
-                raise ValueError('a handoff station carries name, sources, presenter and end_policy only')
+            if set(definition) - {'id', 'name', 'sources', 'presenter', 'end_policy', 'generation'}:
+                raise ValueError('a handoff station carries name, sources, presenter, end_policy and generation only')
+            generation = definition.get('generation', {'kind': 'collection'})
+            if (not isinstance(generation, dict) or set(generation) != {'kind'}
+                    or generation['kind'] not in ('collection', 'audiomuse')):
+                raise ValueError('generation is {"kind": "collection"} or {"kind": "audiomuse"}')
             sources = definition.get('sources')
             if not isinstance(sources, list) or any(not isinstance(source, dict) or 'resolver' in source
                                                     for source in sources):
                 raise ValueError('sources is a list of library or link sources')
             station = dict(mcp_store.remote_sources.station(key, definition.get('name'), sources,
-                                                            definition.get('presenter'), definition.get('end_policy')))
+                                                            definition.get('presenter'), definition.get('end_policy')),
+                           generation={'kind': generation['kind']})
             if item is not None and (not isinstance(item, dict) or item.get('provider') != 'jellyfin'
                                      or not isinstance(item.get('id'), str)):
                 raise ValueError('item is {"provider": "jellyfin", "id": "..."}')
@@ -1000,6 +1015,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reply(200, {'station': key, 'name': stream.name,
                          'links': {variant: base + path + suffix for variant, path in stream.streams().items()},
                          'starts': starts, 'skipped': stream.skipped, 'same_programme': True})
+
+    def handoff_next(self, entry):
+        """Next on this desktop session's own handoff, for every listener of it. Takes `{}` or no body."""
+        try:
+            length = int(self.headers.get('Content-Length') or '0')
+        except ValueError:
+            return self.refuse(400, 'send {} or no body')
+        if not 0 <= length <= 64:
+            return self.refuse(400, 'POST /desktop/handoff/next takes {} or no body')
+        raw = self.body(length) if length else b''
+        if raw is None:
+            self.close_connection = True
+            return
+        self.arrived()
+        try:
+            if raw.strip() and json.loads(raw.decode('utf-8')) != {}:
+                raise ValueError
+        except (ValueError, UnicodeDecodeError):
+            return self.reply(400, {'error': 'POST /desktop/handoff/next takes {} or no body'})
+        key = handoff_key(entry['session'])
+        stream = self.server.stations.get(key)
+        if stream is None:
+            return self.reply(409, {'error': 'this desktop has no handoff on air, so there is nothing to skip'})
+        stream.skip()
+        log.info('station:%s next from its desktop', key)
+        self.reply(200, {'station': key, 'done': 'next', 'status': stream.status()})
 
     # ------------------------------------------------------------------------------------- the desktop link
 
@@ -1227,6 +1268,16 @@ class Server(http.server.ThreadingHTTPServer):
                 self.store.revoke_handoff(stream.key[len('handoff-'):], issued)
             except StoreError:
                 pass
+
+    def handoff_state(self, session):
+        """What GET /desktop/handoff answers: this session's handoff on air with its status, or why it is not."""
+        key = handoff_key(session)
+        stream = self.stations.get(key)
+        if stream is not None:
+            return {'station': key, 'available': True, 'status': stream.status(), 'skipped': stream.skipped}
+        ended = self.stations.ended.get(key)
+        return {'station': key, 'available': False,
+                'reason': ended if ended else 'this desktop has not continued anything on a phone yet'}
 
     def end_handoff(self, session):
         """Stop this session's handoff station and kill its link. True when one was on air."""

@@ -21,11 +21,22 @@ H5c no QR code was on screen before the button was pressed
 H6a both variants are offered as "Full" and "Music only"
 H6b choosing "Music only" shows the music-only link (or both links are shown)
 H7 the words say "same programme" and never "in sync"
-H8 the desktop's music keeps playing and no session action stops, pauses or changes it
+# SUPERSEDED (PHC acceptance author, 2026-12-11; docs/plans/listening-room-phone-continuation.md, decision D2 and
+# criterion 20): the handoff is a move, so the desktop's music pauses (the room, its scene and ambience stay). It passes
+# on main fe4ec97 and fails once PHC lands; PHC's probe checks G10, G20 and G21 replace it.
+!H8 the desktop's music keeps playing and no session action stops, pauses or changes it
 H9 the window asked the service for nothing else
 D1a with the service down: the window says why in words
 D1b with the service down: no link and no QR code are shown
 P1 a radio station plays and Now is shown (probe premise)
+# Revision 2026-12-11 (PHC acceptance author, on the implementer's escalation from feat/phc 80230e8): L1a is NOT
+# superseded. Its intent (a station that may not leave through the service is explained in words, never silently)
+# holds under PHC decision D1: the radio dialog shows the radio's own public address with a sentence saying so. The
+# first PHC revision marked it a known failure; that was wrong, and it is a plain pass again. PHC's probe check R2b
+# now requires the same words beside the radio's own link.
 L1a with a station that may not leave this machine: the window says why in words
-L1b with a station that may not leave this machine: no link and no QR code are shown
+# SUPERSEDED (PHC acceptance author, 2026-12-11; PHC decision D1 and criterion 15): public radio goes to the phone
+# as its own public stream address, so a radio station shows that link and its QR code. It passes on main fe4ec97
+# and fails once PHC lands; PHC's probe check R2 replaces it. L1c (the service is told nothing) stays.
+!L1b with a station that may not leave this machine: no link and no QR code are shown
 L1c the service was told nothing about the local-only source
