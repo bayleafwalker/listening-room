@@ -526,7 +526,9 @@ def s_never_silent():
     fresh()   # a dialog in which no Twitch sign-in was begun
     FixtureTwitch.plan['begin'] = 'fail'
     open_page('twitch')
-    reported('N8 Twitch: Finish before a sign-in was begun', lambda: button('Finish'), press('Finish'), 'begin')
+    # Revision 2026-12-11 (coordinator): the plan's key word "begin" was passed as a WORDS key the oracles do not
+    # define, so the scenario crashed here and N6-N10 never ran. Same requirement, now as the pattern itself.
+    reported('N8 Twitch: Finish before a sign-in was begun', lambda: button('Finish'), press('Finish'), (r'(?i)begin',))
     open_page('twitch')
     fill(client_id='')
     reported('N6 Twitch: Begin sign-in without a client ID', lambda: button('Begin sign-in'), press('Begin sign-in'), (r'(?i)client ID',))
