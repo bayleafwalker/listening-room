@@ -1347,8 +1347,8 @@ def install_remote_commands(device_id):
         metadata = path.lstat()
         if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
             raise ConnectionError('KDE Connect configuration must use owned directories without writable shared access')
-    if root.stat().st_mode & 0o077:
-        raise ConnectionError('The KDE Connect configuration directory must be private (chmod 700)')
+    # Readable by others is KDE Connect's own default (kdeconnectd creates 755 directories; its keys are 0600 inside):
+    # the room commands hold no secret, so only shared write access, refused above, is a reason to stop.
     filename = directory / 'config'
     original = ''
     if filename.exists() or filename.is_symlink():

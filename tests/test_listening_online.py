@@ -449,6 +449,19 @@ class PhoneCommands(unittest.TestCase):
         with self.assertRaises(online.ConnectionError):
             online.install_remote_commands('phone1')
 
+    def test_kde_connects_own_directory_mode_is_accepted_and_shared_write_is_not(self):
+        # kdeconnectd creates its configuration directories 755; refusing that refused every normal setup (2026-12-11).
+        directory = self.directory / 'kdeconnect/phone1/kdeconnect_runcommand'
+        directory.mkdir(parents=True)
+        for path in (self.directory / 'kdeconnect', self.directory / 'kdeconnect/phone1', directory):
+            path.chmod(0o755)
+        self.assertEqual(online.install_remote_commands('phone1')['device_id'], 'phone1')
+        self.assertEqual(stat.S_IMODE((directory / 'config').stat().st_mode), 0o600)
+        for mode in (0o775, 0o757):
+            (self.directory / 'kdeconnect').chmod(mode)
+            with self.assertRaises(online.ConnectionError, msg=oct(mode)):
+                online.install_remote_commands('phone1')
+
     def test_malformed_existing_commands_are_preserved_for_repair(self):
         directory = self.directory / 'kdeconnect/phone1/kdeconnect_runcommand'
         directory.mkdir(parents=True)
