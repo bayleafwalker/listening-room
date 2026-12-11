@@ -200,7 +200,7 @@ class PhoneStream:
         self.box.append(self.headline)
         self.box.append(row)
         self.name, self.status, self.read_at, self.on_air = '', None, 0., False
-        self.timer = self.polling = None
+        self.timer = self.polling = self.hide_timer = None
         self.generation = 0
 
     # -- the handoff's life
@@ -219,15 +219,26 @@ class PhoneStream:
         self.status = None
         self.cancel_timer()
         self.say(headline, detail, actions=False)
-        generation = self.generation
         # The ended line stays a while, then Now is the room's own again.
-        GLib.timeout_add_seconds(ENDED_SHOWN_SECONDS, lambda: generation == self.generation and not self.on_air
-                                 and self.box.set_visible(False) and False)
+        self.hide_timer = GLib.timeout_add_seconds(ENDED_SHOWN_SECONDS, self.hide)
+
+    def hide(self):
+        self.hide_timer = None
+        if not self.on_air and not self.window.closed:
+            self.box.set_visible(False)
+        return False
 
     def cancel_timer(self):
-        if self.timer is not None:
-            GLib.source_remove(self.timer)
-            self.timer = None
+        for name in ('timer', 'hide_timer'):
+            if getattr(self, name) is not None:
+                GLib.source_remove(getattr(self, name))
+                setattr(self, name, None)
+
+    def close(self):
+        """The window closed: nothing is read or scheduled any more."""
+        self.generation += 1
+        self.on_air = False
+        self.cancel_timer()
 
     def schedule(self, seconds):
         self.cancel_timer()
@@ -249,7 +260,7 @@ class PhoneStream:
 
     def read(self, generation, state):
         self.polling = None
-        if generation != self.generation or not self.on_air:
+        if generation != self.generation or not self.on_air or self.window.closed:
             return
         if state.get('available'):
             self.show(state['status'])
@@ -260,20 +271,21 @@ class PhoneStream:
 
     def unreachable(self, generation, error):
         self.polling = None
-        if generation != self.generation or not self.on_air:
+        if generation != self.generation or not self.on_air or self.window.closed:
             return
-        said = error_text(error) or ''
-        if isinstance(error, desktop_link.Unreachable) and 'refused' not in said and 'answered' not in said:
+        if isinstance(error, desktop_link.Unreachable):
             words = ('The Listening Room service cannot be reached right now, so this room cannot see or control the '
                      'phone stream.')
-        else:
-            words = 'The Listening Room service did not say how the phone stream is: ' + said
+        else:       # it answered, but refused or said something this desktop cannot read
+            words = 'The Listening Room service did not say how the phone stream is: ' + (error_text(error) or 'no answer')
         self.say('Playing on phone · ' + self.name, words, actions=False)
         self.schedule(UNREACHABLE_POLL_SECONDS)
 
     # -- what Now shows
 
     def show(self, status):
+        if self.window.closed:
+            return
         self.status, self.read_at = dict(status), time.monotonic()
         title = str(status.get('title') or '')
         artist = str(status.get('artist') or '')
@@ -300,8 +312,14 @@ class PhoneStream:
 
     def skip(self):
         generation = self.generation
-        run_async(desktop_link.handoff_next,
-                  lambda status: generation == self.generation and self.on_air and status and self.show(status),
+
+        def skipped(status):
+            if generation != self.generation or not self.on_air:
+                return
+            if status:
+                self.show(status)
+            self.schedule(1)        # the service's answer may still name the track it left: read it again soon
+        run_async(desktop_link.handoff_next, skipped,
                   lambda error: self.window.toast(error_text(error) or 'The phone stream did not skip.'),
                   self.window.executor)
 

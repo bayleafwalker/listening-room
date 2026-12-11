@@ -1900,6 +1900,7 @@ class NextWindow(Adw.ApplicationWindow):
             return True
         self.closed = True
         self.watching.close()
+        self.phone_stream.close()
         self.vista.close()
         self.mini_player.close()
         for source in (self.poll_source, self.volume_timer, self.idle_timer):

@@ -702,15 +702,20 @@ class Stream:
                 self._note('%s; Instant Mix carries on' % said)
             else:
                 fresh = [identity for identity in answer if identity not in aired]
+                said = 'AudioMuse suggested nothing new that the library holds as audio'
                 if fresh:
                     done, answer = self._bounded(lambda: self.library.verify(fresh, left(LOOKUP_SECONDS)),
                                                  left(LOOKUP_SECONDS))
                     if self.stopped.is_set():
                         return False
                     found = answer if done and isinstance(answer, list) else []
+                    if not (done and isinstance(answer, list)):
+                        said = ('the library could not confirm AudioMuse\'s suggestions (%s)'
+                                % ('it did not answer within %d s' % LOOKUP_SECONDS if not done else
+                                   str(answer) if isinstance(answer, StreamError) else type(answer).__name__))
                 if not found:
-                    why.append('AudioMuse suggested nothing new that the library holds as audio')
-                    self._note('AudioMuse suggested nothing new that the library holds as audio; Instant Mix carries on')
+                    why.append(said)
+                    self._note(said + '; Instant Mix carries on')
         if not found:
             done, answer = self._bounded(lambda: self.library.instant_mix(seed, left(LOOKUP_SECONDS)), left(LOOKUP_SECONDS))
             if self.stopped.is_set():
