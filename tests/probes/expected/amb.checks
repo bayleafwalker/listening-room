@@ -1,0 +1,82 @@
+# AMB acceptance (tests/probes/listening-amb-acceptance.py), written by the independent acceptance author from
+# docs/plans/listening-room-amb.md (O-AMB "The room is the home" with O-CALM "Demote the mechanics", decision D4).
+# This is the TARGET: every check passes on the finished outcome. No line is a known failure.
+# Against main 74ac876: 23 of 69 pass. What passes there: the premises P0, P1, P2; H2 and H3 (there is no Now in the
+# switcher to be dead, and asking for Now starts nothing); J1-J3 (music tuned inside a built-in room already keeps the
+# room's name and scene); I1, I3, I5 for the built-in room and I5 for the music-first room (the controls and header
+# already fade and come back; the room name stays); N1-N3 for the built-in room (its mini player shows its art,
+# dimly: likeness 0.33 against a limit of 0.30); U2, U5, U6 (the rows exist, and Pause on a row already silences one
+# layer alone); T2 and T5 (Presenter has its switch; "Lively" is already a choice, of Energy); L1; X1; G1.
+# Author-set limits: the idle timeout + 1.5 s, 1 s for the controls to come back, 12 s for music to go on after an
+# end, likeness 0.30, nearly black share 0.75, 25% of the at-rest white pixels. How the window is read: the probe's
+# docstring. The counts X1 records are in OUTDIR/amb/amb-metrics.json (main: Now 13, Sound 27, Music index 44).
+# Not exercised: the plan's "Not encoded".
+P0 nothing is on at launch and the window opens on Rooms (probe premise; criterion 2)
+H1 with no room on, asking for Now (the Ctrl+3 action) is answered on the page, in words, not by a toast alone
+H2 with no room on, the switcher has no dead Now: it is absent or insensitive, or pressing it shows words on the page
+H3 asking for Now with no room on starts nothing
+P1 a library track played from Music with no room on plays (probe premise)
+R1 music started with no room on is in a room with a name of its own: not the track, its artist or its album, and not a generic name
+R2 Now shows that room name, and the music as a separate line
+R3 that room has a scene of its own: the session's room has a scene, and its still exists
+R4 Now shows that scene (screenshot: the still is recognisable and the window is not a dark panel)
+R5 Now has no standing "Choose a scene"
+I1 (music-first room) after the idle timeout no control is shown on Now
+I2 (music-first room) after the idle timeout the only words shown are the room name
+I3 (music-first room) after the idle timeout the room name is still shown
+I4 (music-first room) screenshot: what drew the chip, the music line and the controls at rest is gone after the idle timeout
+I5 (music-first room) any input brings the controls back within 1 s
+N1 (music-first room) at 360 px the mini player shows the room's art (screenshot: its still is recognisable)
+N2 (music-first room) at 360 px the mini player is not a dark panel (screenshot, against G1)
+N3 (music-first room) at 360 px the mini player names the room
+K1 while the last item of finite music plays, Now offers "Keep it going"
+K2 after "Keep it going", the music goes on past the end of the track
+K3 "Keep it going" saves no station
+K4 finite music that ends unanswered is never silent and unexplained: it goes on, or Now says in words that it ended and keeps offering "Keep it going" past the idle timeout
+P2 the built-in room is on under its own name (probe premise)
+S1 on Rooms, with a room on, the switcher offers Rooms, Now and Music, in that order
+S2 on Music, with a room on, the switcher offers Rooms, Now and Music, in that order
+S3 pressing Now in the switcher shows the room
+J1 music started while a room is on joins it: the room keeps its name
+J2 ... and its scene
+J3 ... and Now shows the new music as the music line, not as the room's name
+I1 (built-in room) after the idle timeout no control is shown on Now
+I2 (built-in room) after the idle timeout the only words shown are the room name
+I3 (built-in room) after the idle timeout the room name is still shown
+I4 (built-in room) screenshot: what drew the chip, the music line and the controls at rest is gone after the idle timeout
+I5 (built-in room) any input brings the controls back within 1 s
+I6 with captions on, the caption is shown after the idle timeout, beside the room name and nothing else
+N1 (built-in room) at 360 px the mini player shows the room's art (screenshot: its still is recognisable)
+N2 (built-in room) at 360 px the mini player is not a dark panel (screenshot, against G1)
+N3 (built-in room) at 360 px the mini player names the room
+U1 a control named Sound on Now opens the sheet, and the sheet is titled Sound
+U2 the sheet has rows Music, Ambience and Scene
+U3 no control in the sheet is named Stop, Mute or Unmute
+U4 each row shows at most four controls at rest (off/on, a level, change, more; an outdoor ambience adds its Window), and Scene has no level
+U5 the Music row has one off/on control: it silences the music alone, and brings it back
+U6 the Ambience row has one off/on control: it silences the ambience alone, and brings it back
+U7 no platform caveat or placement word (Hyprland, Workspace 9, On top) is shown in the sheet at rest
+M1 the Music index has exactly four scopes: All, Stations, Library, Radio
+M2 ... and beside them one control, "More sources", and nothing else
+M3 More sources offers YouTube, Live channels and World radio
+M4 Speakers is still offered, under More sources
+M5 choosing YouTube under More sources shows the YouTube search, in words
+D1 after something played, the Music index offers a control named Played
+D2 nothing on the Music index is named History
+D3 Played opens a page headed Played that lists what played
+D4 the Played page holds the marks too (a section or control for what was marked or remembered)
+D5 the Music index and the Played page speak to "you": no heading or sentence says "I"
+T1 the station page shows Feel, with Calm, Steady and Lively
+T2 the station page shows Presenter, with one off/on control
+T3 at rest the station page shows no mood row (Energy, Familiarity, Voices, Range, Over time, When it runs out), no fallbacks and no "up next"
+T4 "Fine-tune…" shows the six mood rows
+T5 choosing a Feel changes the station and starts nothing
+F1 Preferences has an Advanced page and no Recordings page
+F2 AcoustID and bulk enrichment are on Advanced, and AcoustID is on no other page
+L1 a window opened while a room is on opens on Now
+V1 no surface shows "Your listening room" (words, tooltips, and the session's name of the room)
+V2 no surface names a place "Listen": the place is Music
+V3 no surface names the sheet "Mix": it is Sound
+V4 the keyboard shortcuts are grouped under Music and Sound, not Listen and Mix
+X1 the controls shown at rest on Now, Sound and the Music index were counted (review metric, criterion 17)
+G1 browsing (the switcher, Now, Sound, More sources, Played, Fine-tune, Preferences) sent no command that starts or stops anything
