@@ -1487,6 +1487,8 @@ class Controller:
             recipe = _copy(args['recipe'])
         elif args.get('music'):
             recipe = _copy(self.active or self._room_for_music())
+            if not self.active:
+                recipe['_for_music'] = True     # the room is here for the music: no music, no room (see _enter)
         else:
             raise SessionError('Choose a room first')
         for key in ('music', 'atmosphere', 'picture'):
@@ -1672,6 +1674,7 @@ class Controller:
         strict_guard = None
         strict_started = False
         verified_file = None
+        for_music = recipe.pop('_for_music', False)
         def valid():
             return not cancel.is_set() and not self.closed and generation == self.generation
         try:
@@ -1948,9 +1951,10 @@ class Controller:
                 if self.chime_timer and generation == self.generation:
                     self.chime_timer.cancel()      # the room did not start: no chime for it
                     self.chime_timer = None
-            if valid() and not strict_guard and not previous and self.active is None:
+            if valid() and not strict_guard and not previous and self.active is None and not for_music:
                 # From idle, each layer fails on its own: a room whose ambience or scene can start is entered
-                # with its music failure on the Music layer. Only a room where nothing starts fails as a whole.
+                # with its music failure on the Music layer. Only a room where nothing starts fails as a whole;
+                # so does music asked for with no room on, whose room is there for the music alone.
                 self._enter_without_music(recipe, generation, cancel, valid, str(error), starter)
             if valid():
                 with self.lock:

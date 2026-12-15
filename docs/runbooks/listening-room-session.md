@@ -1,23 +1,24 @@
 # Listening Room sessions and integrations
 
 Listening Room uses one local session controller for the GTK app, command-line
-controls and Waybar. The main navigation is **Listen**, **Room** and **Recent**.
-Listen is the direct-first source picker; Room shows the active room or the
-room chooser before explicit entry; Recent shows entered stations and rooms. Selecting or editing a source
+controls and Waybar. The main navigation is **Rooms**, **Now** and **Music**.
+Music is the direct-first source picker; Rooms is the room chooser before
+explicit entry; Now shows the active room, and says so when no room is on;
+Played, from Music, shows what played. Selecting or editing a source
 does not start playback. Choose Tune in or Enter room when ready. These
 instructions describe source behavior, not proof of a connected provider account.
 
-## Listen: stations, sources and history
+## Music: stations, sources and what played
 
-Use Listen to browse radio, Jellyfin library items, links and live channels.
+Use Music to browse radio, Jellyfin library items, links and live channels.
 Previewing or editing is inert. Choose Tune in to start. Save a selected source
-as a station to reuse it, then use Your stations to edit its name, approved
+as a station to reuse it, then use Stations to edit its name, approved
 fallback sources and library preferences. Stations save references and user
 intent, not prepared stream URLs or credentials. A private custom stream must
 first be saved as a favorite. A Jellyfin station stores library references.
 
 Library stations prepare a rolling queue of up to eight tracks from the
-selected collection. Upcoming tracks are shown in Listen; Play next inserts a
+selected collection. Upcoming tracks are shown in Music; Play next inserts a
 selected Jellyfin track. When one track ends, the controller advances the
 queue. Stop ends the station when its candidates are exhausted; Repeat refills
 from that same collection. If a source cannot start, the controller tries the
@@ -40,7 +41,7 @@ memory clears preference memory without deleting replay history. Wind down or
 Rise changes the energy target every three tracks. Hold mood pauses that arc.
 These heuristics are optional and do not affect other music sources.
 
-Recent records station sessions and rooms entered. Replay is enabled only when
+Played records what played and the station runs. Replay is enabled only when
 the selected history has track references; live radio that reports no track
 references remains visible but cannot be replayed.
 
@@ -166,22 +167,30 @@ On Rooms, choose a room and Enter room. Selection, filters, Surprise me and
 pasted links preview choices; they do not start playback. Now shows the
 current room and its controls. The mini player reduces the surface to room art,
 name, the now-playing line, pause, room volume, timer and expand. Closing the window keeps
-the session playing. Rooms and Listen return to source and room selection while the current
+the session playing. Rooms and Music return to source and room selection while the current
 room stays active. Leave room fades and stops owned layers; Pause (Quiet)
 pauses them immediately. The compact menu remains available through Tune in and
 Super+Shift+M.
 
-Mix (from Now) has Music, Ambience and Scene rows, with separate state and
+Sound (from Now) has Music, Ambience and Scene rows, with separate state and
 controls (the controller still names the layers music, atmosphere and picture).
 Choose an offline sound with Change… on Ambience, adjust its volume, and use
 Window for outdoor sounds. Indoor sounds and Twitch do not expose that window control. Music and
-Ambience have independent volume and mute, and each has its own Pause/Play and Stop
-buttons on its row (the row says "paused" in the accent colour). A row's ⋯ menu repeats
-Change… and Stop with Next track and Try again when they apply; it appears only while it
-holds more than one item, and Try again is also a button on a failed row. Scene supports Moving picture (off for
-still artwork), Workspace 9, Here, On top and Small placement, an optional preferred
-display (Preferences) and Try again. If the preferred display is missing, the
-current workspace is used.
+Ambience have independent levels, and each row has one off/on switch: off pauses that
+layer alone (the row says "paused" in the accent colour) and on brings it back, where it
+was when it can resume. A row's ⋯ menu holds Next track when it applies and, for
+Ambience, Remove ambience; Try again is a button on a failed row, in place of the switch.
+Scene's ⋯ menu holds Moving picture (off for still artwork) and the Workspace 9, Here,
+On top and Small placement; an optional preferred display is in Preferences. If the
+preferred display is missing, the current workspace is used.
+
+Music started with no room on plays in a real room with its own name and scene: the last
+room when it had both, else the room for the hour. While the last item of a track, an
+album or a playlist played without a station plays, and after it ended ("The music has
+ended"), Now offers Keep it going (the `keep_going` action, no arguments): the music goes
+on with related music as an unsaved run, and nothing is saved. After the idle timeout Now
+is in ambient mode: only the scene, its light and the room's name show (a caption stays),
+and any input brings the rest back.
 
 Save this room records the selected music, atmosphere, window setting,
 picture/still/placement and output preferences as a personal room. My rooms
@@ -216,15 +225,15 @@ action; the window sends the same `quiet`/`resume`/`enter` it decides):
   in the resume offer. A second Quiet (a timer, a call, Watch) adds to an offer for the
   same room instead of erasing it.
 - **Play** resumes exactly what room Pause paused. A layer you paused, played or stopped
-  on its own in the Mix leaves the offer, so it stays as you left it. When there is no
+  on its own in Sound leaves the offer, so it stays as you left it. When there is no
   offer (every layer was paused on its own), Play resumes every paused layer. With
   nothing paused, Play enters the room again. Resume is never automatic.
 - While anything is audible the room shows **Pause**, even with one layer paused on its
   own; MPRIS `PlaybackStatus` follows the same rule (Playing if any layer plays).
 - **Stop** (MPRIS `Stop`, the media Stop key) leaves the room as the window's Leave does.
 - Per-layer controls: `listening-roomctl music|ambience pause|play|toggle|stop|next`
-  (the `layer` action). Next, Previous and Seek stay the music layer's own. In the Mix,
-  M and A pause or play Music and Ambience and Shift+Up/Down change the focused row's
+  (the `layer` action). Next, Previous and Seek stay the music layer's own. In Sound,
+  M and A turn Music and Ambience off or on and Shift+Up/Down change the focused row's
   level; the Waybar popover has a per-layer line ("Music ▮▮ · Ambience ▶", each tappable).
 - **A watched video is part of the room.** Pause pauses it with every other playing layer
   (the snapshot's `video` gets `transport_paused`), and Play brings it back. While the room
@@ -248,15 +257,15 @@ ambience-only room has no player of its own there.
 
 Each layer fails on its own, on Enter too: when a room's music fails from idle but its
 ambience or scene starts, the room is entered and Now shows the failure on the Music layer
-(banner and Mix row, each with Try again). A start (Enter, Return, Tune in) where nothing
+(banner and Sound row, each with Try again). A start (Enter, Return, Tune in) where nothing
 of the room can start keeps its card on Now, named after the room it tried, with Try again
 and Back; it never falls back to Rooms silently. If another room
 was playing it keeps playing ("‹room› is still there") and does not show the failure as
 its own. The controller reports the latest start in `inspect` as `entry`
 (`{id, name, state: connecting|started|failed, error, kept}`); `id` matches the `enter`
-reply. A layer that fails in a playing room (Try again in the Mix, a reconnect) shows on
+reply. A layer that fails in a playing room (Try again in Sound, a reconnect) shows on
 its layer and the rest of the room keeps playing. While connecting, Now shows only the
-spinner, the name and the stored room volume: no track controls, and the Mix shows only
+spinner, the name and the stored room volume: no track controls, and Sound shows only
 progress and **Cancel**. Cancel (the `entry.cancel` action, `{id}`, answered at once;
 `listening-roomctl cancel`) abandons the start like any interrupted one: its candidate
 player stops, nothing it began plays afterwards, and the room before it comes back with
@@ -320,15 +329,16 @@ sheds anything; a shed sink's context that a hardware decoder (nvh264dec, vah264
 released only once the decoder lets it go (for example when the loop pauses), so with a hardware decoder an old
 GL context (and its thread) may stay alive per loop until then.
 
-The window (Rooms, Listen and Now with Mix, Timer and Output) is the only window:
+The window (Rooms, Now and Music, with Sound, Timer and Output) is the only window:
 `listening-room` opens it, and `--ui=next` is accepted and ignored. The classic window and
 `--ui=classic` are removed (the launcher refuses it with exit status 2); the code is in git history,
 before the commit that removed it. It sends no command
 that starts or changes playback until you act: Return, Enter and Tune in start sound;
-Pause is Quiet and Play is Resume (see Room transport). Space pauses or resumes, Esc closes Mix and
+Pause is Quiet and Play is Resume (see Room transport). Space pauses or resumes, Esc closes Sound and
 then goes back to browsing, Up and Down change room volume in Now and the mini player,
-Ctrl+1/2/3 open Rooms, Listen and Now, Ctrl+M opens the mini player, Ctrl+, Preferences,
-Ctrl+? the shortcuts. Its scene plays the room's reviewed loop, muted, only while the
+Ctrl+1/2/3 open Rooms, Music and Now, Ctrl+M opens the mini player, Ctrl+, Preferences,
+Ctrl+? the shortcuts (groups General, Rooms, Now, Sound and Music). The switcher offers
+Rooms, Now and Music; with no room on, Now is a page that says so and starts nothing. Its scene plays the room's reviewed loop, muted, only while the
 window is visible (not minimized or suspended) and motion is allowed, otherwise still
 art; GStreamer is required for the loop.
 
@@ -350,7 +360,7 @@ Return hero, mood chips (All, Yours, Focus, Reading, Late night, Lively, Somethi
 new), Surprise me and a card grid with saved rooms first. A click or Space opens
 the Room preview, which starts nothing; Enter room, Enter or double-click on a
 card, and the toast's Back to the previous room are the only starts. Surprise me
-only opens a preview. Save as my room… (menu and Mix) uses the existing `save`
+only opens a preview. Save as my room… (menu and Sound) uses the existing `save`
 command. A saved room's card menu renames it (the additive `rename` action: `id`
 and `name`, which also moves the room's id with its name) or deletes it after a
 confirmation. Scenes saved by the retired window (`scenes.json`, ids `user-…`)
@@ -358,22 +368,26 @@ appear under Yours and enter as a recipe; they are not editable from the card.
 `tests/probes/listening-next-rooms.py` proves this and writes the O2 evidence
 screenshots; `tests/test_listening_next_rooms.py` covers the rules.
 
-Listen is search first. A search entry (Ctrl+F, or start typing) filters the
-scopes All, Your stations, Radio, Library, Live channels and World radio. World
+Music is search first. A search entry (Ctrl+F, or start typing) filters the
+scopes All, Stations, Library and Radio; More sources beside them offers
+YouTube, Live channels, World radio and Speakers. World
 radio and library searches run off the GTK thread, can be stopped from the
 section header, and are superseded by newer ones. A public URL typed or pasted
 into the entry becomes a link result; Ctrl+V outside an entry, a dropped link,
 Ctrl+L or the menu's "Add a link…" opens the link sheet without starting
-anything. Shelves show Your stations (cards with Tune in and New station),
+anything. Shelves show Stations (cards with Tune in and New station),
 Recently played (Replay only where the history kept track references, else Tune
-in, with History for the full list), Radio, Library and Live channels when their
+in, with Played for the full list), Radio, Library and Live now when their
 provider has data, and a collapsed Open elsewhere section. Each row's menu holds
 Play as ambience, Save as station, Favourite for radio, Open elsewhere and Show
 as scene where the link supports a picture. A now-playing bar is pinned at the
 bottom while a room is active.
 
 A station page (opened from a card or the row menu) offers Tune in, Play as
-ambience and, for library stations, the mood choices. Each choice maps onto the
+ambience, a Presenter switch and, for library stations, Feel: Calm, Steady or
+Lively, which writes the Energy value Low/Any/High. Fine-tune… shows the rest:
+the mood choices, Over time, When it runs out, how much the presenter says, the
+fallbacks and Show what's up next. Each mood choice maps onto the
 existing `station_engine` values: Energy Calm/Any/Lively is Low/Any/High;
 Familiarity Familiar/A mix/Discover is Familiar/Any/New; Voices Any/Fewer/
 Instrumental only is Any/Likely instrumental/Strict instrumental; Over time
@@ -391,7 +405,7 @@ before `station.reset_memory`.
 
 Preferences (Menu › Preferences…, or Ctrl+,) in the same window gathers the
 setup surfaces: Connections, Sound and output, Scene and motion, Phone and
-desktop, Recordings and About. Each connection shows what is actually known:
+desktop, Advanced and About. Each connection shows what is actually known:
 a connection is "connected" only after a successful check, a saved sign-in that
 has not been checked says so, and an unchecked service says "Added · not checked
 yet". Capability chips name what each service can do. Set up / Manage reuse the
@@ -400,15 +414,16 @@ Home Assistant's explicit scene link and the existing private credential files;
 tokens are never shown again, and testing or saving a connection never starts
 playback. Sound changes output, Test sound and the disconnect, call and
 other-player policies; Scene changes placement, preferred display, moving
-picture, reduced motion and Keep controls visible, which turns off Now's idle
-fade. Phone and desktop installs KDE Connect room commands explicitly and
-reports what the Waybar module and launcher entry can reach. Recordings holds
+picture, reduced motion and Keep controls visible, which turns off Now's
+ambient mode. Phone and desktop installs KDE Connect room commands explicitly and
+reports what the Waybar module and launcher entry can reach. Advanced holds
 the AcoustID application key (an `ACOUSTID_CLIENT_KEY` override is shown as
 such), bulk enrich for upcoming tracks and the prepared library queue, running
-jobs with Cancel, and export or import of recording notes. Every change applies
+jobs with Cancel, export or import of recording notes, and Track review
+(Review library tracks). Every change applies
 at once through the existing settings commands.
 
-Track details opens from a library track in Listen. It shows the recording's
+Track details opens from a library track in Music. It shows the recording's
 reported identities, estimates and review with the scope statements the
 retired metadata panel used, and offers Enrich, Match (MusicBrainz text search or an
 AcoustID fingerprint) with Confirm identity, Analyze and Review this exact
@@ -428,16 +443,16 @@ artwork or reduced motion if it ever costs more than you want.
 
 `tests/probes/listening-session-ui.py` (run by `scripts/listening-dev.sh probe OUTDIR`) is the
 evidence probe: it captures the plan's screenshots (first run, return available, Rooms,
-preview, Now on radio and on a library queue, Mix, layer failure, timer, Listen search,
+preview, Now on radio and on a library queue, Sound, layer failure, timer, Music search,
 station detail, link sheet, Connections, mini player, Waybar popover, 420 px mini layout, Other
 players, reduced motion), and checks Glance, delivery of a second launch, the keyboard map and
 shortcuts dialog, focus rings over the art, text contrast in all eight rooms, widths of 1200, 800
 and 420 px, and reduced motion.
 
-`tests/probes/listening-listen-ui.py` covers Listen against fixture World Radio,
+`tests/probes/listening-listen-ui.py` covers Music against fixture World Radio,
 library and Twitch providers: shelves, scopes, link results and the link sheet,
 the launch URI, station autosave and Undo, fallback reordering (buttons and the
-drop handler), History, New station, typing and Ctrl+F, accessible names and the
+drop handler), Played, New station, typing and Ctrl+F, accessible names and the
 800 px layout. It logs every controller command and asserts that browsing,
 searching, opening pages and menus send none.
 
@@ -462,7 +477,7 @@ javascript:location.href='listening-room://open?url='+encodeURIComponent(locatio
 Supported destinations are shown for each link. Search pages open in their
 original service. No browser account or cookies are imported. A URI or
 `--preview-link` request, on the first launch or delivered to the running window,
-opens Listen's link sheet (nothing plays until a destination is chosen).
+opens Music's link sheet (nothing plays until a destination is chosen).
 
 ### Push updates (`subscribe`)
 
@@ -557,7 +572,7 @@ Each integration has explicit Save and Test actions; connection setup does not
 start music or change lights. Discovery runs off the GTK thread. Errors are
 shown beside the operation and local playback works without these services.
 
-- **Jellyfin:** Listen › Library has a kind choice (Albums, Playlists, Recently
+- **Jellyfin:** Music › Library has a kind choice (Albums, Playlists, Recently
   added, Tracks); a row's menu › Show tracks lists an album's or playlist's tracks,
   and track rows carry Play next, Track details and Make an AudioMuse station.
   Load artwork, inspect a prepared queue and play through Main audio. Results
@@ -567,7 +582,7 @@ shown beside the operation and local playback works without these services.
   credentials do not reach mpv or cross-origin redirects. Connections supports
   native username/password sign-in. Feishin remains available through the
   existing launcher and Other apps controls.
-- **Music Assistant:** when configured, Listen › Speakers loads its players,
+- **Music Assistant:** when configured, Music › More sources › Speakers loads its players,
   browses playlists/tracks/albums (search reaches the providers; an optional
   provider narrows it), plays a selected item on the chosen speaker, starts a
   radio mix from the row menu and, from a speaker's menu, moves another speaker's
@@ -576,7 +591,7 @@ shown beside the operation and local playback works without these services.
   their active queue. Queue transfer moves remote music; it does not transfer
   the desktop's composed Main audio + Background audio mix or Picture.
 - **AudioMuse AI:** optional sonic programming starts from a selected Jellyfin
-  track (Listen › Library › a track's menu › Make an AudioMuse station); generated item IDs are verified against the connected Jellyfin
+  track (Music › Library › a track's menu › Make an AudioMuse station); generated item IDs are verified against the connected Jellyfin
   library. The connection check reads the pinned v0.8.8 `/api/config` shape.
   It checks the web process only, not worker readiness or analysis. Previously
   generated Jellyfin playlists remain browseable in Jellyfin.
@@ -592,9 +607,9 @@ shown beside the operation and local playback works without these services.
   restores snapshots in reverse order. A scene without known entities cannot
   be linked through the UI.
 - **ListenBrainz and local history:** Remember playing stores reported metadata,
-  station, time and optional notes locally, retaining uncertainty. Listen ›
-  Remembered lists them, with Find in Jellyfin and Open in YouTube Music for
-  discovery. History and recommendations load only when you press their buttons; recommendation recording IDs link to recording details.
+  station, time and optional notes locally, retaining uncertainty. Music ›
+  Played lists them under Bookmarks, with Find in Jellyfin and Open in YouTube Music for
+  discovery. ListenBrainz history and Recommendations load only when you press their buttons; recommendation recording IDs link to recording details.
   Automatic scrobbling is off. Submission enforces the service listening
   threshold.
 

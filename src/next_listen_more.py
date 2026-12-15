@@ -10,7 +10,6 @@ controls that stay on screen (kind choice, speaker choice, note entry) are built
 shown for their scope, so a refresh never takes the focus from them.
 """
 import threading
-import time
 
 import gi
 gi.require_version('Gtk', '4.0')
@@ -26,17 +25,6 @@ MA_KINDS = (('playlists', 'Playlists'), ('tracks', 'Tracks'), ('albums', 'Albums
 LIBRARY_SETUP = 'Connect Jellyfin in Preferences › Connections › Jellyfin to see the library.'
 # Beside the four scopes: one control, More sources. Speakers stays here until Play on exists (O-SCREENS moves it).
 MORE_SOURCES = (('youtube', 'YouTube'), ('channels', 'Live channels'), ('world', 'World radio'), ('speakers', 'Speakers'))
-
-
-SHOWN_PLAYS = 8
-
-
-def plays_signature(snapshot):
-    """What the History scope draws of the play history: its newest plays, and the hour their "ago" words name."""
-    summary = (snapshot or {}).get('history')
-    plays = summary.get('plays') if isinstance(summary, dict) else None
-    now = (snapshot or {}).get('now') or time.time()
-    return [(plays or [])[:SHOWN_PLAYS + 1], int(now // 3600)]
 
 
 def configured(service, field='endpoint'):
@@ -158,7 +146,7 @@ class ServicesMixin:
     def build_marks(self):
         """The marks of the Played page: what was bookmarked from what played, and ListenBrainz on request."""
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=14)
-        self.memory_box = Gtk.Box(spacing=8)
+        self.memory_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)   # whole at 360 px too
         self.memory_note = Gtk.Entry(placeholder_text='Optional note about this moment', hexpand=True)
         name_it(self.memory_note, 'Note for what is playing', None)
         remember = Gtk.Button(label='Remember playing')
@@ -168,8 +156,11 @@ class ServicesMixin:
         history.connect('clicked', lambda *_: self.load_history())
         recs = Gtk.Button(label='Recommendations')
         recs.connect('clicked', lambda *_: self.load_recommendations())
-        for widget in (self.memory_note, remember, history, recs):
-            self.memory_box.append(widget)
+        buttons = Adw.WrapBox(child_spacing=8, line_spacing=8)
+        for button in (remember, history, recs):
+            buttons.append(button)
+        self.memory_box.append(self.memory_note)
+        self.memory_box.append(buttons)
         self.marks_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         box.append(self.marks_body)
         box.append(self.memory_box)

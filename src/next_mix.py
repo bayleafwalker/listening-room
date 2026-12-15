@@ -159,6 +159,11 @@ class LayerRow(Gtk.Box):
         name_it(self.menu, 'More for ' + word.lower())
         self.next_item = menu_item('Next track', lambda: self.send(*self.args('next')), self.popover)
         self.menu_box.append(self.next_item)
+        self.remove_item = None
+        if layer == 'atmosphere':
+            # The room without an ambience: the switch only turns this one off, and keeps it for later.
+            self.remove_item = menu_item('Remove ambience', lambda: self.send(*self.args('stop')), self.popover)
+            self.menu_box.append(self.remove_item)
         top.append(self.menu)
         self.append(top)
         self.controls = Adw.WrapBox(child_spacing=16, line_spacing=8, margin_start=58)
@@ -330,7 +335,7 @@ class LayerRow(Gtk.Box):
         state = row['state']
         empty = self.layer == 'atmosphere' and row['closed'] and not row['failed']
         self.subtitle.set_text('No ambience' if empty else
-                               ' · '.join(part for part in (row['source'], row['detail'], self.state_words(state)) if part))
+                               ' · '.join(part for part in (row['source'], row['detail'], state) if part))
         self.subtitle.remove_css_class('error')
         if self.layer == 'atmosphere':
             # With nothing chosen there is nothing to level or turn off: only the way to choose one.
@@ -342,7 +347,7 @@ class LayerRow(Gtk.Box):
         if row['failed']:
             self.subtitle.add_css_class('error')
         elif state == 'paused':
-            self.subtitle.add_css_class('accent')   # "Off" in the accent colour
+            self.subtitle.add_css_class('accent')   # "paused" in the accent colour
         # A failed layer offers Try again in place of the switch: there is nothing to turn off, and on is Try again.
         self.retry.set_visible(bool(row['failed']))
         on = state == 'playing' and not row['closed'] if self.layer != 'picture' else not row['closed']
@@ -355,7 +360,7 @@ class LayerRow(Gtk.Box):
         self.switch.set_visible(not empty and not row['failed'])
         name_it(self.switch, row['title'] + (' on' if self.switch.get_active() else ' off'), row['title'] + ' off or on')
         self.next_item.set_visible(bool(row.get('can_next')) and not row['closed'])
-        self.menu.set_visible(not empty and (self.layer == 'picture' or self.next_item.get_visible()))
+        self.menu.set_visible(not empty and (self.layer != 'music' or self.next_item.get_visible()))
         if self.scale is not None:
             if 'volume' not in self.timers:
                 self.scale.set_value(float(row['level']))
@@ -369,11 +374,6 @@ class LayerRow(Gtk.Box):
             self.set_change_label('Open scene' if row['closed'] else 'Change…')
             self.show_placement_note()
         self.updating = False
-
-    @staticmethod
-    def state_words(state):
-        """A layer turned off by its switch reads "off": the row has no other word for a pause."""
-        return {'paused': 'off', 'stopped': 'off'}.get(state, state)
 
     def play_score(self):
         if self.score_room is None:

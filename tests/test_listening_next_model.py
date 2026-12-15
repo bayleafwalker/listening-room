@@ -76,12 +76,19 @@ class NowTextTests(unittest.TestCase):
         return {'active': {'id': 'adhoc', 'name': 'Your listening room', 'music': {'name': 'Groove Radio'}},
                 'layers': {'music': {'status': 'Playing', 'station': 'Groove Radio', 'title': title, 'artist': artist}}}
 
-    def test_a_room_named_after_its_station_says_the_name_once(self):
-        self.assertEqual(model.now_text(self.snapshot()), ('Groove Radio', '', ''))
-        self.assertEqual(model.now_text(self.snapshot('Night Drive')), ('Groove Radio', 'Night Drive', ''))
-        self.assertEqual(model.now_text(self.snapshot('Night Drive', 'Someone')), ('Groove Radio', 'Night Drive', 'Someone'))
+    def test_the_room_has_its_own_name_and_the_music_is_the_line(self):
+        # AMB criterion 3: never the radio's name as the room's; a room without one is "The quiet room".
+        room = model.UNNAMED_ROOM
+        self.assertEqual(model.now_text(self.snapshot()), (room, 'Groove Radio', ''))
+        self.assertEqual(model.now_text(self.snapshot('Night Drive')), (room, 'Night Drive', 'Groove Radio'))
+        self.assertEqual(model.now_text(self.snapshot('Night Drive', 'Someone')), (room, 'Night Drive', 'Someone'))
+        named = self.snapshot('Night Drive')
+        named['active']['name'] = 'Midnight library'
+        self.assertEqual(model.now_text(named), ('Midnight library', 'Night Drive', 'Groove Radio'))
+        self.assertEqual(model.now_model(named)['name'], 'Midnight library')
+        self.assertEqual(model.now_model(self.snapshot())['name'], room)
 
-    def test_the_mix_button_and_mini_players_do_not_repeat_it_either(self):
+    def test_the_sound_control_and_mini_players_do_not_repeat_the_room_name(self):
         snap = self.snapshot()
         self.assertEqual(model.layer_summary(snap, 'Groove Radio'), 'Music')
         self.assertEqual(model.layer_summary(snap), 'Groove Radio')
@@ -89,6 +96,24 @@ class NowTextTests(unittest.TestCase):
         self.assertEqual(model.without_name('Groove Radio', 'groove radio ', 'Night Drive'), ('Night Drive', ''))
         self.assertEqual(model.without_name('Groove Radio', 'Night Drive', 'Groove Radio'), ('Night Drive', ''))
         self.assertEqual(model.without_name('Groove Radio', 'Night Drive', 'Someone'), ('Night Drive', 'Someone'))
+
+    def test_finite_music_offers_keep_it_going_and_says_when_it_ended(self):
+        # AMB criteria 8 and 9.
+        track = {'provider': 'jellyfin', 'id': 't1', 'type': 'Audio', 'name': 'Nocturne'}
+        active = {'id': 'r', 'name': 'Midnight library', 'music': {'reference': track, 'queue': [track], 'queue_index': 0}}
+        playing = {'active': active, 'layers': {'music': {'status': 'Playing'}}, 'media': {}}
+        self.assertEqual(model.finite_music(playing), 'last')
+        self.assertIsNone(model.music_end(playing))
+        ended = dict(playing, layers={'music': {'status': 'Paused'}}, media={'eof_reached': True})
+        self.assertEqual(model.finite_music(ended), 'ended')
+        banner = model.failure(ended)
+        self.assertEqual((banner['title'], banner['ended'], banner['keep_going']), ('The music has ended', True, True))
+        self.assertIn('Nocturne', banner['detail'])
+        album = dict(active, music={'reference': track, 'queue': [track, dict(track, id='t2')], 'queue_index': 0})
+        self.assertIsNone(model.finite_music(dict(playing, active=album)))             # not the last item yet
+        self.assertIsNone(model.finite_music(dict(playing, station={'definition': {}})))   # a station goes on by itself
+        radio = dict(active, music={'source_id': 'groove'})
+        self.assertIsNone(model.finite_music(dict(playing, active=radio)))
 
 
 class LaunchTests(unittest.TestCase):

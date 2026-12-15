@@ -62,22 +62,31 @@ class ListenFirst(unittest.TestCase):
         snapshot['active'] = dict(saved, music={'reference': {'provider': 'jellyfin', 'id': 'album-1'}})
         self.assertTrue(model.room_changed(snapshot, CATALOGUE))
 
-    def test_an_ad_hoc_room_is_never_changed_and_is_named_after_what_plays(self):
+    def test_an_ad_hoc_room_is_never_changed_and_has_a_name_of_its_own(self):
+        # AMB criteria 3 and 5: a room is never named after what plays, and never "Your listening room".
         active = {'id': 'custom', 'room_id': None, 'name': 'Your listening room',
                   'music': {'source_id': 'groove', 'name': 'Groove Salad'}, 'picture': {'enabled': False}}
         snapshot = {'active': active}
         self.assertTrue(model.ad_hoc(snapshot, CATALOGUE))
         self.assertFalse(model.room_changed(snapshot, CATALOGUE))
-        self.assertEqual(model.room_title(snapshot), 'Groove Salad')
+        self.assertEqual(model.shown_name(snapshot, CATALOGUE), model.UNNAMED_ROOM)
+        self.assertEqual(model.now_text(dict(snapshot, layers={'music': {'status': 'Playing', 'name': 'Groove Salad'}}),
+                                        CATALOGUE), (model.UNNAMED_ROOM, 'Groove Salad', ''))
         self.assertFalse(model.ad_hoc({'active': room()}, CATALOGUE))
 
-    def test_a_room_saved_under_a_generic_name_is_titled_and_saved_by_what_plays(self):
-        saved = {'id': 'variant-your', 'room_id': None, 'name': 'Your listening room',
+    def test_a_room_saved_under_a_generic_name_is_shown_under_a_real_room_name(self):
+        entry = CATALOGUE[0]
+        saved = {'id': 'variant-your', 'room_id': entry['id'], 'name': 'Your listening room',
                  'music': {'source_id': 'groove', 'name': 'Groove Salad'}}
         snapshot = {'active': saved, 'variants': [saved]}
         self.assertFalse(model.ad_hoc(snapshot, CATALOGUE))
-        self.assertEqual(model.shown_name(snapshot, CATALOGUE), 'Groove Salad')
-        self.assertEqual(model.suggested_name(snapshot), 'Groove Salad')
+        self.assertEqual(model.shown_name(snapshot, CATALOGUE), entry['name'])       # the room it was made from
+        self.assertEqual(model.suggested_name(snapshot, CATALOGUE), entry['name'])
+        by_scene = dict(saved, room_id=None, picture={'preset_id': entry.get('view_id'), 'enabled': True})
+        if entry.get('view_id'):
+            self.assertEqual(model.shown_name({'active': by_scene}, CATALOGUE), entry['name'])   # the room of its scene
+        nameless = dict(saved, room_id=None)
+        self.assertEqual(model.shown_name({'active': nameless}, CATALOGUE), model.UNNAMED_ROOM)  # never what plays
         named = dict(saved, name='Rainy reading')
         self.assertEqual(model.shown_name({'active': named, 'variants': [named]}, CATALOGUE), 'Rainy reading')
         self.assertEqual(model.suggested_name({'active': named}), 'Rainy reading')
