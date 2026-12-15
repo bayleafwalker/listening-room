@@ -43,6 +43,38 @@ tiers follow agentops routing: fast-build / standard-build / hard-build.
 | O20W | Weather in situ: masks, depth, wind, local light (operator feedback) | same | hard-build | O20K's maps for Long chant | wave 1b |
 | O20K | Long chant at the painting's resolution, with maps in the release (operator feedback) | same | standard-build (kernel: Claude only) | – | wave 1b |
 
+## Wave 4: the room as the home (UX review 2026-12-11)
+
+Source: `_artifacts/listening-room/ux-review-2026-12-11/review.md` §5-6. Continued by the
+operator on 2026-12-15 ("Continue with full roadmap"). Decisions D1-D6 are taken as the
+review recommends, because they follow from the operator's direction (holistic ambiance;
+the phone is always allowed or explained; cross-device, cross-purpose, shared). Coordinator
+decision, 2026-12-15:
+
+- D1: public radio goes to the phone as its own public URL now (b). Decision 4 is amended
+  to (c), relaying public radio to the owner's own authenticated devices, when O-ROOM-PHONE starts.
+- D2: a handoff to a personal device is a move (b). "Also keep playing here" is in Play on.
+  Home speakers and screens are always added, never moved.
+- D3: KDE Connect sends the link to the paired phone, with QR as the fallback (b), plus a web player page.
+  There is no native app until O-SHARED proves a need for one.
+- D4: the vocabulary and IA change lands in one go (O-AMB with O-CALM). The acceptance author
+  updates the existing oracles.
+- D5: the service on appservice hosts shared and travelling rooms; the desktop hosts desk-only rooms (b).
+- D6: guests get, by default, volume on their nearby speaker, Next, More/Less and suggesting music.
+  The host keeps the room, timer, Leave and scene, and can widen guest rights per room.
+
+| Id | Outcome | Source | Depends on | State |
+|----|---------|--------|------------|-------|
+| AMB | The room is the home, and the mechanics are demoted (O-AMB + O-CALM, D4) | review §5.4-5 | – | wave 4a |
+| PH | Phone pairing in the app, and the phone opens a page (O-PH0 + PHC-2, the rest of O-PC) | review §5.1, §5.3; PHC-2 | – | wave 4a |
+| HYG | Pre-existing failures: o20w W7e-g, o11s C10, the embedded-video flake, STS minor 4, XMAS criterion 37 | gates of 2.16.0 | – | wave 4a |
+| PUR | Purposes configure the room (O-PURPOSE) | review §5.6 | AMB | wave 4b |
+| A11Y | Keyboard and narrow width (O-A11Y) | review §5.7 | AMB | wave 4b |
+| ON | Bring your own music, with About's version (O-ON + UXQ-P) | review §5.11, UXQ | AMB | wave 4b |
+| RPH | The whole room on the phone (O-ROOM-PHONE, D1(c), D5) | review §5.8 | PH | wave 4c |
+| SCR | Other screens and speakers (O-SCREENS) | review §5.9 | RPH | wave 4d |
+| SHR | A shared room (O-SHARED, D6) | review §5.10 | SCR | wave 4e |
+
 ## Operations
 
 - Switch the workstation to gitops-nixos main after each release that the pin picks
