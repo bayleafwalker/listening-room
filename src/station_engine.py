@@ -414,6 +414,18 @@ class Program:
         self.refill()
         return item
 
+    def not_aired(self, item):
+        """Take back a pick that never played (it could not be fetched or decoded): it leaves `recent` and `played`,
+        so it is neither the track a continuation starts from nor part of the no-repeat window. It stays consumed,
+        so this pass of the queue does not offer it again."""
+        key = identity(item)
+        for name in ('recent', 'played'):
+            kept = getattr(self, name)
+            for index in range(len(kept) - 1, -1, -1):
+                if identity(kept[index]) == key:
+                    del kept[index]
+                    break
+
     def play_next(self, item):
         source = _source({'reference': item})
         ref = source['reference']

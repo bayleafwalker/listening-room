@@ -294,5 +294,58 @@ class Library(unittest.TestCase):
         self.assertEqual(len(shelves['playlists']['choices']), 2, shelves['playlists'])
 
 
+class AiredWindow(unittest.TestCase):
+    """STS review minor 4: a pick that failed (the library did not give it, or it could not be decoded) has not
+    aired. It is not the track the continuation starts from and not part of the no-repeat window."""
+
+    def test_a_pick_taken_back_leaves_the_aired_tracks(self):
+        program = station_engine.Program(station(), [track(1), track(2), track(3)], seed=1)
+        picked = [program.next() for _ in range(3)]
+        program.not_aired(picked[1])
+        aired = [x['id'] for x in (picked[0], picked[2])]
+        self.assertEqual([x['id'] for x in program.recent], aired)
+        self.assertEqual([x['id'] for x in program.played], aired)
+        self.assertIn(station_engine.identity(picked[1]), program.consumed)   # not offered again in this pass
+        self.assertIsNone(program.next())
+
+    def test_the_stream_continues_from_the_last_track_that_played_not_from_a_failed_pick(self):
+        import queue
+        import types
+        import station_stream
+        seeds, missing = [], {'3', '5'}
+        mixes = {'2': [track(3), track(5), track(4)]}       # of track 2: two the library will not give, and one new
+
+        def fetch(identity, path, cancelled, timeout):
+            return identity not in missing
+
+        def instant_mix(seed, timeout):
+            seeds.append(seed)
+            return mixes.get(seed, [])
+        with tempfile.TemporaryDirectory() as directory:
+            fake = types.SimpleNamespace(
+                problems=[], end_reason=None, stopped=threading.Event(), key='aired-test', unplayable=set(),
+                generated=True, speaks=False, attempts=0, fetched=0, directory=Path(directory), lock=threading.Lock(),
+                ready=queue.Queue(maxsize=16), station=station_engine.normalize(station()),
+                program=station_engine.Program(station(), [track(1), track(2), track(3)], seed=1),
+                similar=types.SimpleNamespace(configured=lambda: False),
+                library=types.SimpleNamespace(fetch=fetch, instant_mix=instant_mix),
+                _decoder=lambda entry: None, _title=station_stream.Stream._title)
+            for name in ('_bounded', '_note', '_continue', '_fetched', '_not_aired', '_discard', '_prepare'):
+                setattr(fake, name, types.MethodType(getattr(station_stream.Stream, name), fake))
+            fake.program.queue.sort(key=lambda x: x['id'])      # 1, 2, then 3, which the library does not give
+            with mock.patch.object(station_stream, 'RETRY_SECONDS', 0):
+                fake._prepare()
+        aired = []
+        while not fake.ready.empty():
+            entry = fake.ready.get()
+            aired.append(entry and entry['item']['id'])
+        self.assertEqual(aired, ['1', '2', '4', None])                       # 3 and 5 never air, nor are retried
+        self.assertEqual(seeds[0], '2', 'the continuation starts from the last track that played')
+        self.assertEqual(seeds, ['2', '4'])
+        self.assertEqual([x['id'] for x in fake.program.recent], ['1', '2', '4'])
+        self.assertEqual(fake.unplayable, {'3', '5'})
+        self.assertIn('Instant Mix', fake.end_reason)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

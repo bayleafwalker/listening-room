@@ -443,6 +443,7 @@ class Stream:
         self.program = station_engine.Program(dict(self.station, end_policy='stop') if self.generated else self.station,
                                               tracks, seed=seed)
         self.end_reason = None
+        self.unplayable = set()     # ids of picks that never aired (not fetched, not decoded): never asked for again
         self.directory = Path(tempfile.mkdtemp(prefix='listening-station-'))
         self.voice = Voice(self.directory)
         self.variants = {name: Variant(name) for name in VARIANTS}
@@ -501,6 +502,7 @@ class Stream:
                 break
             entry = self._fetched(track, lambda: time.monotonic() > deadline, max(1., left))
             if entry is None:
+                self._not_aired(track)
                 continue
             if handed is not None and track.get('id') == handed['id']:
                 handed = None
@@ -682,6 +684,12 @@ class Stream:
         if problem not in self.problems:
             self.problems.append(problem)
 
+    def _not_aired(self, track):
+        """A pick that could not be fetched or decoded never aired: the programme takes it back, so the continuation
+        starts from the latest track that did play and the repeat window counts aired tracks only."""
+        self.program.not_aired(track)
+        self.unplayable.add(track.get('id'))
+
     def _continue(self, deadline=None):
         """Add similar music after the station's last track: AudioMuse's suggestions of the latest track, confirmed
         by the library, or else Jellyfin's Instant Mix of it, leaving out what aired in the last REPEAT_WINDOW
@@ -692,7 +700,9 @@ class Stream:
         if not recent:
             self.end_reason = 'similar music could not be found: no track has aired yet to start from'
             return False
-        seed, aired, why, found = recent[-1], set(recent), [], []
+        # `aired` is what the continuation leaves out: the window of tracks that played, and the picks that failed
+        # (they are not aired and never the seed, and are not offered again either).
+        seed, aired, why, found = recent[-1], set(recent) | self.unplayable, [], []
         if self.similar.configured():
             done, answer = self._bounded(lambda: self.similar.similar(seed, left(SIMILAR_SECONDS)), left(SIMILAR_SECONDS))
             if self.stopped.is_set():
@@ -802,11 +812,13 @@ class Stream:
                 return
             entry = self._fetched(track)
             if entry is None:
+                self._not_aired(track)
                 self.stopped.wait(RETRY_SECONDS)
                 continue
             try:
                 self._decoder(entry)
             except (OSError, StreamError):
+                self._not_aired(track)
                 self._discard(entry)
                 continue
             every = self.station['presenter']['budget']['every_tracks']
