@@ -19,6 +19,11 @@ def error_text(error):
     return str(error) or type(error).__name__
 
 
+# The rule: whatever a thread hands to the main loop goes through ``call_on_main`` (``run_async`` does), so every
+# answer has one priority and answers arrive in the order they were handed over (a cached value posted before the
+# fresh one is never applied after it). Plain ``GLib.idle_add`` is for the main thread putting off its own work (a
+# focus grab, a poll after this draw) and for decoration that may wait for a quiet loop (the living light's level).
+#
 # Answers run before the window lays out and paints (GTK paints at GLib.PRIORITY_HIGH_IDLE + 20), not at the
 # default idle priority after it. Where a frame takes longer to paint than the frame interval (a software renderer,
 # a busy machine) a scene that moves is always due to paint again, and work at idle priority then never runs: the
