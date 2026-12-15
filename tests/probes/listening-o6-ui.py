@@ -1,4 +1,4 @@
-"""O6 evidence: ambience in the Mix, new stations from scratch, Twitch and YouTube in Listen.
+"""O6 evidence: ambience in Sound, new stations from scratch, Twitch and YouTube in Music.
 
 Real GTK, the real session controller on the session test double and fixture providers; every
 controller command is logged so browsing is proven inert and each explicit choice is proven to
@@ -32,8 +32,15 @@ with env:
         return [b for b in buttons(root, 'Play as ambience')]
 
     def set_scope(page, title):
-        keys = [t for _k, t in page.scope_list]
-        page.scopes.set_active(keys.index(title))
+        """A scope by its title: a chip, or (outside ambience mode) one of More sources, pressed as a listener would."""
+        titles = [t for _k, t in page.scope_list]
+        if title in titles:
+            page.scopes.set_active(titles.index(title))
+        else:
+            key = next(k for k, item in page.source_items.items() if item.get_label() == title)
+            page.more_sources.emit('clicked')
+            pump(.3)
+            page.source_items[key].emit('clicked')
         pump(.5)
 
     def type_query(page, text, wait=1.4):
@@ -49,7 +56,7 @@ with env:
         window.show_now()
         pump(1.0)
 
-        # ------------------------------------------------------------------ Mix: ambience change
+        # ------------------------------------------------------------------ Sound: ambience change
         window.open_mix()
         pump(.9)
         row = window.mix.rows['atmosphere']
@@ -60,7 +67,7 @@ with env:
         mark = len(env.log)
         row.change.emit('clicked')
         pump(.8)
-        check('1b Change… on Ambience opens Listen in ambience mode',
+        check('1b Change… on Ambience opens Music in ambience mode',
               window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen' and page.mode == 'ambience')
         check('1c the page says what it is for', 'Choose an ambience for Morning lift' in visible_texts(page.widget)
               or any(t.startswith('Choose an ambience') for t in visible_texts(page.widget)), sorted(visible_texts(page.widget))[:20])
@@ -71,7 +78,7 @@ with env:
               sorted(visible_texts(page.index_body))[:20])
         check('1f browsing is inert: opening ambience mode sent no command', not commands(mark), commands(mark))
         shot(window, '02-listen-ambience-sounds')
-        for title in ('Radio', 'Library', 'Live channels', 'World radio', 'YouTube', 'Your stations', 'Sounds'):
+        for title in ('Radio', 'Library', 'Live channels', 'World radio', 'YouTube', 'Stations', 'Sounds'):
             set_scope(page, title)
         check('1g switching every ambience scope stayed inert', not commands(mark), commands(mark))
         set_scope(page, 'Radio')
@@ -86,13 +93,13 @@ with env:
               sorted(visible_texts(page.index_body))[:20])
         shot(window, '03-listen-ambience-youtube')
         check('1k searching YouTube sent no command', not commands(mark), commands(mark))
-        # Choosing a YouTube result sets the ambience through the existing command and returns to the Mix.
+        # Choosing a YouTube result sets the ambience through the existing command and returns to Sound.
         play_buttons(page.index_body)[0].emit('clicked')
         pump(1.2)
         sent = commands(mark)
         check('1l the choice sent one atmosphere command with the video', len(sent) == 1 and sent[0][0] == 'atmosphere'
               and sent[0][1].get('url') == 'https://www.youtube.com/watch?v=aaaaaaaaaaa' and sent[0][1].get('resolver') is True, sent)
-        check('1m ambience mode ended and the Mix is open over Now',
+        check('1m ambience mode ended and Sound is open over Now',
               page.mode == 'music' and window.current_page() == 'now' and window.sheet.get_open(),
               (page.mode, window.current_page(), window.sheet.get_open()))
         check('1n the room really has the new ambience layer',
@@ -111,19 +118,19 @@ with env:
         sent = commands(mark)
         check('1p an offline sound replaces the layer through the layer command',
               len(sent) == 1 and sent[0][0] == 'layer' and sent[0][1].get('kind') == 'local', sent)
-        check('1q and the Mix reopens', page.mode == 'music' and window.sheet.get_open())
+        check('1q and Sound reopens', page.mode == 'music' and window.sheet.get_open())
         window.open_mix()
         window.mix.rows['atmosphere'].change.emit('clicked')
         pump(.6)
         mark = len(env.log)
         press(page.widget, 'Cancel')
         pump(.6)
-        check('1r Cancel returns to the Mix and sends nothing',
+        check('1r Cancel returns to Sound and sends nothing',
               page.mode == 'music' and window.current_page() == 'now' and window.sheet.get_open() and not commands(mark), commands(mark))
         window.open_mix()
         window.mix.rows['music'].change.emit('clicked')
         pump(.6)
-        check('1s the Music change path still opens Listen in music mode',
+        check('1s the Music change path still opens Music in music mode',
               window.current_page() == 'browse' and page.mode == 'music' and 'Tune in' in {b.get_label() for b in env.widgets(page.index_body)
                                                                                               if isinstance(b, Gtk.Button)})
 
@@ -141,6 +148,8 @@ with env:
         entries = [w for w in env.widgets(form) if isinstance(w, Gtk.Entry)]
         name_entry, link_entry = entries[0], entries[1]
         name_entry.set_text('Night stream')
+        form.modes.set_active_name('link')      # the dialog opens on Browse (STS): the link is one of its starts
+        pump(.3)
         link_entry.set_text('http://192.168.1.20:8000/night.mp3')
         pump(.2)
         create = env.buttons(form, 'Create station')[0]
@@ -174,7 +183,11 @@ with env:
               and saved[0][1]['station']['sources'][0]['url'] == 'http://192.168.1.20:8000/night.mp3'
               and saved[0][1]['station']['preferences'] == {'energy': 'Low'}, saved)
         stored = [s for s in env.controller.stations() if s['name'] == 'Night stream']
-        check('2h the station is stored and its page opens', bool(stored) and page.stack.get_visible_child_name() == 'station')
+        check('2h the station is stored and starts playing at once, on Now (STS criterion 16)', bool(stored)
+              and any(c[0] == 'station.start' for c in commands(mark)) and window.current_page() == 'now',
+              (commands(mark), window.current_page()))
+        settle(1.0)
+        window.show_listen()
         page.show_index()
         pump(.6)
 
@@ -182,12 +195,11 @@ with env:
         press(page.index_body, 'New station')
         pump(.8)
         form = window.get_visible_dialog()
-        modes = next(w for w in env.widgets(form) if isinstance(w, Adw.ToggleGroup) and w.get_toggle(0).get_name() == 'link')
-        modes.set_active(1)
+        form.modes.set_active_name('search')
         pump(.3)
         search = next(w for w in env.widgets(form) if isinstance(w, Gtk.SearchEntry))
         scopes = next(w for w in env.widgets(form) if isinstance(w, Adw.ToggleGroup) and w.get_toggle(0).get_name() == 'radio')
-        scopes.set_active(3)
+        scopes.set_active_name('youtube')
         search.set_text('lofi')
         search.emit('activate')
         pump(1.2)
@@ -198,8 +210,7 @@ with env:
         pump(.3)
         check('2j choosing a result fills the name and the start', any('Lo-fi study mix' in t for t in texts(form)))
         check('2k searching and choosing sent no command', not commands(mark), commands(mark))
-        speech = next(g for g in [w for w in env.widgets(form) if isinstance(w, Adw.ToggleGroup)] if g.get_toggle(0).get_name() == 'Any'
-                      and any(g.get_toggle(i).get_name() == 'Strict instrumental' for i in range(g.get_n_toggles())))
+        speech = form.mood_groups['speech']     # by its key: the finer moods sit in a closed expander (STS)
         strict = next(speech.get_toggle(i) for i in range(speech.get_n_toggles()) if speech.get_toggle(i).get_name() == 'Strict instrumental')
         check('2l Instrumental only is off for a start that is not a library track', not strict.get_enabled())
         shot(window, '06-new-station-search')
@@ -210,15 +221,17 @@ with env:
               and saved[0][1]['station']['sources'][0].get('resolver') is True
               and saved[0][1]['station']['sources'][0]['url'] == 'https://www.youtube.com/watch?v=bbbbbbbbbbb', saved)
         # A library track, with the AudioMuse option and strict instrumental allowed.
+        settle(1.0)
+        window.show_listen()
         page.show_index()
         pump(.5)
         press(page.index_body, 'New station')
         pump(.6)
         form = window.get_visible_dialog()
-        next(w for w in env.widgets(form) if isinstance(w, Adw.ToggleGroup) and w.get_toggle(0).get_name() == 'link').set_active(1)
+        form.modes.set_active_name('search')
         pump(.3)
         scopes = next(w for w in env.widgets(form) if isinstance(w, Adw.ToggleGroup) and w.get_toggle(0).get_name() == 'radio')
-        scopes.set_active(1)
+        scopes.set_active_name('library')
         search = next(w for w in env.widgets(form) if isinstance(w, Gtk.SearchEntry))
         search.set_text('nocturne')
         search.emit('activate')
@@ -231,12 +244,12 @@ with env:
                                                                and 'AudioMuse' in (w.get_label() or '') for w in env.widgets(form)))
         env.buttons(form, 'Cancel')[0].emit('clicked')
         pump(.5)
-        # Your stations with the new ones; rename and delete are reachable and delete is confirmed.
+        # Stations with the new ones; rename and delete are reachable and delete is confirmed.
         set_scope_index = [k for k, _t in page.scope_list].index('stations')
         page.scopes.set_active(set_scope_index)
         pump(.6)
         shown = visible_texts(page.index_body)
-        check('2p Your stations lists the new stations', {'Night stream', 'Lo-fi study mix'} <= shown, sorted(shown)[:30])
+        check('2p Stations lists the new stations', {'Night stream', 'Lo-fi study mix'} <= shown, sorted(shown)[:30])
         shot(window, '07-your-stations')
         page.scopes.set_active(0)
         pump(.4)
@@ -283,7 +296,7 @@ with env:
         pump(1.2)
         check('2u confirming deletes exactly that station', not any(s['name'] == 'Night stream (renamed)' for s in env.controller.stations())
               and any(c[0] == 'station.delete' for c in commands(mark)), commands(mark))
-        check('2v and Listen is back on the index', page.stack.get_visible_child_name() == 'index')
+        check('2v and Music is back on the index', page.stack.get_visible_child_name() == 'index')
 
         # ------------------------------------------------------------------ Twitch
         window.show_listen()
@@ -489,12 +502,11 @@ with env:
         pump(.5)
         check('6g Back dismisses the card', not card.get_visible())
         env.start_error = None
-        # Listen: Tune in is disabled while its command runs.
+        # Music: Tune in is disabled while its command runs.
         env.service.execute('leave', {})
         settle(1.0)
         window.show_listen()
-        page.scopes.set_active(2)
-        pump(.6)
+        set_scope(page, 'Radio')
         env.start_delay = 1.5
         mark = len(env.log)
         tune = env.buttons(page.index_body, 'Tune in')[0]
@@ -532,7 +544,7 @@ with env:
         settle(1.0)
         check('6n and back on afterwards', window.mini_player.play.get_sensitive())
 
-        # ------------------------------------------------------------------ Mix truthfulness
+        # ------------------------------------------------------------------ Sound truthfulness
         env.service.execute('layer', {'layer': 'atmosphere', 'action': 'stop'})
         settle(.8)
         window.show_now()
@@ -542,13 +554,14 @@ with env:
         check('7a with no ambience the row says "No ambience" with a primary Choose ambience',
               row.subtitle.get_text() == 'No ambience' and row.change.get_label() == 'Choose ambience'
               and row.change.has_css_class('suggested-action'), row.subtitle.get_text())
-        check('7b and hides the slider, Mute and options until a source exists',
-              not row.controls.get_visible() and not row.mute.get_visible() and not row.menu.get_visible())
+        check('7b and hides the slider, the off/on switch and options until a source exists',
+              not row.controls.get_visible() and not row.switch.get_visible() and not row.menu.get_visible())
         shot(window, '18-mix-no-ambience')
         env.service.execute('layer', {'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': 'rain-glass', 'name': 'Rain on glass'})
         settle(.9)
         check('7d with an ambience the controls come back and the button reads Change…',
-              row.controls.get_visible() and row.mute.get_visible() and row.change.get_label() == 'Change…'
+              row.controls.get_visible() and row.switch.get_visible() and row.switch.get_active()
+              and row.menu.get_visible() and row.change.get_label() == 'Change…'
               and not row.change.has_css_class('suggested-action'))
     finally:
         failed = [name for name, ok in checks if not ok]

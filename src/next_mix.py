@@ -1,4 +1,9 @@
-"""The Mix sheet: one row each for Music, Ambience and Scene."""
+"""The Sound sheet (``MixSheet`` in code): one calm row each for Music, Ambience and Scene, and the Presenter.
+
+At rest a row shows at most four controls (AMB criterion 13): one switch that turns that layer off and on, one
+level (Scene has none), one way to change what fills it, and one way to more. Off silences that layer alone and on
+brings it back where it was, when it can resume. Placement and the moving picture are behind the Scene row's
+"more"; a caveat shows there only for a placement this session cannot do."""
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
@@ -21,17 +26,24 @@ SCENE_THUMB = (148, 83)   # a card poster at 16:9; the build's pre-scaled card f
 
 ICONS = {'music': 'audio-x-generic-symbolic', 'atmosphere': 'weather-showers-symbolic',
          'picture': 'image-x-generic-symbolic'}
-# The Mix's own keys, the Mix page of the window's shortcut table: (GTK accelerator, keys, what they do).
-MIX_SHORTCUTS = (('m', 'M', 'Pause or play music, in the Mix'),
-                 ('a', 'A', 'Pause or play the ambience, in the Mix'),
-                 ('<Shift>Up <Shift>Down', 'Shift+Up / Down', 'The focused row’s level, in the Mix'))
+# The sheet's own keys, the Sound page of the window's shortcut table: (GTK accelerator, keys, what they do).
+MIX_SHORTCUTS = (('m', 'M', 'Music off or on, in Sound'),
+                 ('a', 'A', 'Ambience off or on, in Sound'),
+                 ('<Shift>Up <Shift>Down', 'Shift+Up / Down', 'The focused row’s level, in Sound'))
 LEVEL_STEP = 5
+
+
+def turn(switch, on):
+    """Set a switch from a snapshot, only when it differs: setting a switch ends the animation of a press that
+    is still on its way, and so would undo the press."""
+    if switch.get_active() != bool(on):
+        switch.set_active(bool(on))
 
 
 class PresenterRow(Gtk.Box):
     """Speech has controls of its own; it never borrows music transport."""
     def __init__(self, send):
-        # Title and status, then the controls wrapping beneath, like the layer rows: the Mix fits a narrow window.
+        # Title and status, then the controls wrapping beneath, like the layer rows: the sheet fits a narrow window.
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=12)
         self.send, self.updating = send, False
         top = Gtk.Box(spacing=14)
@@ -44,16 +56,19 @@ class PresenterRow(Gtk.Box):
         name_it(self.level, 'Presenter level', None)
         self.level.connect('value-changed', lambda w: None if self.updating else send('presenter.configure', {'level': round(w.get_value(), 1)}))
         controls.append(self.level)
-        self.mute = Gtk.ToggleButton(label='Mute')
-        self.mute.connect('toggled', lambda b: None if self.updating else send('presenter.configure', {'muted': b.get_active()}))
-        controls.append(self.mute)
+        # One off/on control: off keeps the presenter silent and leaves the music alone.
+        self.switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+        name_it(self.switch, 'Presenter on', 'Presenter off or on')
+        self.switch.connect('notify::active',
+                            lambda w, *_: None if self.updating else send('presenter.configure', {'muted': not w.get_active()}))
+        top.append(self.switch)
         self.less = Gtk.Button(label='Less talking')
         self.less.connect('clicked', lambda *_: send('presenter.feedback', {'action': 'less'})); controls.append(self.less)
         self.music_only = Gtk.Button(label='Music only')
         self.music_only.connect('clicked', lambda *_: send('presenter.feedback', {'action': 'music_only'})); controls.append(self.music_only)
         self.append(controls)
 
-    NEEDS_STATION = 'Speaks between the tracks of a saved station. Save this music as a station in Listen to use it.'
+    NEEDS_STATION = 'Speaks between the tracks of a saved station. Save this music as a station in Music to use it.'
 
     def update(self, value, available=True):
         """``available`` is False without a saved station (a built-in room, a tuned radio): the controller would
@@ -62,28 +77,32 @@ class PresenterRow(Gtk.Box):
         self.status.set_text((value.get('status') or ('On' if value.get('enabled') else 'Off')) if available
                              else 'Needs a saved station')
         self.status.set_tooltip_text(None if available else self.NEEDS_STATION)
-        self.mute.set_active(bool(value.get('muted')))
+        turn(self.switch, not value.get('muted'))
         self.level.set_value(float(value.get('level', 50)))
-        for control in (self.level, self.mute, self.less, self.music_only):
+        for control in (self.level, self.switch, self.less, self.music_only):
             control.set_sensitive(available)
             control.set_tooltip_text(self.NEEDS_STATION if not available else
-                                     'Presenter level' if control is self.level else None)
+                                     'Presenter level' if control is self.level else
+                                     'Presenter off or on' if control is self.switch else None)
         self.updating = False
 
 
 class LayerRow(Gtk.Box):
-    """One layer: tile, source and state, then its contextual controls.
+    """One layer: tile, source and state, then at most four controls.
 
-    Music and Ambience each pause, resume and stop on their own, from buttons on the row, and Next track
-    sits on the row when the source can skip. A layer paused here stays paused when the room resumes;
-    room Pause then Play restores exactly what played. The ⋯ menu repeats the row's actions, and shows
-    only while it holds more than one item: a lone action is already a visible button."""
+    ``switch`` turns the layer off and on by itself: off pauses it (music and ambience) or closes the scene, on
+    resumes it where it was, or starts it again when it had stopped. A layer turned off here stays off when the
+    room resumes; room Pause then Play restores exactly what played. ``change`` chooses what fills the layer, the
+    level sits beneath, and ``menu`` ("more") holds what is seldom wanted: Next track, and for the Scene where
+    its window goes and whether the picture moves. The menu shows only while it holds something."""
     def __init__(self, layer, send, choose_other, options):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.layer, self.send, self.options = layer, send, options
         self.updating = False
         self.pending = {}
         self.timers = {}
+        self.wanted = None                  # (on, until): a press of the switch the snapshots have not caught up with
+        self.switch_action = 'retry'        # what the switch sends when it is turned on
         self.add_css_class('layer-row')
         word = next_model.LAYER_WORDS[layer]
         top = Gtk.Box(spacing=14)
@@ -97,10 +116,10 @@ class LayerRow(Gtk.Box):
         text.append(self.title)
         text.append(self.subtitle)
         top.append(text)
-        if layer in ('music', 'atmosphere'):  # sources are chosen in Listen
+        if layer in ('music', 'atmosphere'):  # sources are chosen in Music
             self.change = Gtk.Button(label='Change…')
             self.change.connect('clicked', lambda *_: choose_other(layer))
-            self.change.set_tooltip_text('Choose %s in Listen' % ('an ambience' if layer == 'atmosphere' else 'music'))
+            self.change.set_tooltip_text('Choose %s in Music' % ('an ambience' if layer == 'atmosphere' else 'music'))
         else:
             self.current_scene = None
             self.choices = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.SINGLE, homogeneous=True, row_spacing=6,
@@ -122,55 +141,37 @@ class LayerRow(Gtk.Box):
         if layer == 'atmosphere':
             # Every room has its own generative score (room_score.py): one click with nothing playing.
             self.score = Gtk.Button(label='Room score', valign=Gtk.Align.CENTER, visible=False)
-            self.score.set_tooltip_text("Play this room's own score, made on this computer")
+            self.score.set_tooltip_text("Hear this room's own score, made on this computer")
             self.score.connect('clicked', lambda *_: self.play_score())
             top.append(self.score)
         self.retry = Gtk.Button(label='Try again', valign=Gtk.Align.CENTER, visible=False)
         self.retry.connect('clicked', lambda *_: self.send(*self.args('retry')))
         top.append(self.retry)
-        self.playing = self.halt = None
-        if layer in ('music', 'atmosphere'):
-            # Explicit pause/play (never toggle): a click always means what the button showed.
-            self.playing = icon_button('media-playback-pause-symbolic', 'Pause ' + word.lower(),
-                                       lambda: self.send(*self.args(self.playing.action)), ['flat'])
-            self.playing.action = 'pause'
-            top.append(self.playing)
-        self.skip = None
-        if layer == 'music':
-            self.skip = icon_button('media-skip-forward-symbolic', 'Next track',
-                                    lambda: self.send(*self.args('next')), ['flat'])
-            self.skip.set_visible(False)
-            top.append(self.skip)
-        self.mute = Gtk.ToggleButton(icon_name='audio-volume-high-symbolic')
-        self.mute.connect('toggled', self.mute_toggled)
-        if layer == 'picture':
-            self.close = icon_button('window-close-symbolic', 'Close scene', lambda: self.send(*self.args('stop')))
-        top.append(self.mute if layer != 'picture' else self.close)
-        if layer in ('music', 'atmosphere'):
-            self.halt = icon_button('media-playback-stop-symbolic', 'Stop ' + word.lower(),
-                                    lambda: self.send(*self.args('stop')), ['flat'])
-            top.append(self.halt)
+        # The one off/on control. A switch always means what it shows: on is sounding (or the scene open).
+        self.switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+        name_it(self.switch, word + ' on', word + ' off or on')
+        self.switch.connect('notify::active', self.switched)
+        top.append(self.switch)
         self.menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_top=6, margin_bottom=6,
                                 margin_start=6, margin_end=6)
         self.popover = Gtk.Popover(child=self.menu_box)
         self.menu = Gtk.MenuButton(icon_name='view-more-symbolic', popover=self.popover)
-        name_it(self.menu, word + ' options')
+        name_it(self.menu, 'More for ' + word.lower())
         self.next_item = menu_item('Next track', lambda: self.send(*self.args('next')), self.popover)
-        self.retry_item = menu_item('Try again', lambda: self.send(*self.args('retry')), self.popover)
-        self.stop_item = menu_item('Stop', lambda: self.send(*self.args('stop')), self.popover)
-        self.change_item = menu_item('Change…', lambda: choose_other(layer) if layer != 'picture' else self.change.popup(),
-                                     self.popover)
-        for item in (self.next_item, self.retry_item, self.change_item, self.stop_item):
-            self.menu_box.append(item)
+        self.menu_box.append(self.next_item)
+        self.remove_item = None
+        if layer == 'atmosphere':
+            # The room without an ambience: the switch only turns this one off, and keeps it for later.
+            self.remove_item = menu_item('Remove ambience', lambda: self.send(*self.args('stop')), self.popover)
+            self.menu_box.append(self.remove_item)
         top.append(self.menu)
         self.append(top)
         self.controls = Adw.WrapBox(child_spacing=16, line_spacing=8, margin_start=58)
         self.append(self.controls)
-        self.scale = self.window = self.placement = self.moving = None
+        self.scale = self.window = self.placement = self.moving = self.placement_note = None
         if layer in ('music', 'atmosphere'):
             self.scale = self._slider(word + ' level', lambda value: self.queue('volume', value))
             self.controls.append(self.scale)
-            name_it(self.mute, 'Mute ' + word.lower(), None)
         if layer == 'atmosphere':
             self.window = Gtk.Box(spacing=8)
             self.window.append(label('Window', ['dim-label']))
@@ -181,23 +182,30 @@ class LayerRow(Gtk.Box):
             self.window.append(label('Open', ['dim-label']))
             self.controls.append(self.window)
         if layer == 'picture':
+            # Behind "more": where the scene's window goes, and whether the picture moves.
+            self.menu_box.set_spacing(10)
+            self.menu_box.set_margin_start(12)
+            self.menu_box.set_margin_end(12)
+            self.menu_box.append(label('Where the scene shows', ['dim-label']))
             self.placement = Adw.ToggleGroup()
             name_it(self.placement, 'Scene placement', 'Where the scene window goes')
             for key, text in next_model.PLACEMENTS:
                 self.placement.add(Adw.Toggle(label=text, name=key))
             self.placement.connect('notify::active-name', self.placement_changed)
-            self.controls.append(self.placement)
-            if not next_model.hyprland():
-                # Placement moves the scene window through Hyprland; say so where it would not work.
-                self.placement_note = label(next_model.NO_HYPRLAND, ['dim-label'], wrap=True)
-                self.controls.append(self.placement_note)
+            self.menu_box.append(self.placement)
+            # Placement moves the scene window through Hyprland: said only for a placement this session cannot do.
+            self.placement_note = label(next_model.NO_HYPRLAND, ['dim-label'], wrap=True)
+            self.placement_note.set_max_width_chars(36)
+            self.placement_note.set_visible(False)
+            self.menu_box.append(self.placement_note)
             self.moving = Gtk.Switch(valign=Gtk.Align.CENTER)
             name_it(self.moving, 'Moving picture', None)
             self.moving.connect('notify::active', self.moving_changed)
             moving = Gtk.Box(spacing=8)
             moving.append(label('Moving picture'))
             moving.append(self.moving)
-            self.controls.append(moving)
+            self.menu_box.append(moving)
+            self.controls.set_visible(False)        # the Scene has no level: nothing sits beneath its row
 
     def fill_choices(self, popover):
         """Scene › Change…: a grid of the scenes' own pictures. Browsing is inert: still images only, and only
@@ -295,15 +303,23 @@ class LayerRow(Gtk.Box):
             return False
         self.timers[action] = GLib.timeout_add(160, fire)
 
-    def mute_toggled(self, button):
-        if not self.updating and self.layer in ('music', 'atmosphere'):
-            # The ambience player only toggles; music takes an explicit state.
-            self.send(*(self.args('mute') if self.layer == 'atmosphere' else self.args('muted', value=button.get_active())))
-        button.set_icon_name('audio-volume-muted-symbolic' if button.get_active() else 'audio-volume-high-symbolic')
+    def switched(self, switch, *_):
+        """The switch was turned by hand: off pauses the layer (closes the scene), on brings it back."""
+        if self.updating:
+            return
+        on = switch.get_active()
+        self.wanted = (on, GLib.get_monotonic_time() + 2500000)     # snapshots older than the press do not flip it back
+        self.send(*self.args(self.switch_action if on else ('stop' if self.layer == 'picture' else 'pause')))
 
     def placement_changed(self, group, *_):
+        self.show_placement_note()
         if not self.updating and group.get_active_name():
             self.send(*self.args('place', placement=group.get_active_name()))
+
+    def show_placement_note(self):
+        """The caveat shows only for a placement this session cannot do (anything but Here, without Hyprland)."""
+        cannot = not next_model.hyprland() and self.placement.get_active_name() not in (None, 'here')
+        self.placement_note.set_visible(cannot)
 
     def moving_changed(self, row, *_):
         if not self.updating:
@@ -322,48 +338,41 @@ class LayerRow(Gtk.Box):
                                ' · '.join(part for part in (row['source'], row['detail'], state) if part))
         self.subtitle.remove_css_class('error')
         if self.layer == 'atmosphere':
-            # With nothing playing there is nothing to level, mute or stop: only the way to choose one.
+            # With nothing chosen there is nothing to level or turn off: only the way to choose one.
             self.set_change_label('Choose ambience' if empty else 'Change…')
             (self.change.add_css_class if empty else self.change.remove_css_class)('suggested-action')
-            for widget in (self.controls, self.mute, self.menu):
-                widget.set_visible(not empty)
+            self.controls.set_visible(not empty)
             self.score.set_visible(empty and self.score_room is not None)
         self.subtitle.remove_css_class('accent')
         if row['failed']:
             self.subtitle.add_css_class('error')
         elif state == 'paused':
-            self.subtitle.add_css_class('accent')   # "Paused" in the accent colour
+            self.subtitle.add_css_class('accent')   # "paused" in the accent colour
+        # A failed layer offers Try again in place of the switch: there is nothing to turn off, and on is Try again.
         self.retry.set_visible(bool(row['failed']))
-        if self.playing is not None:
-            paused = state == 'paused'
-            self.playing.action = 'play' if paused else 'pause'
-            self.playing.set_icon_name('media-playback-start-symbolic' if paused else 'media-playback-pause-symbolic')
-            name_it(self.playing, ('Play ' if paused else 'Pause ') + row['title'].lower())
-            self.playing.set_visible(state in ('playing', 'paused') and not row['closed'] and not empty)
-            self.halt.set_visible(not row['closed'] and not empty)
-        if self.skip is not None:
-            self.skip.set_visible(bool(row.get('can_next')) and not row['closed'])
-        self.next_item.set_visible(bool(row.get('can_next')))
-        self.retry_item.set_visible(bool(row['failed']))
-        self.stop_item.set_visible(not row['closed'])
-        self.change_item.set_visible(not empty)
-        items = [w for w in (self.next_item, self.retry_item, self.change_item, self.stop_item) if w.get_visible()]
-        self.menu.set_visible(len(items) > 1 and not empty)
+        on = state == 'playing' and not row['closed'] if self.layer != 'picture' else not row['closed']
+        # On resumes a paused layer where it was; one that stopped (or a closed scene) starts again.
+        self.switch_action = 'play' if state == 'paused' else 'retry'
+        if self.wanted is not None and (self.wanted[0] == on or GLib.get_monotonic_time() > self.wanted[1]):
+            self.wanted = None
+        if self.wanted is None:
+            turn(self.switch, on)
+        self.switch.set_visible(not empty and not row['failed'])
+        name_it(self.switch, row['title'] + (' on' if self.switch.get_active() else ' off'), row['title'] + ' off or on')
+        self.next_item.set_visible(bool(row.get('can_next')) and not row['closed'])
+        self.menu.set_visible(not empty and (self.layer != 'music' or self.next_item.get_visible()))
         if self.scale is not None:
             if 'volume' not in self.timers:
                 self.scale.set_value(float(row['level']))
-            self.mute.set_active(row['muted'])
-            self.mute.set_icon_name('audio-volume-muted-symbolic' if row['muted'] else 'audio-volume-high-symbolic')
-            name_it(self.mute, ('Unmute ' if row['muted'] else 'Mute ') + row['title'].lower(), None)
         if self.window is not None:
             self.window.set_visible(row['outdoor'])
             if 'window' not in self.timers:
                 self.window_scale.set_value(float(row['window']))
         if self.placement is not None:
             self.placement.set_active_name(row['placement'])
-            self.moving.set_active(row['moving'])
-            self.close.set_visible(not row['closed'])
+            turn(self.moving, row['moving'])
             self.set_change_label('Open scene' if row['closed'] else 'Change…')
+            self.show_placement_note()
         self.updating = False
 
     def play_score(self):
@@ -374,9 +383,9 @@ class LayerRow(Gtk.Box):
                             'source_id': 'score-' + room_id, 'name': 'Room score · ' + name})
 
     def toggle(self):
-        """M or A: what the row's play/pause button shows, when it shows."""
-        if self.playing is not None and self.playing.get_visible() and self.playing.get_sensitive():
-            self.send(*self.args(self.playing.action))
+        """M or A: the row's switch, when it shows."""
+        if self.switch.get_visible() and self.switch.get_sensitive():
+            self.switch.set_active(not self.switch.get_active())
             return True
         return False
 
@@ -389,12 +398,12 @@ class LayerRow(Gtk.Box):
 
 
 class MixSheet(Gtk.Box):
-    """Sheet content: header with Save as my room…, then the three layer rows."""
+    """The Sound sheet's content: header with Save as my room…, then the three layer rows and the Presenter."""
     def __init__(self, send, choose_other, close, save, options):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=4, margin_bottom=22,
                          margin_start=28, margin_end=28)
         head = Gtk.Box(spacing=12)
-        head.append(label('Mix', ['mix-sheet-title']))
+        head.append(label('Sound', ['mix-sheet-title']))
         self.room = label('', ['mix-room'])
         head.append(self.room)
         spacer = Gtk.Box()
@@ -402,7 +411,7 @@ class MixSheet(Gtk.Box):
         head.append(spacer)
         self.save_button = menu_item('Save as my room…', save, None, css=('pill',))
         head.append(self.save_button)
-        head.append(icon_button('go-down-symbolic', 'Close mix', close, ['circular']))
+        head.append(icon_button('go-down-symbolic', 'Close Sound', close, ['circular']))
         self.append(head)
         install_css(Gdk.Display.get_default(), CSS)
         self.rows = {name: LayerRow(name, send, choose_other, options) for name in next_model.LAYER_ORDER}
@@ -410,7 +419,7 @@ class MixSheet(Gtk.Box):
             self.append(row)
         self.presenter = PresenterRow(send)
         self.append(self.presenter)
-        # While a room connects the Mix shows only progress and Cancel (N9): nothing it shows could act yet.
+        # While a room connects the sheet shows only progress and Cancel (N9): nothing it shows could act yet.
         self.connecting = Gtk.Box(spacing=14, margin_top=18, margin_bottom=18, visible=False)
         self.connecting.add_css_class('layer-row')
         self.connecting_spinner = Gtk.Spinner(spinning=False, valign=Gtk.Align.CENTER)
@@ -462,7 +471,7 @@ class MixSheet(Gtk.Box):
     # ---- keys -----------------------------------------------------------------------------
 
     def install_keys(self):
-        """M and A pause or play Music and Ambience, Shift+Up/Down the focused row's level, while the Mix shows.
+        """M and A turn Music and Ambience off or on, Shift+Up/Down the focused row's level, while the sheet shows.
 
         On the window in the capture phase, so a focused button or slider does not take the key first."""
         root = self.get_root()

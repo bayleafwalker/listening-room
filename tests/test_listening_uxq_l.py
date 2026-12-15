@@ -526,7 +526,10 @@ class Window(unittest.TestCase):
         if key in keys:
             listen.scopes.set_active(keys.index(key))
         else:
-            listen.more_scopes.set_active([name for name, _title in next_listen.MORE_SCOPES].index(key))
+            self.assertIn(key, dict(next_listen.MORE_SOURCES), 'not a scope and not under More sources')
+            listen.more_sources.emit('clicked')         # More sources, then the source
+            self.env.pump(.3)
+            listen.source_items[key].emit('clicked')
         self.env.pump(1.0)
 
     def shown(self, window):
@@ -587,24 +590,34 @@ class Window(unittest.TestCase):
         finally:
             env.yt_available = True
 
-    def test_l7_the_history_chip_shows_what_played_and_calls_bookmarks_bookmarks(self):
+    def test_l7_the_played_page_shows_what_played_and_calls_bookmarks_bookmarks(self):
+        # AMB criterion 15: one Played page (the History chip and the History page became it).
         env = self.env
         window = self.open()
-        self.scope(window, 'remembered')
-        shown = self.shown(window)
+        listen = window.listen
+        import next_listen
+        self.assertNotIn('remembered', dict(next_listen.MORE_SOURCES))
+        self.assertNotIn('remembered', dict(listen.scope_list))
+        listen.show_history()
+        env.pump(1.0)
+        self.assertEqual(listen.stack.get_visible_child_name(), 'history')
+        page = listen.stack.get_visible_child()
+        shown = set(env.texts(page))
         self.assertIn('Played', shown)
         self.assertIn('Bookmarks', shown)
-        if not (window.listen.snapshot.get('history') or {}).get('plays'):
-            self.assertIn('Nothing has played yet. What you tune in to is listed here.', shown)
+        self.assertNotIn('History', shown)
+        if not (listen.snapshot.get('history') or {}).get('plays'):
+            self.assertIn('Nothing has played yet.', shown)
         self.assertFalse([text for text in shown if 'Nothing remembered' in text])
+        listen.show_index()
         env.start_station_room()
         env.pump(2.0)
-        plays = (window.listen.snapshot.get('history') or {}).get('plays') or []
+        plays = (listen.snapshot.get('history') or {}).get('plays') or []
         self.assertTrue(plays, 'the fixture recorded no play')
-        self.assertIn(plays[0].get('name') or 'Untitled', self.shown(window))
-        env.press(window.listen.index_body, 'All history')
+        env.press(listen.index_body, 'Played')          # the Music index offers Played once something played
         env.pump(.6)
-        self.assertEqual(window.listen.stack.get_visible_child_name(), 'history')
+        self.assertEqual(listen.stack.get_visible_child_name(), 'history')
+        self.assertIn(plays[0].get('name') or 'Untitled', set(env.texts(page)))
         self.leave()
 
     # ---- a failed start ------------------------------------------------------------------------------------

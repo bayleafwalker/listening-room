@@ -173,7 +173,7 @@ with tempfile.TemporaryDirectory(prefix='listening-next-') as folder:
         return [entry for entry in log[since:] if entry[0] != 'inspect']
 
     FORBIDDEN = ('Main audio', 'Background audio', 'Picture', 'Retry picture', 'Refresh')
-    REQUIRED = ('Pause the room', 'Next track', 'Room volume', 'Mix', 'Output', 'Timer', 'Main menu', 'Back to rooms')
+    REQUIRED = ('Pause the room', 'Next track', 'Room volume', 'Sound', 'Output', 'Timer', 'Main menu', 'Back to rooms')
     PLAYBACK_COMMANDS = {'enter', 'return', 'music', 'online', 'station.start', 'station.replay', 'link', 'resume', 'quiet',
                          'stop', 'leave', 'wind_down', 'layer', 'picture', 'atmosphere', 'room_volume', 'settings', 'save'}
 
@@ -263,7 +263,7 @@ with tempfile.TemporaryDirectory(prefix='listening-next-') as folder:
             pump(.3)
         window.show_listen()
         pump(.4)
-        assert_vocabulary(window, 'Listen')
+        assert_vocabulary(window, 'Music')
         shot(window, '01b-listen-provisional')
         window.show_rooms()
         pump(.3)
@@ -287,7 +287,7 @@ with tempfile.TemporaryDirectory(prefix='listening-next-') as folder:
         shot(window, '02-now-live-radio')
         names = visible_controls(window)
         assert not any(word in names for word in ('Next track',)), names
-        for required in ('Pause the room', 'Room volume', 'Mix', 'Output', 'Timer', 'Main menu', 'Back to rooms'):
+        for required in ('Pause the room', 'Room volume', 'Sound', 'Output', 'Timer', 'Main menu', 'Back to rooms'):
             assert required in names, (required, names)
         assert_vocabulary(window, 'Now (live radio)')
         assert_layout(window, 'Now 1200x800')
@@ -314,7 +314,7 @@ with tempfile.TemporaryDirectory(prefix='listening-next-') as folder:
         settle()
         assert controller.room_volume == 100
 
-        # ------------------------------------------------------------------ Mix sheet, ambience, scene
+        # ------------------------------------------------------------------ Sound sheet, ambience, scene
         controller.layer({'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': 'rain-glass',
                           'name': 'Rain on glass', 'outdoor': True, 'volume': 20})
         settle()
@@ -327,11 +327,11 @@ with tempfile.TemporaryDirectory(prefix='listening-next-') as folder:
         assert window.mix.rows['atmosphere'].window.get_visible() and not window.mix.rows['music'].window
         assert not window.mix.rows['music'].next_item.get_visible(), 'Next track is hidden for live radio'
         shot(window, '04-mix-open')
-        assert_vocabulary(window, 'Mix')
-        assert not commands(mark), 'opening Mix sent %r' % commands(mark)
+        assert_vocabulary(window, 'Sound')
+        assert not commands(mark), 'opening Sound sent %r' % commands(mark)
         window.key_pressed(None, Gdk.KEY_Escape, 0, 0)
         pump(.5)
-        assert not window.sheet.get_open() and window.current_page() == 'now', 'Esc closes Mix first'
+        assert not window.sheet.get_open() and window.current_page() == 'now', 'Esc closes Sound first'
 
         # Save as my room… prefilled and routed through the existing save command.
         window.save_dialog()
@@ -428,7 +428,7 @@ with tempfile.TemporaryDirectory(prefix='listening-next-') as folder:
         window.skip.emit('clicked')
         settle()
         assert commands()[-1] == ('layer', {'layer': 'music', 'action': 'next'}), commands()
-        # Esc returns to browsing, Ctrl+1/2/3 move between Rooms, Listen and Now; none of it sends a command.
+        # Esc returns to browsing, Ctrl+1/2/3 move between Rooms, Music and Now; none of it sends a command.
         settle()
         mark = len(log)
         window.key_pressed(None, Gdk.KEY_Escape, 0, 0)
@@ -467,12 +467,12 @@ with tempfile.TemporaryDirectory(prefix='listening-next-') as folder:
         shot(window, '09-now-800')
         window.sheet.set_open(True)
         pump(.8)
-        assert_layout(window, 'Mix 800x700')
+        assert_layout(window, 'Sound 800x700')
         shot(window, '10-mix-800')
         window.sheet.set_open(False)
         window.show_listen()
         pump(.6)
-        assert_layout(window, 'Listen 800x700')
+        assert_layout(window, 'Music 800x700')
         window.show_rooms()
         pump(.6)
         assert_layout(window, 'Rooms 800x700')
@@ -549,7 +549,7 @@ with tempfile.TemporaryDirectory(prefix='listening-next-') as folder:
             print('scene cost in the window, software renderer: still art %.2f CPU s/s, reviewed loop %.2f CPU s/s, '
                   'loop %.2f CPU s/s' % (still, motion, motion - still))
             window.close()
-        print('PASS: next window launch, inert browsing, Now, Mix, banner, timer, output, keyboard, reduced motion, 800 px, contrast')
+        print('PASS: next window launch, inert browsing, Now, Sound, banner, timer, output, keyboard, reduced motion, 800 px, contrast')
     finally:
         for item in reversed(patches):
             item.stop()

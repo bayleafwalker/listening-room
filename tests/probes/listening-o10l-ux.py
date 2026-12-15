@@ -1,4 +1,4 @@
-"""O10-LISTEN evidence: Listen's mode header, Twitch categories and paging, and layout from 360 px up.
+"""O10-LISTEN evidence: Music's mode header, Twitch categories and paging, and layout from 360 px up.
 
 Real GTK on private Xvfb, the session controller on its test double and fixture providers (see o6_env):
 nothing reaches the network, the desktop session or real credentials. Prints PASS/FAIL lines and writes
@@ -60,14 +60,16 @@ with env:
     window.show_now()
     pump(.6)
     listen = window.listen
+    targets = [page.get_title() for page in window.browse.get_pages()]
+    check('1a the switcher has three targets: Rooms | Now | Music', targets == ['Rooms', 'Now', 'Music'], targets)
     window.choose_other('atmosphere')
     pump(.8)
-    check('1b Ambience › Change… shows Listen', window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen')
+    check('1b Ambience › Change… shows Music', window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen')
     title = window.mode_title.get_label()
     check('1c the header names the mode and the room: "Choose ambience · …"', title.startswith('Choose ambience') and (window.snapshot['active'] or {}).get('name', '?') in title
           and window.mode_title.get_mapped(), title)
-    check('1d the Rooms | Listen switcher is gone while the mode lasts', not window.switcher.get_mapped())
-    check('1e a Back control is in the header and is named', window.mode_back.get_mapped() and window.mode_back.get_tooltip_text() == 'Back to Mix',
+    check('1d the Rooms | Now | Music switcher is gone while the mode lasts', not window.switcher.get_mapped())
+    check('1e a Back control is in the header and is named', window.mode_back.get_mapped() and window.mode_back.get_tooltip_text() == 'Back to Sound',
           window.mode_back.get_tooltip_text())
     check('1f the page still says what to press', any(t.startswith('Choose an ambience') for t in label_texts(listen.widget)))
     shot(window, 'o10l-01-ambience-header')
@@ -119,9 +121,13 @@ with env:
         listen = window.listen
         listen.refresh_twitch(force=True)
         pump(1.2)
-        keys = [t for _k, t in listen.scope_list]
-        listen.scopes.set_active(keys.index('Live channels'))
+        listen.more_sources.emit('clicked')
+        pump(.4)
+        listen.source_items['channels'].emit('clicked')
         pump(.8)
+        check('2a0 Live channels is reached through More sources', listen.scope == 'channels'
+              and listen.source_items['channels'].get_label() == 'Live channels'
+              and 'Live channels' not in [t for _k, t in listen.scope_list], (listen.scope, listen.scope_list))
         names = [listen.channel_chips.get_toggle(i).get_label() for i in range(listen.channel_chips.get_n_toggles())]
         check('2a category chips: All, Music, ASMR and Your channels', {'All', 'Music', 'ASMR', 'Your channels'} <= set(names), names)
         shot(window, 'o10l-02a-twitch-all')
@@ -164,7 +170,7 @@ with env:
         drop.set_selected(0)
         pump(.4)
         mark = len(env.log)
-        listen.scopes.set_active(keys.index('Live channels'))
+        listen.choose_source('channels')
         tune = buttons(listen.index_body, 'Tune in')
         check('2k browsing sent nothing to the room', not [c for c in env.commands(mark) if not c[0].startswith('metadata.')], env.commands(mark))
         window.close()
@@ -218,7 +224,7 @@ with env:
     check('3i the page asks for no more than the window is wide', rooms.widget.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 360
           and window.browse.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 360,
           (rooms.widget.measure(Gtk.Orientation.HORIZONTAL, -1)[0], window.browse.measure(Gtk.Orientation.HORIZONTAL, -1)[0]))
-    check('3j the view switcher is a bottom bar, with Listen reachable', window.switcher_bar.get_reveal() and not window.switcher.get_mapped())
+    check('3j the view switcher is a bottom bar, with Music reachable', window.switcher_bar.get_reveal() and not window.switcher.get_mapped())
     chips = [bounds(c, window) for c in rooms.chips.values()]
     check('3k every mood chip is inside the window', all(inside(c, window) for c in chips), chips)
     cards = [bounds(c, window) for c in env.widgets(rooms.cards) if isinstance(c, Gtk.FlowBoxChild)]
@@ -227,7 +233,7 @@ with env:
     window.browse.set_visible_child_name('listen')
     pump(1.0)
     listen = window.listen
-    check('3p with a room playing, Listen at 360 px asks for no more than the window (bar included)',
+    check('3p with a room playing, Music at 360 px asks for no more than the window (bar included)',
           window.toolbar.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 360, window.toolbar.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
     check('3q ... and the search entry ends inside the window', (bounds(listen.search, window) or (0, 0, 0))[0] + (bounds(listen.search, window) or (0, 0, 0))[2] <= 360)
     listen.begin_ambience('now')
@@ -244,17 +250,17 @@ with env:
     pump(.4)
     check('3t ending the mode brings the header buttons back', window.menu_button.get_visible())
     scopes = [bounds(t, window) for t in env.widgets(listen.scopes) if isinstance(t, Gtk.ToggleButton) and t.get_mapped()]
-    check('3m Listen at 360 px: the scope chips keep their full words (they scroll, not ellipsize)',
+    check('3m Music at 360 px: the scope chips keep their full words (they scroll, not ellipsize)',
           all(not any(isinstance(x, Gtk.Label) and x.get_layout().is_ellipsized() for x in env.widgets(t))
               for t in env.widgets(listen.scopes) if isinstance(t, Gtk.ToggleButton)))
-    check('3n Listen asks for no more than the window is wide', window.browse.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 360,
+    check('3n Music asks for no more than the window is wide', window.browse.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 360,
           window.browse.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
     shot(window, 'o10l-03-listen-360px')
     window.close()
     pump(.3)
     window = env.launch(width=600, height=720, page='listen')
     pump(.8)
-    check('3o Listen at 600 px: station cards keep their names (no ellipsis)',
+    check('3o Music at 600 px: station cards keep their names (no ellipsis)',
           not any(isinstance(x, Gtk.Label) and x.get_mapped() and x.get_layout().is_ellipsized() and 'row-name' in x.get_css_classes()
                   for x in env.widgets(window.listen.index_body)))
     shot(window, 'o10l-03-listen-600px')

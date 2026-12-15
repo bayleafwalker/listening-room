@@ -5,6 +5,41 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Now is in the switcher: Rooms, Now and Music (AMB). With no room on, Now says so on the page ("No room is on
+  yet") and offers a room or music; asking for it starts nothing and no longer ends in a toast.
+- Ambient mode. After the idle timeout Now shows only the scene, its light and the room's name; a caption stays.
+  Any input brings the rest back. It does not begin while a start is pending, and Keep controls visible and
+  reduced motion turn it off as before.
+- **Keep it going**. While the last item of a track, an album or a playlist played without a station plays, Now
+  offers Keep it going: the music goes on with related music as an unsaved run, and nothing is saved. When such
+  music ends with nothing pressed, Now says "The music has ended" and keeps the offer. The new session command is
+  `keep_going` (no arguments).
+- Music has **More sources** beside its scopes: YouTube, Live channels, World radio and Speakers.
+- A station's page shows **Feel** (Calm, Steady, Lively) and **Presenter**. The mood rows, Over time, When it runs
+  out, how much the presenter says, the fallbacks and what's up next are under **Fine-tune…** and work as before.
+- Preferences > Advanced has Track review (Review library tracks).
+
+### Changed
+- The room is the home. Music started with no room on plays in a real room with its own name and scene: the last
+  room, else the room for the hour. Now shows the room's name and the music as a separate line, and the mini
+  player, MPRIS and `listening-roomctl` report the same name. No surface says "Your listening room" any more, and
+  Now has no standing "Choose a scene".
+- The mini player at 360 px shows the room's art and names the room, also for a room that began with music.
+- Listen is **Music**. It has four scopes, All, Stations, Library and Radio; the others moved to More sources.
+  "Your stations" is "Stations", and the All page's shelf of live channels is "Live now".
+- Mix is **Sound** (the sheet on Now; "mix" stays for music collections such as Instant Mix). Each row has one
+  off/on switch, a level, Change… and a "more" menu: Next track, Remove ambience, and for the Scene its placement
+  and Moving picture. Off silences that layer alone and on brings it back, where it was when it can resume. The
+  Pause, Mute and Stop buttons are gone; Try again takes the switch's place on a failed row. The Presenter row has
+  a switch in place of Mute. M and A turn Music and Ambience off or on, and the shortcut groups are Music and
+  Sound.
+- Preferences > **Advanced** replaces Recordings, with the same groups (AcoustID, Enrich in bulk, Jobs, Export and
+  import).
+- One **Played** page replaces the two Histories: the plays and the taste, the station runs, then the bookmarks
+  and, on request, ListenBrainz history and recommendations. The links on Music that said History say Played.
+- "From what I chose" is "From what you chose".
+
 ## [2.16.0] - 2026-12-15
 
 ### Added

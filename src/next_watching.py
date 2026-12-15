@@ -415,7 +415,6 @@ class Watching:
         self.alone = True
         window.chip.set_visible(False)
         window.changed_chip.set_visible(False)
-        window.choose_scene.set_visible(False)
         window.room_name.set_text(video.get('name') or 'YouTube video')
         if self.player is None:
             where = 'in its own window'

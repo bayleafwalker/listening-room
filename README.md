@@ -26,29 +26,43 @@ double-click or Enter, or Enter room in the preview, is the only thing that star
 
 ![Previewing a room before entering](docs/screenshots/03-room-preview.png)
 
-**Listen.** Search first. Radio, library albums, pasted links, live channels and
-YouTube results sit on shelves and scopes; selecting one is inert, Tune in is the
-action. New station opens on a few starts with artwork, no typing needed: what
-you have been playing, your playlists, AudioMuse's mixes, a genre or an artist
-(the last two play Jellyfin's Instant Mix). Pick one and a mood; Create station
-starts it. Search, a stream link and the built-in radio are one press away. A
+**Music.** Search first. Radio, library albums, pasted links, live channels and
+YouTube results sit on shelves; selecting one is inert, Tune in is the action.
+Four scopes narrow the page (All, Stations, Library, Radio), and **More sources**
+beside them holds YouTube, Live channels, World radio and Speakers. Music started
+with no room on plays in a real room with its own name and scene: the last room,
+else the room for the hour. New station opens on a few starts with artwork,
+no typing needed: what you have been playing, your playlists, AudioMuse's
+mixes, a genre or an artist (the last two play Jellyfin's Instant Mix). Pick
+one and a mood; Create station starts it. Search, a stream link and the built-in radio are one press away. A
 station from a song, an album or a playlist keeps going after its own tracks
 with related music (AudioMuse's similar tracks, else Jellyfin's Instant Mix).
 Library pages offer Start a station, which plays without saving; Save as station
-keeps it. Your stations lists Rename and Delete beside each station.
+keeps it. Stations lists Rename and Delete beside each station. A station's
+page shows **Feel** (Calm, Steady, Lively) and **Presenter**; the rest is under
+**Fine-tune…**.
 
-![Listen, with shelves](docs/screenshots/04-listen.png)
+![Music, with shelves](docs/screenshots/04-listen.png)
 
 ![A station's detail page](docs/screenshots/05-station-detail.png)
 
-**Now.** The room's scene, what is playing, the room volume and a timer. The
-Mix sheet blends music, the room's sound bed and an optional layer. Change… on
-Music or Ambience opens Listen to choose a source; for Ambience every result's
+**Now.** The room's scene, what is playing, the room volume and a timer. Now
+is in the switcher between Rooms and Music; with no room on it says so, and
+starts nothing. Left alone for a few seconds, Now goes into ambient mode: only
+the scene, its light and the room's name stay (and a caption, while one shows),
+and any input brings the rest back. While the last item of a track, an album or
+a playlist plays, and after it ended, Now offers **Keep it going**: the music
+goes on with related music as an unsaved run, and nothing is saved.
+
+The Sound sheet blends music, the room's sound bed and an optional layer. Each
+row has one off/on switch, a level, Change… and a "more" menu (Next track;
+Remove ambience; for the Scene, its placement and Moving picture). Change… on
+Music or Ambience opens Music to choose a source; for Ambience every result's
 action is Play as ambience (offline sounds, radio, live channels, YouTube, the
-library), and choosing one returns you to the Mix with an "Ambience: name"
+library), and choosing one returns you to Sound with an "Ambience: name"
 toast and an Undo. With no ambience the row says "No ambience" with a Choose
-ambience button, and the level and Mute controls stay hidden until one plays.
-Try again appears in a row's menu only when that layer failed. Starting anything
+ambience button, and the switch and the level stay hidden until one plays.
+Try again takes the switch's place only when that layer failed. Starting anything
 (entering a room, Tune in, Play as ambience, the mini player) opens Now at once
 with "Connecting to X…" and a spinner; if it fails, a plain-words card offers
 Try again or Back and the previous state is kept.
@@ -78,7 +92,7 @@ it, and it brightens only the painted light zones. The switch is in Preferences
 cross-dissolves the scene and crosses the music over instead of cutting. Neither
 animation runs under reduced motion.
 
-![The Mix sheet](docs/screenshots/06-mix.png)
+![The Sound sheet](docs/screenshots/06-mix.png)
 
 **The hour and the season.** A room keeps the time outside. Night deepens it,
 the blue hour cools it, golden hour warms it, and by day it is left as painted.
@@ -115,7 +129,7 @@ code from a seed: its key, mode, tempo and instruments (felt piano in the
 Midnight library, temple bells and chant in Long chant, kantele-like plucks at
 the Finnish lakeside). It is made on your computer the first time you ask for
 it, a few seconds, and kept in `~/.cache/listening-hub/scores/`. With no
-ambience playing, the Mix offers **Room score**; Listen lists every room's score
+ambience playing, Sound offers **Room score**; Music lists every room's score
 with the offline sounds; and when a station cannot be reached, the card offers
 **Play the room's score**, so a room still sounds like itself offline.
 
@@ -135,7 +149,7 @@ mono bluetooth link) loses neither level nor events and has no comb filtering. E
 file (scores are cached once per presentation), the switch takes effect on a running bed or score within a few
 seconds without stopping it, and nothing else about the session changes.
 
-**Preferences.** Connections, sound and output, scene and motion (including Living light and the Arrival chimes switch, on by default), phone and desktop, and recordings, in the same window.
+**Preferences.** Connections, sound and output, scene and motion (including Living light and the Arrival chimes switch, on by default), phone and desktop, and advanced, in the same window.
 
 ![Preferences](docs/screenshots/07-preferences.png)
 
@@ -402,7 +416,7 @@ desktop); otherwise both variants are music.
 
 **Continue on phone.** Whenever something plays, Now has a *Continue on phone*
 button. Library music goes to the service: a station with its generation, the
-playing track and its position, or, for music started from Listen without a
+playing track and its position, or, for music started from Music without a
 station, a generated station of what plays (the album, playlist or track; nothing
 is saved on the desktop). The dialog shows a link, as text and as a QR code, for
 Full or Music only. Open it on the phone: the stream starts there at the place
@@ -459,9 +473,9 @@ Every item that starts playing is kept as a play with one of three marks:
   link, or it follows such a play in the same run. It carries the client
   token's name.
 
-History on Listen lists the plays and lets you correct a mark. Your taste is
+Played on Music lists the plays and lets you correct a mark. Your taste is
 taken from chosen plays only: the artists you chose, each with Not my taste and
-Restore, and the **From what I chose** list on Listen. A station's picks and
+Restore, and the **From what you chose** list on Music. A station's picks and
 someone else's plays never count. Plays live in `play-history.json` in your
 state folder; the station runs an older version kept are carried over as
 station plays.
@@ -476,11 +490,11 @@ Over MCP, four tools reach a desktop the token names:
 | Tool | Grant | What it does |
 |---|---|---|
 | `list_history` | `read` | the plays, newest first, each with its mark; 1000 at most per call, fewer with `truncated: true` when they would not fit one answer |
-| `list_taste` | `read` | the chosen artists, From what I chose, and the count under each mark |
+| `list_taste` | `read` | the chosen artists, From what you chose, and the count under each mark |
 | `correct_history` | `configure` | changes one play's mark; recorded under the client's name |
 | `correct_taste` | `configure` | removes an artist from the taste, or restores it |
 
-Only `configure` corrects, and you can reverse any correction in History. No
+Only `configure` corrects, and you can reverse any correction in Played. No
 tool deletes a play, and the service stores no history: a desktop that is off
 is unavailable. A play from a source that may not leave your machine (a
 stream, YouTube, Twitch) is listed without its name. A token that already has
@@ -608,8 +622,8 @@ Everything works without an account. Each provider adds a little:
 
 | Provider | What it adds |
 |---|---|
-| Radio Browser, laut.fm, SomaFM, Yle | Radio stations in Listen, direct streams |
-| YouTube | Search in Listen (no account, through yt-dlp), and audio from pasted links; Tune in, Play as ambience or Open elsewhere |
+| Radio Browser, laut.fm, SomaFM, Yle | Radio stations in Music, direct streams |
+| YouTube | Search in Music (no account, through yt-dlp), and audio from pasted links; Tune in, Play as ambience or Open elsewhere |
 | Jellyfin | Your albums and playlists on a Library shelf, track details. Sign in with a password, or with Quick Connect when the account signs in through SSO |
 | Music Assistant | Play on your speakers; room output follows |
 | AudioMuse | Station mixes from your library's own sound |
@@ -637,10 +651,10 @@ and checks the library. Quick Connect must be turned on in the Jellyfin server's
 ### Presenter
 
 A saved station can have a presenter: turn on **Presenter** in the station's detail. It
-speaks at most once every few tracks, for no longer than the budget shown there. **Less
-talking** spaces it out further and **Music only** turns it off; neither changes the
-station. Speech has its own row in the Mix, with a level and Mute, and muting it never
-moves the music on or holds it back.
+speaks at most once every few tracks, for no longer than the budget shown under
+Fine-tune…. **Less talking** spaces it out further and **Music only** turns it off; neither
+changes the station. Speech has its own row in Sound, with an off/on switch and a level,
+and turning it off never moves the music on or holds it back.
 
 The first link comes after the first track that ends on its own; skipping a track never
 makes room for one. A link that is not ready in time is left out, and the music carries
@@ -664,14 +678,15 @@ station plays music only and says so quietly.
 |---|---|
 | Space | Pause or resume the room, in Now and the mini player, whatever button has focus (not in a text field or on a slider) |
 | Enter, double-click | Enter the focused room (one click or Space only previews) |
-| Ctrl+1, Ctrl+2, Ctrl+3 | Rooms, Listen, Now |
+| Ctrl+1, Ctrl+2, Ctrl+3 | Rooms, Music, Now |
 | Ctrl+F | Search (or just start typing) |
 | Ctrl+L, Ctrl+V | Add a link |
 | Ctrl+M | Mini player |
 | Ctrl+Shift+P | Pop out the playing video (or the vista), or bring it back into the window |
 | Ctrl+, | Preferences |
 | Up, Down | Room volume in Now and the mini player |
-| Esc | Close a sheet, then go back where you came from: Now returns to Rooms or Listen, Listen to Now or Rooms; leaves "choose an ambience" |
+| M, A | In Sound: Music or Ambience off or on |
+| Esc | Close a sheet, then go back where you came from: Now returns to Rooms or Music, Music to Now or Rooms; leaves "choose an ambience" |
 | Ctrl+? | Show all shortcuts |
 
 ## Privacy

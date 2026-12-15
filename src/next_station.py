@@ -60,6 +60,25 @@ def value_for(key, label):
     raise ValueError('Unknown ' + str(key) + ' choice: ' + str(label))
 
 
+# Feel is the one mood the station page shows at rest (AMB criterion 12): the station's energy under plain words.
+# Steady is the station as it comes; the other mood rows, under Fine-tune, keep what they were set to.
+FEELS = ('Calm', 'Steady', 'Lively')
+_FEEL_ENERGY = {'Calm': 'Low', 'Steady': 'Any', 'Lively': 'High'}
+
+
+def feel(station):
+    """The Feel a station has: Calm, Steady or Lively."""
+    energy = _preferences(station).get('energy')
+    return next((name for name, value in _FEEL_ENERGY.items() if value == energy), 'Steady')
+
+
+def with_feel(station, name):
+    """A copy of the station with its Feel changed; only the energy is rewritten."""
+    result = dict(station or {})
+    result['preferences'] = dict(_preferences(station), energy=_FEEL_ENERGY[name])
+    return result
+
+
 def with_choice(station, key, label):
     """A copy of the station with one mood changed; only that key is rewritten."""
     result = dict(station or {})

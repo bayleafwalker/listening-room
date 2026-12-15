@@ -176,7 +176,8 @@ class ControlWindow(unittest.TestCase):
 
     # ---- E and N10 --------------------------------------------------------------------------------
 
-    def test_each_mix_row_pauses_resumes_and_stops_its_own_layer(self):
+    def test_each_sound_row_turns_its_own_layer_off_and_on(self):
+        # AMB criterion 13: one off/on control per row (the per-layer Pause and Stop folded into it).
         env = self.env
         env.start_station_room()
         env.service.execute('layer', {'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': 'rain-glass',
@@ -186,21 +187,22 @@ class ControlWindow(unittest.TestCase):
         window.open_mix()
         env.pump(.8)
         music, ambience = window.mix.rows['music'], window.mix.rows['atmosphere']
-        for row, word in ((music, 'music'), (ambience, 'ambience')):
-            self.assertTrue(row.playing.get_mapped() and row.halt.get_mapped(), word)
-            self.assertEqual(row.playing.get_tooltip_text(), 'Pause ' + word)
-            self.assertEqual(row.halt.get_tooltip_text(), 'Stop ' + word)
+        for row, word in ((music, 'Music'), (ambience, 'Ambience')):
+            self.assertTrue(row.switch.get_mapped() and row.switch.get_active(), word)
+            self.assertEqual(row.switch.get_tooltip_text(), word + ' off or on')
+            for gone in ('playing', 'halt', 'mute', 'stop_item'):
+                self.assertFalse(hasattr(row, gone), '%s row still has %s' % (word, gone))
         mark = len(env.log)
-        music.playing.emit('clicked')
+        music.switch.activate()
         env.settle(.8)
         self.assertEqual(env.commands(mark), [('layer', {'layer': 'music', 'action': 'pause'})])
         self.assertEqual(env.backend.state['music']['status'], 'Paused')
         self.assertEqual(env.backend.state['atmosphere']['status'], 'Playing')
-        self.assertEqual(music.playing.get_tooltip_text(), 'Play music')
+        self.assertFalse(music.switch.get_active())
         self.assertTrue(music.subtitle.has_css_class('accent'))
         self.assertIn('paused', music.subtitle.get_text())
         self.assertEqual(window.play.get_tooltip_text(), 'Pause the room', 'ambience still sounds')
-        # Room Pause then Play: the music paused on its own stays paused.
+        # Room Pause then Play: the music turned off on its own stays off.
         window.toggle_room()
         env.settle(.8)
         self.assertEqual(env.backend.state['atmosphere']['status'], 'Paused')
@@ -208,33 +210,44 @@ class ControlWindow(unittest.TestCase):
         env.settle(.8)
         self.assertEqual((env.backend.state['music']['status'], env.backend.state['atmosphere']['status']),
                          ('Paused', 'Playing'))
-        music.playing.emit('clicked')
+        mark = len(env.log)
+        music.switch.activate()
         env.settle(.8)
+        self.assertEqual(env.commands(mark), [('layer', {'layer': 'music', 'action': 'play'})], 'on resumes where it was')
         self.assertEqual(env.backend.state['music']['status'], 'Playing')
         mark = len(env.log)
-        ambience.halt.emit('clicked')
+        ambience.switch.activate()
         env.settle(.8)
-        self.assertEqual(env.commands(mark), [('layer', {'layer': 'atmosphere', 'action': 'stop'})])
+        self.assertEqual(env.commands(mark), [('layer', {'layer': 'atmosphere', 'action': 'pause'})])
         self.assertEqual(env.backend.state['music']['status'], 'Playing')
+        self.assertEqual(env.backend.state['atmosphere']['status'], 'Paused')
 
-    def test_no_overflow_menu_holds_a_single_item(self):
+    def test_no_sound_row_or_menu_offers_stop_or_mute(self):
         env = self.env
         env.start_station_room()
+        env.service.execute('layer', {'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': 'rain-glass',
+                                      'name': 'Rain on glass'})
+        env.settle(1.0)
         window = env.launch(page=None)
         window.open_mix()
         env.pump(.8)
         Gtk = env.Gtk
-        menus = [w for w in env.widgets(window) if isinstance(w, Gtk.MenuButton) and w.get_mapped()
+        menus = [w for w in env.widgets(window.mix) if isinstance(w, Gtk.MenuButton) and w.get_mapped()
                  and w.get_icon_name() == 'view-more-symbolic']
-        self.assertTrue(menus, 'the live radio Mix rows have no menu at all')
+        self.assertLessEqual(len(menus), 3, 'a row has at most one "more"')
+        words = []
+        for widget in env.widgets(window.mix):
+            if isinstance(widget, (Gtk.Button, Gtk.Switch, Gtk.MenuButton)) and widget.get_mapped():
+                words += [widget.get_tooltip_text() or '', getattr(widget, 'get_label', lambda: '')() or '']
         for menu in menus:
             menu.popup()
             env.pump(.3)
-            items = [w for w in env.widgets(menu.get_popover()) if isinstance(w, Gtk.Button) and w.get_mapped()]
+            words += [w.get_label() or '' for w in env.widgets(menu.get_popover()) if isinstance(w, Gtk.Button)]
             menu.popdown()
             env.pump(.1)
-            self.assertGreater(len(items), 1, [w.get_label() for w in items])
-            self.assertIn('Stop', [w.get_label() for w in items])
+        import re
+        self.assertFalse([text for text in words if re.search(r'(?i)\b(stop|mute|unmute)\b', text)], words)
+        self.assertIn('Remove ambience', words)         # the room without an ambience is still one press away, in "more"
 
 
 if __name__ == '__main__':

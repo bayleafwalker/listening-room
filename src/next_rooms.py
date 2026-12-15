@@ -393,7 +393,7 @@ class RoomsPage:
             self.cards.append(child)
         message = ''
         if not self.shown:
-            message = ('Nothing saved yet. Enter a room, set the mix you like, then choose Save as my room… from the menu.'
+            message = ('Nothing saved yet. Enter a room, set its sound as you like it, then choose Save as my room… from the menu.'
                        if self.mood == 'yours' else 'No rooms fit this mood right now.')
         self.empty.set_text(message)
         self.empty.set_visible(bool(message))

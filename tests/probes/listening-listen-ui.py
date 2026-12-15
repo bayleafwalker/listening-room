@@ -1,4 +1,4 @@
-"""Probe the Listen destination of the next window (--ui=next) with real GTK.
+"""Probe the Music destination of the next window (--ui=next) with real GTK.
 
 Uses the real session controller with the session test double, fixture
 providers for World Radio, the library and Twitch, and an isolated HOME, XDG
@@ -349,6 +349,23 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
     def station(name):
         return next(item for item in controller.stations() if item['name'] == name)
 
+    def scope(page, key):
+        """Show a scope by its key: a chip, or one of More sources."""
+        keys = [item for item, _title in page.scope_list]
+        if key in keys:
+            page.scopes.set_active(keys.index(key))
+        else:
+            page.more_sources.emit('clicked')
+            pump(.3)
+            assert page.source_items[key].get_mapped(), 'More sources does not offer %r' % key
+            page.source_items[key].emit('clicked')
+        pump(.2)
+        assert page.scope == key, (page.scope, key)
+
+    def fine_tune(page, on=True):
+        page.fine_button.set_active(on)
+        pump(.6)
+
     try:
         # ---------------------------------------------------------------- fixtures
         service.execute('station.save', {'station': LIBRARY_STATION})
@@ -376,9 +393,25 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         assert window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen'
         assert page.bar.get_visible(), 'the now-playing bar must show while a room is active'
         assert any(label.get_text() == 'Morning lift' for label in widgets(page.bar) if isinstance(label, Gtk.Label))
-        for required in ('All', 'Your stations', 'Radio', 'Library', 'Live channels', 'World radio'):
+        import next_listen
+        import next_listen_more
+        assert [title for _key, title in page.scope_list] == ['All', 'Stations', 'Library', 'Radio'], page.scope_list
+        for required in ('All', 'Stations', 'Library', 'Radio'):
             assert labels(page.scopes, required), 'missing scope %r' % required
-        for shelf in ('Your stations', 'Recently played', 'Radio', 'Library', 'Live channels'):
+        for gone in ('Your stations', 'Live channels', 'World radio', 'YouTube', 'Speakers', 'History', 'Played'):
+            assert not labels(page.scopes, gone), '%r must not be a scope chip' % gone
+        assert buttons(page.scopes.get_parent(), 'More sources') == [page.more_sources], \
+            'More sources must sit beside the scopes'
+        assert [title for _key, title in next_listen_more.MORE_SOURCES] == \
+            ['YouTube', 'Live channels', 'World radio', 'Speakers'], next_listen_more.MORE_SOURCES
+        page.more_sources.emit('clicked')
+        pump(.4)
+        for key, title in next_listen_more.MORE_SOURCES:
+            assert page.source_items[key].get_mapped() and page.source_items[key].get_label() == title, \
+                'More sources does not offer %r' % title
+        page.more_sources.popdown()
+        pump(.3)
+        for shelf in ('Stations', 'Recently played', 'Radio', 'Library', 'Live now'):
             assert labels(page.index_body, shelf), 'missing shelf %r; have %r' % (
                 shelf, sorted({t for t in texts(page.index_body) if len(t) < 40})[:40])
         expander = next((widget for widget in widgets(page.index_body)
@@ -388,8 +421,10 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         assert labels(page.index_body, 'lofigirl'), 'the live channel shelf did not load'
         assert buttons(page.index_body, 'Tune in'), 'station cards and rows need Tune in'
         assert buttons(page.index_body, 'New station'), 'New station is missing'
-        assert_vocabulary(window, 'Listen')
-        assert_layout(window, 'Listen 1200x800')
+        assert not labels(page.index_body, 'Your stations') and not buttons(page.index_body, 'History'), \
+            'the shelves still say Your stations or History'
+        assert_vocabulary(window, 'Music')
+        assert_layout(window, 'Music 1200x800')
         shot(window, '01-listen-shelves')
 
         # Recently played: Replay with captured tracks, Tune in without them.
@@ -398,9 +433,8 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         assert actions.get('Late reading') == 'replay', actions
         assert actions.get('Morning lift') == 'tune', actions
         mark = len(log)
-        for step in (lambda: page.scopes.set_active(1), lambda: page.scopes.set_active(0),
-                     lambda: page.scopes.set_active(5), lambda: page.scopes.set_active(0)):
-            step()
+        for key in ('stations', 'all', 'world', 'all', 'channels', 'youtube', 'speakers', 'all'):
+            scope(page, key)
             pump(.4)
         page.search.set_text('groove')
         pump(.9)
@@ -418,7 +452,8 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         assert_inert('searching All', mark)
 
         # The World radio scope searches off the GTK thread with fixture data.
-        page.scopes.set_active(5)
+        scope(page, 'world')
+        assert page.scopes.get_active() == Gtk.INVALID_LIST_POSITION, 'no chip is active under More sources'
         page.search.set_text('ambient')
         pump(1.6)
         world_texts = [text for text in texts(page.index_body)]
@@ -428,7 +463,7 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         assert_inert('searching World radio', mark)
 
         # A pasted public URL shows up as a link result.
-        page.scopes.set_active(0)
+        scope(page, 'all')
         page.search.set_text('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
         pump(1.2)
         assert labels(page.index_body, 'YouTube video'), [text for text in texts(page.index_body)][:20]
@@ -438,7 +473,7 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         # ---------------------------------------------------------------- row menu
         page.search.set_text('')
         pump(1.0)
-        page.scopes.set_active(2)
+        scope(page, 'radio')
         pump(.6)
         row = row_widget(window, 'SomaFM Groove Salad')
         assert row is not None, 'no radio row for the menu check'
@@ -468,7 +503,7 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         menu.popdown()
         pump(.4)
         assert_inert('opening a row menu', mark)
-        page.scopes.set_active(0)
+        scope(page, 'all')
         pump(.6)
 
         # ---------------------------------------------------------------- station detail
@@ -482,15 +517,59 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         assert card is not None, 'no station card for Late reading'
         card.emit('clicked')
         pump(.8)
-        shown = list(texts(page.station_holder))
-        for text in ('Mood', 'Energy', 'Familiarity', 'Voices', 'Over time', 'When it runs out',
-                     'If it can’t play, try', 'What it has learned', 'Show what’s up next',
+        # At rest the page shows Feel and Presenter; the mood in detail waits behind Fine-tune.
+        def mapped_texts(root):
+            found = []
+            for widget in widgets(root):
+                if not widget.get_mapped():
+                    continue
+                for getter in ('get_label', 'get_text', 'get_title', 'get_subtitle', 'get_tooltip_text'):
+                    value = getattr(widget, getter, lambda: None)()
+                    if isinstance(value, str) and value:
+                        found.append(value)
+            return found
+        shown = mapped_texts(page.station_holder)
+        for text in ('Feel', 'Calm', 'Steady', 'Lively', 'Presenter', 'Fine-tune…', 'What it has learned',
                      'Tune in', 'Play as ambience', 'Late reading', 'Library station'):
             assert any(text in value for value in shown), 'station detail is missing %r' % text
+        assert page.feel_group.get_mapped() and page.presenter_switch.get_mapped() and page.fine_button.get_mapped()
+        assert not page.fine_button.get_active() and not page.fine_tune.get_reveal_child(), \
+            'Fine-tune must be closed when a station opens'
+        for text in ('Mood', 'Energy', 'Familiarity', 'Voices', 'Range', 'Over time', 'When it runs out',
+                     'If it can’t play, try', 'Show what’s up next'):
+            assert text not in shown, 'station detail shows %r before Fine-tune' % text
+        assert not any(group.get_mapped() for group in page.mood_groups.values()), 'mood rows show before Fine-tune'
+        assert page.feel_group.get_active() == 0, 'a Low energy station must read Calm'
         assert_vocabulary(window, 'Station detail')
         assert_layout(window, 'Station detail 1200x800')
         shot(window, '05-station-detail')
         assert_inert('opening a station', mark)
+
+        # Feel saves automatically as the energy preference, with one toast and Undo.
+        assert not buttons(page.station_holder, 'Save'), 'station detail must not have a Save button'
+        mark = len(log)
+        page.feel_group.set_active(2)
+        settle(1.0)
+        saved = [entry for entry in log[mark:] if entry[0] == 'station.save']
+        assert saved and saved[-1][1]['station']['preferences']['energy'] == 'High', saved
+        assert not [entry for entry in mutating(mark) if entry[0] != 'station.save'], mutating(mark)
+        assert any('Feel: Lively' in text for text in texts(window.toasts)), list(texts(window.toasts))
+        press(window.toasts, 'Undo')
+        settle(1.0)
+        assert station('Late reading')['preferences']['energy'] == 'Low', 'Undo must restore the previous feel'
+        assert page.feel_group.get_active() == 0, 'Feel must follow the station after Undo'
+
+        # Fine-tune reveals what the page showed before, and opening it sends nothing.
+        mark = len(log)
+        fine_tune(page)
+        assert page.fine_tune.get_reveal_child() and page.fine_tune.get_child_revealed(), 'Fine-tune did not open'
+        shown = mapped_texts(page.station_holder)
+        for text in ('Mood', 'Energy', 'Familiarity', 'Voices', 'Range', 'Over time', 'When it runs out',
+                     'If it can’t play, try', 'What it has learned', 'Show what’s up next'):
+            assert any(text in value for value in shown), 'Fine-tune is missing %r' % text
+        assert all(group.get_mapped() for group in page.mood_groups.values()), 'mood rows missing under Fine-tune'
+        assert_layout(window, 'Station detail, fine-tuned 1200x800')
+        assert_inert('opening Fine-tune', mark)
 
         # Mood choices save automatically, with one toast and Undo, and no Save button.
         assert not buttons(page.station_holder, 'Save'), 'station detail must not have a Save button'
@@ -555,15 +634,22 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         mark = len(log)
         page.show_index()
         pump(.6)
-        press(page.index_body, 'History')
+        assert not page.fine_button.get_active() or page.stack.get_visible_child_name() != 'station'
+        press(page.index_body, 'Played')
         pump(.8)
+        assert page.stack.get_visible_child_name() == 'history', page.stack.get_visible_child_name()
+        assert labels(page.stack.get_visible_child(), 'Played'), 'the page is not headed Played'
+        assert not labels(page.stack.get_visible_child(), 'History'), 'the Played page still says History'
         history_texts = [text for text in texts(page.history_body)]
         assert any('Late reading' in text for text in history_texts), history_texts[:20]
         assert buttons(page.history_body, 'Replay') and buttons(page.history_body, 'Tune in'), history_texts[:20]
-        assert_vocabulary(window, 'History')
-        assert_layout(window, 'History 1200x800')
+        for text in ('Station runs', 'Bookmarks'):
+            assert any(text == value for value in texts(page.stack.get_visible_child())), 'Played is missing %r' % text
+        assert page.marks_body.get_mapped() and page.memory_box.get_mapped(), 'Played must hold the marks'
+        assert_vocabulary(window, 'Played')
+        assert_layout(window, 'Played 1200x800')
         shot(window, '09-history')
-        assert_inert('opening History', mark)
+        assert_inert('opening Played', mark)
         page.show_index()
         pump(.4)
 
@@ -681,7 +767,7 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
 
         # ---------------------------------------------------------------- Tune in is explicit
         mark = len(log)
-        page.scopes.set_active(2)
+        scope(page, 'radio')
         pump(.6)
         tune = None
         row = row_widget(window, 'SomaFM Groove Salad')
@@ -695,7 +781,7 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         assert sent and sent[0][0] in ('music', 'station.start'), sent
         assert controller.active, 'Tune in must start the room'
         page.show_index()
-        page.scopes.set_active(0)
+        scope(page, 'all')
         pump(.6)
 
         # ---------------------------------------------------------------- 800 px
@@ -704,22 +790,25 @@ with tempfile.TemporaryDirectory(prefix='listening-listen-') as folder:
         window = launch(800, 700)
         page = window.listen
         assert page.bar.get_visible()
-        assert_layout(window, 'Listen 800x700')
-        assert_vocabulary(window, 'Listen 800')
+        assert page.more_sources.get_mapped(), 'More sources must stay at 800 px'
+        assert_layout(window, 'Music 800x700')
+        assert_vocabulary(window, 'Music 800')
         shot(window, '11-listen-800')
         page.show_station(station('Late reading'))
         pump(.8)
         assert_layout(window, 'Station detail 800x700')
         shot(window, '12-station-800')
+        fine_tune(page)
+        assert_layout(window, 'Station detail, fine-tuned 800x700')
         page.show_history()
         pump(.6)
-        assert_layout(window, 'History 800x700')
+        assert_layout(window, 'Played 800x700')
         page.show_index()
         pump(.4)
         window.close()
         pump(.3)
-        print('PASS: Listen shelves and scopes, inert search, link results and sheet, launch URI, station'
-              ' autosave and Undo, fallbacks, history, New station, keyboard, accessibility, 800 px')
+        print('PASS: Music shelves, scopes and More sources, inert search, link results and sheet, launch URI, station'
+              ' Feel, Fine-tune, autosave and Undo, fallbacks, Played, New station, keyboard, accessibility, 800 px')
     finally:
         for item in reversed(patches):
             item.stop()

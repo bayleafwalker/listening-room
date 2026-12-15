@@ -86,10 +86,14 @@ with env:
           len(next_window.shortcuts_for('win.')) == 6, bad)
     triggers = [c for c in window.observe_controllers() if isinstance(c, Gtk.ShortcutController)]
     count = sum(c.get_n_items() for c in triggers)
-    check('S4 the Listen shortcuts are installed from the table (3)', count >= 3, count)
+    check('S4 the Music shortcuts are installed from the table (3)', count >= 3, count)
     titles = [(p, [r[2] for r in items]) for p, items in next_window.SHORTCUT_PAGES]
-    check('S5 pages follow the app (General, Rooms, Now, Listen) and Rooms lists the card options key',
-          [p for p, _ in titles] == ['General', 'Rooms', 'Now', 'Listen'] and any('options' in t for t in titles[1][1]), titles)
+    check('S5 pages follow the app (General, Rooms, Now, Sound, Music) and Rooms lists the card options key',
+          [p for p, _ in titles] == ['General', 'Rooms', 'Now', 'Sound', 'Music'] and any('options' in t for t in titles[1][1]), titles)
+    words = [t for _p, rows in titles for t in rows]
+    check('S5b no shortcut says Listen or Mix: Ctrl+2 is Music, and the Sound keys say "in Sound"',
+          not any('Listen' in t or 'Mix' in t for t in words) and 'Music' in titles[0][1]
+          and all(t.endswith('in Sound') for t in titles[3][1]), words)
     pages = [(p, len(i)) for p, i in next_window.SHORTCUT_PAGES]
     check('S2 the table has pages and every SHORTCUTS entry comes from it', len(next_window.SHORTCUTS) == sum(n for _p, n in pages), pages)
     if dialog is not None:
@@ -182,7 +186,7 @@ with env:
     window.close()
     pump(.4)
 
-    # ---- Listen at 560-700 px: the chips never ellipsize
+    # ---- Music at 560-700 px: the chips and More sources never ellipsize
     env.start_station_room()
     for width in (560, 600, 640, 700):
         window = env.launch(width=width, height=800, page='listen')
@@ -190,10 +194,10 @@ with env:
         window.listen.fit_scope_chips()
         pump(.4)
         listen = window.listen
-        ellipsized = [w.get_text() for root in (listen.index_body, listen.scopes, getattr(listen, 'more_scopes', None))
-                      if root is not None for w in env.widgets(root) if isinstance(w, Gtk.Label) and w.get_mapped()
+        ellipsized = [w.get_text() for root in (listen.index_body, listen.scopes, listen.more_sources)
+                      for w in env.widgets(root) if isinstance(w, Gtk.Label) and w.get_mapped()
                       and not w.get_wrap() and bounds(w, window) and 0 <= bounds(w, window)[1] < 800 and w.get_text() and w.get_layout().is_ellipsized()]
-        check('L1 at %d px no Listen label is ellipsized (%r)' % (width, ellipsized[:4]), not ellipsized, ellipsized)
+        check('L1 at %d px no Music label is ellipsized (%r)' % (width, ellipsized[:4]), not ellipsized, ellipsized)
         shot(window, 'listen-%d' % width)
         window.close()
         pump(.4)

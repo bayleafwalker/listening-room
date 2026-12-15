@@ -80,7 +80,7 @@ def main():
             window.close()
             env.pump(.4)
 
-        # A room named after what plays: the station is called what the stream calls itself.
+        # A station called what the stream calls itself: the room keeps a name of its own, and Now says each once.
         named = dict(o6_env.RADIO_STATION, name='SomaFM Groove Salad')
         env.service.execute('station.save', {'station': named})
         same = next(s for s in env.controller.stations() if s['name'] == 'SomaFM Groove Salad')
@@ -92,8 +92,13 @@ def main():
         shown = [window.room_name.get_text(), window.now_line.get_text(),
                  window.now_detail.get_text() if window.now_detail.get_visible() else '']
         name = shown[0]
+        rooms = [room['name'] for room in window.catalogue]
+        check('a room started from a station has a room name of its own, not the station\'s (%r)' % name,
+              name in rooms and name != 'SomaFM Groove Salad', (name, (env.controller.active or {}).get('room_id')))
         repeats = sum(1 for text in shown if name and name.casefold() in text.casefold())
         check('Now says the room name once (%r)' % (shown,), repeats == 1, shown)
+        said = sum(1 for text in shown[1:] if 'somafm groove salad' in text.casefold())
+        check('Now says what plays once, on the line under the room name (%r)' % (shown,), said == 1, shown)
         env.shot(window, 'ux-named-after-station')
 
         # Undo of a default placement change says it is an undo.

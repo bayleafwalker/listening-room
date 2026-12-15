@@ -152,6 +152,11 @@ window.next button.mini-return:focus:focus-visible
 .next .scene-fallback { background: #0b0c0f; }
 .next .room-name { font-family: "Newsreader", "Source Serif 4", "Noto Serif", Georgia, serif; font-size: 64px; font-weight: 400; color: #ffffff; }
 .next.compact .room-name { font-size: 40px; }
+.next.ambient .room-name { font-size: 30px; color: rgba(255,255,255,.8);
+  transition: font-size 700ms ease-in-out, color 700ms ease-in-out; }
+.next.ambient.compact .room-name { font-size: 24px; }
+.next.ambient .scrim-top { opacity: 0; transition: opacity 900ms ease-in-out; }
+.next.ambient .scrim-bottom { opacity: .55; transition: opacity 900ms ease-in-out; }
 .next .now-line { font-size: 18px; color: rgba(255,255,255,.94); }
 .next .now-detail { font-size: 18px; color: rgba(255,255,255,.76); }
 .next .source-chip { background: rgba(255,255,255,.16); color: #ffffff; border-radius: 12px; padding: 2px 10px; font-weight: 600; font-size: 12px; }

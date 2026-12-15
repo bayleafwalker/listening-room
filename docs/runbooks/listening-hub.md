@@ -87,10 +87,10 @@ its own authored artwork, matching preview, subtle offline loop and accent.
 **Still artwork** opens the full plate without motion when entering a room.
 It does not change an already open window. Wizarding Valley pairs the original
 valley artwork with Radio Rivendell; its fantasy programming can become dramatic.
-The gentler YouTube Music discovery option is under Listen. The visual/audio
+The gentler YouTube Music discovery option is under Music. The visual/audio
 plan and asset provenance are in [the room visual plan](../plans/listening-room-visuals.md).
 All eight built-in rooms now start their audio directly, including YleX in
-Finnish discoveries. Browser discovery links in Listen still open their own player. If sound starts but its view fails,
+Finnish discoveries. Browser discovery links in Music still open their own player. If sound starts but its view fails,
 the message describes that partial result and keeps the audio controls available.
 
 **Quiet** pauses owned radio/video, the silent view, and the explicitly selected
@@ -98,7 +98,7 @@ app. It does not adopt a new browser that appears while the action is queued.
 **Stop room** stops only the hub's own players. The compact player strip keeps
 source volume and transport available; **Mixer** expands system audio controls.
 
-The **Listen**, **Views**, and **Scenes & settings** tabs remain available.
+The **Music**, **Views**, and **Scenes & settings** tabs remain available.
 **Ctrl+1/2/3** switches tabs, **Ctrl+F** finds sources, **Ctrl+L** focuses the
 video URL, **Ctrl+4** returns to Rooms, and **Ctrl+W** closes the control window
 without stopping playback. A native `preview-room` action accepts a recipe ID
@@ -233,7 +233,7 @@ Final loops use 1440×810, 24 fps and a 20-second
 period; full-resolution still artwork remains available. Scene configuration and
 reviews are versioned; rendered candidates are local build output.
 
-YleX, Yle Klassinen and Radio Dismuke now use direct streams. The Listen list
+YleX, Yle Klassinen and Radio Dismuke now use direct streams. The Music list
 keeps a separate **Website** action for radio sources. Playback failures never
 launch a browser automatically. [Source evidence](listening-direct-sources.md)
 records current endpoints and verification limits.
@@ -244,7 +244,7 @@ records current endpoints and verification limits.
 World Radio is inside the native room (Ctrl+5). Combine country, language,
 genre and name filters, or choose Surprise me to preview a station. Search
 never starts sound. Play sends the selected station to the existing radio
-player; its star saves a favorite in Listen. The directory is community
+player; its star saves a favorite in Music. The directory is community
 maintained and a listed endpoint can fail or have inaccurate metadata.
 Radio Garden remains an optional globe link.
 

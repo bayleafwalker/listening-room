@@ -622,6 +622,125 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(path.is_file())
 
 
+    # ---- AMB criteria 3-5, 8 and 9: music with no room on plays in a real room, and Keep it going ----
+
+    def track(self, identity='track1', name='First track'):
+        return {'provider': 'jellyfin', 'id': identity, 'type': 'Audio', 'name': name}
+
+    def play_track(self):
+        track = self.track()
+        self.controller.enter({'music': {'reference': track, 'source_id': 'jellyfin-track1', 'name': 'First track',
+                                         'queue': [track], 'queue_index': 0}})
+        self.settle()
+        return track
+
+    def test_music_with_no_room_on_plays_in_the_room_for_the_hour_with_its_name_and_scene(self):
+        with mock.patch.object(sessions.room_arrival, 'propose', return_value={'room': 'north'}):
+            self.play_track()
+        active = self.controller.snapshot()['active']
+        self.assertEqual((active['name'], active['room_id']), ('Northern quiet', 'north'))
+        self.assertEqual((active['picture']['preset_id'], active['picture']['enabled']), ('room-north', True))
+        self.assertEqual(active['atmosphere']['kind'], 'none', 'no ambience that was not asked for')
+        self.assertEqual(active['music']['reference']['id'], 'track1')
+        self.assertIn('start_picture', [call[0] for call in self.backend.calls])
+
+    def test_a_room_for_the_hour_that_is_not_offered_falls_back_to_a_room_with_a_scene(self):
+        with mock.patch.object(sessions.room_arrival, 'propose', return_value={'room': 'not-in-season'}):
+            self.play_track()
+        self.assertEqual(self.controller.active['name'], 'Midnight library')
+
+    def test_music_with_no_room_on_joins_the_last_room_when_it_was_a_real_one(self):
+        self.enter('north', with_view=True)
+        self.controller.dispatch('leave', {'fade_seconds': 0})
+        self.settle()
+        self.assertIsNone(self.controller.active)
+        with mock.patch.object(sessions.room_arrival, 'propose', return_value={'room': 'library'}):
+            self.play_track()
+        self.assertEqual(self.controller.active['name'], 'Northern quiet')
+        self.assertEqual(self.controller.active['picture']['preset_id'], 'room-north')
+
+    def test_a_last_room_without_a_name_or_a_scene_is_not_joined(self):
+        self.controller.last_session = {'id': 'custom', 'room_id': None, 'name': 'Your listening room',
+                                        'music': {'source_id': 'piano'}, 'picture': {'enabled': False}}
+        with mock.patch.object(sessions.room_arrival, 'propose', return_value={'room': 'north'}):
+            self.play_track()
+        self.assertEqual(self.controller.active['name'], 'Northern quiet')
+
+    def test_music_with_no_room_on_that_fails_leaves_no_room_on(self):
+        self.backend.fail_music = True
+        with mock.patch.object(sessions.room_arrival, 'propose', return_value={'room': 'north'}):
+            self.play_track()
+        snapshot = self.controller.snapshot()
+        self.assertIsNone(snapshot['active'])
+        self.assertEqual(snapshot['entry']['state'], 'failed')
+        self.assertNotIn('start_picture', [call[0] for call in self.backend.calls])
+
+    def test_no_room_is_called_your_listening_room(self):
+        self.assertEqual(sessions.room_name({'name': 'Your listening room', 'room_id': 'north'}), 'Northern quiet')
+        self.assertEqual(sessions.room_name({'name': '', 'picture': {'preset_id': 'room-library'}}), 'Midnight library')
+        self.assertEqual(sessions.room_name({'name': 'Your listening room'}), 'The quiet room')
+        self.assertEqual(sessions.room_name({'name': 'Rainy reading', 'room_id': 'north'}), 'Rainy reading')
+        Path(self.tmp.name, 'room-variants.json').write_text(json.dumps(
+            [{'id': 'variant-old', 'room_id': 'north', 'name': 'Your listening room', 'music': {'source_id': 'ambient'}}]))
+        self.assertEqual([v['name'] for v in self.controller.variants()], ['Northern quiet'])
+        Path(self.tmp.name, 'session.json').write_text(json.dumps(
+            {'version': 1, 'last_session': {'id': 'custom', 'name': 'Your listening room', 'music': {'source_id': 'piano'},
+                                            'picture': {'preset_id': 'room-library', 'enabled': True}}}))
+        reopened = sessions.Controller(self.backend, self.tmp.name)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.snapshot()['last_session']['name'], 'Midnight library')
+
+    def test_keep_it_going_goes_on_with_related_music_after_the_end_and_saves_nothing(self):
+        track = self.play_track()
+        related = self.track('track9', 'Related track')
+        starts = lambda: [call[1] for call in self.backend.calls if call[0] == 'start_music']
+        before = starts()
+        with mock.patch.object(sessions.Controller, '_station_continuation', staticmethod(lambda *_a: [related])):
+            self.controller.dispatch('keep_going', {})
+            self.assertEqual(starts(), before, 'Keep it going interrupted what plays')
+            snapshot = self.controller.snapshot()
+            self.assertTrue(sessions.station_engine.is_run(snapshot['station']['definition']))
+            self.assertEqual(snapshot['stations'], [])
+            self.backend.state['music']['status'] = 'Paused'
+            self.backend.media = {'eof_reached': True, 'seekable': True, 'position': 100, 'duration': 100}
+            deadline = time.monotonic() + 5
+            while starts() == before and time.monotonic() < deadline:
+                self.controller.refresh()
+                self.controller.more_worker.submit(lambda: None).result(timeout=3)
+                self.controller.worker.submit(lambda: None).result(timeout=3)
+                time.sleep(.05)
+        self.assertEqual(starts()[-1], 'jellyfin-track9')
+        self.assertEqual(self.backend.state['music']['status'], 'Playing')
+        self.assertEqual(self.controller.stations(), [], 'Keep it going saved a station')
+        self.assertEqual(self.controller.dispatch('keep_going', {})['message'], 'The music already keeps going')
+        self.assertNotEqual(track['id'], self.controller.active['music']['reference']['id'])
+
+    def test_finite_music_that_ends_unanswered_stays_ended_and_keep_it_going_then_goes_on(self):
+        self.play_track()
+        related = self.track('track9', 'Related track')
+        starts = lambda: [call[1] for call in self.backend.calls if call[0] == 'start_music']
+        before = starts()
+        self.backend.state['music']['status'] = 'Paused'
+        self.backend.media = {'eof_reached': True, 'seekable': True, 'position': 100, 'duration': 100}
+        self.controller.refresh()
+        self.settle()
+        self.assertEqual(starts(), before, 'an unanswered end started something by itself')
+        with mock.patch.object(sessions.Controller, '_station_continuation', staticmethod(lambda *_a: [related])):
+            self.controller.dispatch('keep_going', {})
+            deadline = time.monotonic() + 5
+            while starts() == before and time.monotonic() < deadline:
+                self.controller.refresh()
+                self.controller.more_worker.submit(lambda: None).result(timeout=3)
+                self.controller.worker.submit(lambda: None).result(timeout=3)
+                time.sleep(.05)
+        self.assertEqual(starts()[-1], 'jellyfin-track9')
+
+    def test_keep_it_going_is_for_library_music_only(self):
+        self.enter()
+        with self.assertRaisesRegex(sessions.SessionError, 'Only library music'):
+            self.controller.dispatch('keep_going', {})
+
+
 class MprisTests(unittest.TestCase):
     def test_live_radio_never_advertises_skip_or_seek_even_if_decoder_seekable(self):
         values = session_service.mpris_values({'layers': {'music': {'status': 'Playing', 'source_id': 'piano', 'volume': 30}},

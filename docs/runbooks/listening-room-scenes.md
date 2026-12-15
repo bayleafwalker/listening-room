@@ -70,7 +70,7 @@ The room id is one of `midnight-library`, `night-drive`, `northern-quiet`,
 `wizard-valley` or `long-chant`.
 
 Or add a local room after the built-in nine. The name is yours and the source
-must already be in Listen:
+must already be in Music:
 
 ```sh
 listening-roomctl scene-import RELEASE --master MASTER \
@@ -78,7 +78,7 @@ listening-roomctl scene-import RELEASE --master MASTER \
 ```
 
 The local room then behaves like any other: preview is silent and inert, Enter
-starts its sound, Now shows the loop, and Mix and timer work.
+starts its sound, Now shows the loop, and Sound and timer work.
 
 ## Check, re-import and remove
 
