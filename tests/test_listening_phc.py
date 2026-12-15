@@ -216,5 +216,49 @@ class PhoneStreamClosed(unittest.TestCase):
         self.assertIsNone(stream.timer)
 
 
+class PhoneStreamRecovery(unittest.TestCase):
+    """A temporary service outage hides controls, but a later successful poll restores the phone stream."""
+
+    def test_controls_and_track_return_after_the_service_recovers(self):
+        import next_phone
+
+        stream = next_phone.PhoneStream.__new__(next_phone.PhoneStream)
+        stream.window = types.SimpleNamespace(closed=False)
+        stream.name, stream.status, stream.read_at, stream.on_air = 'Evening station', None, 0., True
+        stream.timer = stream.polling = stream.hide_timer = None
+        stream.generation = 4
+        stream.headline = types.SimpleNamespace(set_text=lambda text: rendered.append(('headline', text)))
+        stream.detail = types.SimpleNamespace(set_text=lambda text: rendered.append(('detail', text)),
+                                              set_visible=lambda visible: rendered.append(('detail-visible', visible)))
+        stream.box = types.SimpleNamespace(set_visible=lambda visible: rendered.append(('box-visible', visible)))
+        stream.next = types.SimpleNamespace(set_visible=lambda visible: rendered.append(('next-visible', visible)),
+                                            set_sensitive=lambda enabled: rendered.append(('next-enabled', enabled)),
+                                            set_tooltip_text=lambda text: None)
+        stream.stop = types.SimpleNamespace(set_visible=lambda visible: rendered.append(('stop-visible', visible)),
+                                            set_sensitive=lambda enabled: rendered.append(('stop-enabled', enabled)),
+                                            set_tooltip_text=lambda text: None)
+        stream.back = types.SimpleNamespace(set_visible=lambda visible: rendered.append(('back-visible', visible)),
+                                            set_sensitive=lambda enabled: rendered.append(('back-enabled', enabled)))
+        schedules, rendered = [], []
+        stream.schedule = schedules.append
+
+        stream.unreachable(4, desktop_link.Unreachable('offline'))
+        self.assertTrue(stream.on_air, 'a lost status poll does not end the handoff')
+        self.assertEqual(schedules, [next_phone.UNREACHABLE_POLL_SECONDS])
+        self.assertIn(('next-visible', False), rendered)
+
+        recovered = {'station': 'Evening station', 'title': 'First light', 'artist': 'Fixture Ensemble',
+                     'listeners': 2, 'playing': True}
+        stream.read(4, {'available': True, 'status': recovered})
+
+        self.assertEqual(stream.status, recovered)
+        self.assertTrue(stream.on_air)
+        self.assertEqual(schedules, [next_phone.UNREACHABLE_POLL_SECONDS, next_phone.POLL_SECONDS])
+        self.assertIn(('next-visible', True), rendered)
+        self.assertIn(('stop-visible', True), rendered)
+        self.assertIn(('headline', 'Playing on phone · Evening station'), rendered)
+        self.assertIn(('detail', 'First light · Fixture Ensemble · 2 listening'), rendered)
+
+
 if __name__ == '__main__':
     unittest.main()
