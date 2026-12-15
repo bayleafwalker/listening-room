@@ -122,41 +122,22 @@ class PhoneServiceTemplates(unittest.TestCase):
 
 
 class ChristmasEveSubtitle(unittest.TestCase):
-    """XMAS criterion 37: on 24 December "Joulurauha at noon" before 12:00; the Declaration line only from 12:00 to
-    12:30, only while Radio Suomi plays and only when Yle's schedule for the year confirms the channel; the default
-    subtitle otherwise and on every other day."""
+    """XMAS criterion 37: on 24 December "Joulurauha at noon" before 12:00, and the default subtitle otherwise and
+    on every other day. (The Declaration line is not built.)"""
     DEFAULT = 'Christmas Eve in a Finnish farmhouse'
-    DECLARATION = 'Joulurauhan julistus · Turku'
 
-    def subtitle(self, moment, playing=None, confirmed=None):
-        recipe = room_catalogue.known('jouluaatto')
-        if confirmed is not None:
-            recipe = dict(recipe, timed=tuple(dict(change, confirmed=confirmed) if 'confirmed' in change else change
-                                              for change in recipe['timed']))
+    def subtitle(self, moment):
         with mock.patch.dict(os.environ, {'LISTENING_HOURS_AT': moment + '+02:00 Europe/Helsinki'}):
-            return room_catalogue.subtitle_at(recipe, room_catalogue.room_hours.local_now(), playing)
+            return room_catalogue.subtitle_at(room_catalogue.known('jouluaatto'), room_catalogue.room_hours.local_now())
 
     def test_before_noon_on_christmas_eve(self):
         for moment in ('2026-12-24T00:00:00', '2026-12-24T09:30:00', '2026-12-24T11:59:59'):
             self.assertEqual(self.subtitle(moment), 'Joulurauha at noon', moment)
-            self.assertEqual(self.subtitle(moment, 'yle-radio-suomi', (2026,)), 'Joulurauha at noon', moment)
 
     def test_the_default_otherwise_and_on_every_other_day(self):
         for moment in ('2026-12-24T12:00:00', '2026-12-24T12:15:00', '2026-12-24T12:30:00', '2026-12-24T18:00:00',
                        '2026-12-23T09:00:00', '2026-12-25T09:00:00', '2026-12-25T12:10:00', '2027-01-06T09:00:00'):
             self.assertEqual(self.subtitle(moment), self.DEFAULT, moment)
-
-    def test_the_declaration_line_needs_the_half_hour_radio_suomi_and_the_confirmed_schedule(self):
-        for moment in ('2026-12-24T12:00:00', '2026-12-24T12:29:59'):
-            self.assertEqual(self.subtitle(moment, 'yle-radio-suomi', (2026,)), self.DECLARATION, moment)
-            self.assertEqual(self.subtitle(moment, 'yle-klassinen', (2026,)), self.DEFAULT, 'another source plays')
-            self.assertEqual(self.subtitle(moment, None, (2026,)), self.DEFAULT, 'nothing plays')
-            self.assertEqual(self.subtitle(moment, 'yle-radio-suomi', (2027,)), self.DEFAULT, 'another year confirmed')
-        for moment in ('2026-12-24T12:30:00', '2026-12-25T12:10:00'):
-            self.assertEqual(self.subtitle(moment, 'yle-radio-suomi', (2026,)), self.DEFAULT, moment)
-
-    def test_the_2026_schedule_is_not_confirmed_so_the_line_stays_off(self):
-        self.assertEqual(self.subtitle('2026-12-24T12:10:00', 'yle-radio-suomi'), self.DEFAULT)
 
     def test_rooms_and_the_generation_follow_the_clock(self):
         import room_session
@@ -172,12 +153,6 @@ class ChristmasEveSubtitle(unittest.TestCase):
         self.assertEqual((morning[0], noon[0], christmas[0]), ('Joulurauha at noon', self.DEFAULT, self.DEFAULT))
         self.assertNotEqual(morning[1], noon[1], 'an open window reloads Rooms at noon')
         self.assertEqual(noon[1], christmas[1])
-
-    def test_what_plays_is_read_from_a_snapshot(self):
-        playing = {'active': {'music': {'source_id': 'yle-radio-suomi'}}, 'layers': {'music': {'status': 'Playing'}}}
-        self.assertEqual(room_catalogue.playing_source(playing), 'yle-radio-suomi')
-        self.assertIsNone(room_catalogue.playing_source(dict(playing, layers={'music': {'status': 'Paused'}})))
-        self.assertIsNone(room_catalogue.playing_source({}))
 
 
 class MalformedSeasons(unittest.TestCase):

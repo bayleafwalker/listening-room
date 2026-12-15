@@ -596,14 +596,13 @@ def _suggested_atmosphere(identity):
     return {'kind': 'none', 'volume': 20, 'muted': False, 'window_open': 35}
 
 
-def _config_generation(playing=None):
+def _config_generation():
     """Changes when a library connection or a radio favourite is saved, or when the clock changes the seasonal
-    rooms (which are offered, what each plays, which is featured, a subtitle for the hour; `playing` is the source
-    that plays now, which such a subtitle may ask for), so windows reload them.
+    rooms (which are offered, what each plays, which is featured, a subtitle for the hour), so windows reload them.
 
     Only stats the two files (mtime, size, inode); it never reads them. The seasonal part reads only the recipes
     and the clock (room_catalogue.seasonal_state)."""
-    parts = [','.join(room_catalogue.seasonal_state(playing=playing))]
+    parts = [','.join(room_catalogue.seasonal_state())]
     for path in (Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'listening-hub' / 'connections.json',
                  hub.STATE / 'favorites.json'):
         try:
@@ -1291,8 +1290,7 @@ class Controller:
                           'station_learned': {key: bool(value.get('liked_artists') or value.get('disliked'))
                                               for key, value in self.station_memory.items() if isinstance(value, dict)},
                           'presenter': self.presenter.snapshot(active_station, ready=bool(self.presenter_slot and self.presenter_slot['state'] == 'ready')),
-                          'config_generation': _config_generation(room_catalogue.playing_source(
-                              {'active': self.active, 'layers': self.live})),
+                          'config_generation': _config_generation(),
                           'accessibility': self._accessibility(),
                           'station': ({'definition': self.program.station, 'upcoming': ([self.program.override] if self.program.override else []) + self.program.queue,
                                        'recent': self.program.recent,
