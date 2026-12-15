@@ -5,6 +5,23 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- On 24 December, Jouluaatto's subtitle reads *Joulurauha at noon* until 12:00, and an open window changes it at
+  noon without a restart. The line for the Declaration of Christmas Peace (*Joulurauhan julistus · Turku*, 12:00 to
+  12:30, only while Yle Radio Suomi plays) is built but stays off until Yle's schedule for the year is confirmed
+  (`confirmed` in the room's recipe).
+
+### Fixed
+- Moving picture off and reduced motion still the weather on a slow renderer too. Where a frame took longer to
+  paint than the frame interval, a moving scene kept the window from ever reading the session's answers, so the
+  setting (and anything else the session said) did not arrive while the weather ran. Answers from the session and
+  from workers now run before the window paints.
+- A phone station no longer counts a track it could not fetch or decode as aired: the continuation starts from the
+  last track that played, the failed track is not part of the no-repeat window, and it is not asked for again.
+- The popped-out video window takes Ctrl+Shift+P from the one shortcut table instead of naming the key itself.
+- The embedded-video suite waits for the window's player to announce itself before the session uses it; on a busy
+  machine the start could take the standalone path and time out.
+
 ## [2.16.0] - 2026-12-15
 
 ### Added
