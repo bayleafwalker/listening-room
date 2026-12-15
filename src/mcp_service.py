@@ -100,6 +100,7 @@ HELLO_TIMEOUT = 10
 STATUS_KEYS = ('available', 'room', 'room_id', 'playing', 'music', 'atmosphere', 'title', 'station')
 PAUSE_SECONDS = 600           # a listener that reads nothing for this long (a paused player) is disconnected
 LIVE_SECONDS = 2              # how often a listener's token is checked again while it streams
+PAIR_ASKS = 30                # pairings one address may ask for in a minute (each one writes the state directory)
 STREAM_PATH = re.compile(r'/stream/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/(full|music)\.mp3')
 # Beside a station's streams: its page, the page's state and the room's still (phone_page.py).
 PAGE_PATH = re.compile(r'/stream/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/(|%s|%s)'
@@ -949,6 +950,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         name = self.pair_body(raw, 'name', mcp_store.PAIR_NAME)
         if name is None:
             return
+        wait = self.server.pair_asks.take(str(self.client() or ''))
+        if wait:
+            return self.reply(429, {'error': 'too many pairings were asked from this address; try again in a minute'},
+                              [('Retry-After', str(wait))])
         try:
             asked = self.server.store.ask_pairing(name, str(self.client() or ''))
         except StoreError:
@@ -1418,6 +1423,7 @@ class Server(http.server.ThreadingHTTPServer):
         if public:
             self.catalogues = {resource.name: {name: tool for name, tool in TOOLS.items() if tool.grant in resource.grants}
                                for resource in public.resources.values()}
+        self.pair_asks = mcp_public.Budget(PAIR_ASKS)
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.deadlines, self.deadlines_lock = {}, threading.Lock()
         super().__init__((host, port), PublicHandler if public else Handler)

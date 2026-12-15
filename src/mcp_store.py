@@ -296,14 +296,22 @@ class Store:
         if not isinstance(secret, str) or not secret:
             return None
         wanted = digest(secret)
-        with self._write('pairings.json', {}) as pairings:
+
+        def found(pairings):
             self._current(pairings, time.time())
-            code = next((code for code, entry in pairings.items()
+            return next((code for code, entry in pairings.items()
                          if hmac.compare_digest(str(entry.get('sha256', '')), wanted)), None)
-            if code is None:
-                return None
-            if not pairings[code].get('approved'):
-                return 'pending'
+        # A desktop asks every few seconds while it waits: those questions read, and write nothing.
+        waiting = self._load('pairings.json', {})
+        code = found(waiting)
+        if code is None:
+            return None
+        if not waiting[code].get('approved'):
+            return 'pending'
+        with self._write('pairings.json', {}) as pairings:
+            code = found(pairings)
+            if code is None or not pairings[code].get('approved'):
+                return None                     # another claim took it in between
             session = pairings.pop(code)['session']
         name, token = self._pair_name(session), secrets.token_urlsafe(32)
         with self._write('tokens.json', {}) as tokens:

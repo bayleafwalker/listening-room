@@ -393,7 +393,6 @@ class PreferencesDialog(Adw.PreferencesDialog):
             return
         self.closed = True
         self.cancel.set()
-        self.pairing.close()
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = None

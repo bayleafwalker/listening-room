@@ -53,8 +53,11 @@ class PairingGroup:
             self.group.add(row)
         self.waiting = None         # {'service', 'pairing', 'deadline'} while a code waits for its approval
         self.timer, self.asking, self.generation = None, False, 0
+        self.verified = False
         self.show()
-        self.verify()
+        # The service is asked whether it still accepts this desktop when the group comes into view, once.
+        self.group.connect('map', lambda *_: self.verify())
+        dialog.connect('closed', lambda *_: self.close())
 
     @staticmethod
     def action_row(title, label, callback, subtitle=None, suggested=False):
@@ -90,8 +93,9 @@ class PairingGroup:
     def verify(self):
         """Ask the service once whether it still accepts this desktop; when it does not, offer to pair again."""
         paired = desktop_link.pairing()
-        if paired is None:
+        if paired is None or self.verified or self.dialog.closed:
             return
+        self.verified = True
         generation = self.generation
 
         def answered(accepted):
