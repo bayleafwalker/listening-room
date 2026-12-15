@@ -264,7 +264,7 @@ class WindowLayerTests(unittest.TestCase):
             def start(self):
                 self.target()
         with patch.object(next_hours.threading, 'Thread', Now), \
-                patch.object(next_hours.GLib, 'idle_add', lambda fn, *args: fn(*args)):
+                patch.object(next_hours.GLib, 'idle_add', lambda fn, *args, priority=None: fn(*args)):   # via call_on_main
             layer._build(view_id)
 
     def test_a_failing_build_still_answers_and_frees_the_view(self):

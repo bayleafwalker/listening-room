@@ -15,7 +15,7 @@ import living_light
 import next_model
 import poster_cards
 import scene_shedding
-from next_async import call_on_main, pool, run_async
+from next_async import pool, run_async
 
 TEXTURE_LIMIT = 64          # decoded images kept; the least recently shown goes first
 _TEXTURES = collections.OrderedDict()
@@ -1534,7 +1534,7 @@ class Scene(Gtk.Overlay):
                 zones = living_light.load_zones(assets)
             except Exception:   # noqa: BLE001 - a broken still means no zones, never a crash
                 zones = None
-            call_on_main(lambda zones: Scene._zones_built(ref, key, zones), zones)
+            GLib.idle_add(Scene._zones_built, ref, key, zones)
         threading.Thread(target=build, name='living-light-zones', daemon=True).start()
 
     @staticmethod
