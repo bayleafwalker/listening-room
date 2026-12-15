@@ -162,7 +162,7 @@ class ContinuationWords(unittest.TestCase):
     def stream(self, verify):
         import station_stream
         fake = types.SimpleNamespace(problems=[], end_reason=None, stopped=threading.Event(), key='handoff-test',
-                                     unplayable=set())
+                                     unplayable={})
         fake.program = types.SimpleNamespace(recent=[{'id': 'a' * 32}])
         fake.similar = types.SimpleNamespace(configured=lambda: True, similar=lambda seed, timeout: ['b' * 32])
         fake.library = types.SimpleNamespace(verify=verify, instant_mix=lambda seed, timeout: [{'id': 'a' * 32}])

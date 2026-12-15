@@ -223,6 +223,8 @@ class Program:
         self.override = None
         self.recent = []
         self.played = []
+        self.older = {'recent': [], 'played': []}   # what left those two windows last, for `not_aired` to bring back
+        self.picked = 0                             # how many picks `next` has given, taken back or not
         self.consumed = set()
         self.liked_artists = set()
         self.disliked = set()
@@ -390,11 +392,11 @@ class Program:
             if not self._eligible(item):
                 return self.next()
             self.consumed.add(identity(item))
-            self.recent = (self.recent + [copy.deepcopy(item)])[-MAX_RECENT:]
-            self.played = (self.played + [copy.deepcopy(item)])[-MAX_RECENT:]
+            self._pick(item)
             return item
         if not self.queue and self.station['end_policy'] == 'repeat':
             self.recent = []
+            self.older['recent'] = []
             self.consumed = set()
             self.refill()
         if not self.queue:
@@ -404,8 +406,7 @@ class Program:
             self.consumed.add(identity(item))
             return self.next()
         self.consumed.add(identity(item))
-        self.recent = (self.recent + [copy.deepcopy(item)])[-MAX_RECENT:]
-        self.played = (self.played + [copy.deepcopy(item)])[-MAX_RECENT:]
+        self._pick(item)
         if not self.hold and len(self.played) % 3 == 0:
             arc = self.station.get('arc')
             if arc in ('wind_down', 'rise'):
@@ -414,16 +415,27 @@ class Program:
         self.refill()
         return item
 
+    def _pick(self, item):
+        """`item` joins the last MAX_RECENT picks; what that pushes out is kept aside for `not_aired`."""
+        self.picked += 1
+        for name in ('recent', 'played'):
+            kept = getattr(self, name) + [copy.deepcopy(item)]
+            self.older[name] = (self.older[name] + kept[:-MAX_RECENT])[-MAX_RECENT:]
+            setattr(self, name, kept[-MAX_RECENT:])
+
     def not_aired(self, item):
         """Take back a pick that never played (it could not be fetched or decoded): it leaves `recent` and `played`,
-        so it is neither the track a continuation starts from nor part of the no-repeat window. It stays consumed,
-        so this pass of the queue does not offer it again."""
+        so it is neither the track a continuation starts from nor part of the no-repeat window, and the track it
+        pushed out of each comes back, so the window still holds MAX_RECENT aired tracks. It stays consumed, so this
+        pass of the queue does not offer it again. Call it from the thread that calls `next`."""
         key = identity(item)
         for name in ('recent', 'played'):
             kept = getattr(self, name)
             for index in range(len(kept) - 1, -1, -1):
                 if identity(kept[index]) == key:
                     del kept[index]
+                    if self.older[name]:
+                        kept.insert(0, self.older[name].pop())
                     break
 
     def play_next(self, item):
