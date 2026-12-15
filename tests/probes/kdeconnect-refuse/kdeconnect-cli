@@ -1,0 +1,7 @@
+#!/bin/sh
+# A refusing kdeconnect-cli for the probes: first on PATH (tests/probes/o6_env.py, scripts/listening-dev.sh), so no
+# probe ever asks the machine's real KDE Connect or shares anything to a real phone. It records what it was asked
+# in $LISTENING_KDECONNECT_LOG (one line per invocation) and fails as an unreachable KDE Connect does.
+[ -n "$LISTENING_KDECONNECT_LOG" ] && printf '%s\n' "$*" >> "$LISTENING_KDECONNECT_LOG" 2>/dev/null
+echo "kdeconnect-cli: refused, probes never reach KDE Connect" >&2
+exit 1

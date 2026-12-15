@@ -122,6 +122,9 @@ def parent(args):
             part.unlink()
         tail = '' if finished else ' | '.join(text.strip().splitlines()[-4:])
         RESULTS.append({'criterion': 'C %s ran its checks without crashing' % scenario, 'pass': finished, 'detail': tail[:600]})
+    shares = o6_env.kdeconnect_asked(output, share_only=True)
+    RESULTS.append({'criterion': 'KDE1 nothing in this run was shared to a phone: the refusing kdeconnect-cli was asked for no share '
+                                 '(harness guard)', 'pass': not shares, 'detail': repr(shares[:3])})
     (output / 'sts-acceptance.json').write_text(json.dumps(RESULTS, indent=1))
     passed = sum(1 for r in RESULTS if r['pass'])
     print('%d passed, %d failed' % (passed, len(RESULTS) - passed))
