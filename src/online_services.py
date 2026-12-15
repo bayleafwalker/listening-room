@@ -1428,7 +1428,7 @@ def share_to_phone(device_id, link):
     executable = shutil.which('kdeconnect-cli')
     if not executable:
         raise ConnectionError('KDE Connect is unavailable in this desktop session')
-    if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', str(device_id)) or not str(link).startswith(('https://', 'http://')):
+    if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]{0,127}', str(device_id)) or not str(link).startswith(('https://', 'http://')):
         raise ConnectionError('Only a link can be shared to a paired phone')
     try:
         result = subprocess.run([executable, '--share', link, '--device', device_id], capture_output=True,
