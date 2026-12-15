@@ -148,6 +148,7 @@ SCRIPT = '''
     byId('artist').textContent = state.artist || '';
     byId('artist').hidden = !state.artist;
     byId('station').textContent = state.station || '';
+    byId('station').hidden = !state.title;      // without a track the heading is the station already
     byId('count').textContent = String(state.listeners);
     if ('mediaSession' in navigator && window.MediaMetadata) {
       var picture = document.querySelector('.still img');
@@ -212,7 +213,7 @@ def render(status, room, has_still, token, variant, nonce):
 <p class="room"%(no_room)s>%(room)s</p>
 <h1 id="title">%(heading)s</h1>
 <p class="artist" id="artist"%(no_artist)s>%(artist)s</p>
-<p class="station" id="station">%(station)s</p>
+<p class="station" id="station"%(no_station)s>%(station)s</p>
 <audio id="player" controls preload="none" data-variant="%(variant)s" src="%(stream)s"></audio>
 <div class="controls">
 <button id="play" type="button" aria-pressed="false">Play</button>
@@ -228,5 +229,6 @@ def render(status, room, has_still, token, variant, nonce):
 ''' % {'tab': text('%s · Listening Room' % (value['room'] or value['station'] or 'Station')), 'nonce': text(nonce),
        'style': STYLE, 'script': SCRIPT, 'still': still, 'room': text(value['room']),
        'no_room': '' if value['room'] else ' hidden', 'heading': text(heading), 'artist': text(value['artist']),
-       'no_artist': '' if value['artist'] else ' hidden', 'station': text(value['station']), 'variant': variant,
+       'no_artist': '' if value['artist'] else ' hidden', 'no_station': '' if value['title'] else ' hidden',
+       'station': text(value['station']), 'variant': variant,
        'stream': address(variant + '.mp3'), 'choice': choice, 'listeners': value['listeners']}
