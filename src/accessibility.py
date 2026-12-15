@@ -52,6 +52,22 @@ AUTHORED = {
         'with candles, books and scrolls, casting blue, green and violet lightning across the valley. Tall stone '
         'towers with glowing sigils and floating islands with waterfalls surround a river, and the arcs of light '
         'join the towers.'),
+    'advent-window': (
+        'A window seat in a log-walled room on a winter evening. Through a small-paned window lies a snowy garden '
+        'under a blue dusk sky, with an apple tree, a fence and one lit window far off. Four beeswax candles stand '
+        'on the sill beside a bowl of lingonberries. To the right a stone stove glows behind its door glass and a '
+        'paper star lamp hangs on the wall. A knitted blanket, a steaming mug and an open book lie in front.'),
+    'jouluaatto': (
+        'A farmhouse room on Christmas Eve night. A straw himmeli hangs from the log ceiling at the left. On the table '
+        'in front a white candle burns in a brass holder beside a plate of star-shaped pastries and a bowl of '
+        'lingonberries. A seven-light candle arch glows on the sill of a tall small-paned window. Beyond lie a snowy '
+        'yard with a sheaf of oats on a pole, a red log sauna with a lit window and smoking chimney by a frozen lake, '
+        'and a far hillside of tiny candle lights.'),
+    'blue-hour-snow': (
+        'A snowy village lane at blue hour, seen from the top of a gentle slope. Footprints and a sled track lead down '
+        'between red and ochre wooden houses with lit windows towards a white wooden church tower. Ice lanterns glow in '
+        'the snowbanks, the nearest at the left. Snow-laden spruces and a fence with a wooden kick-sled stand at the '
+        'right. Above a dark forested ridge the deep blue sky fades to a thin apricot band, and two chimneys smoke.'),
 }
 
 DESCRIPTION_MAX = 600

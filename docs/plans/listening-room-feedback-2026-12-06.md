@@ -447,6 +447,28 @@ On 2b32f26 with this entry: `test_listening_o20w_oracles.py` fails in three test
 2: no particle pixel at all). Everything else passes, After hours with the redrawn reference and the other
 six roster rooms by day and at night included.
 
+#### 2026-12-11 (fifth entry), XMAS acceptance author: the three seasonal rooms
+
+Source: the XMAS implementer's escalation E3 (`feat/xmas` `e2ca312`, the Christmas rooms; plan
+`listening-room-christmas-rooms.md`, revision R4).
+
+- Original failures: `test_1_every_room_shows_its_snow_in_open_sky_or_is_listed_without_weather` failed for
+  `room-advent-window`, `room-jouluaatto` and `room-blue-hour-snow` at day and at night ("has no unmistakable sky
+  drawn and is not in NO_WEATHER"): `SCENES` has three more rooms and `REFERENCE` had nothing for them.
+  `test_8_the_contact_sheet_is_produced_for_every_room_season_and_hour` asserted `len(module.rooms()) == 9`.
+- Reference masks added: `air`, `solid` and `sky` for the three rooms, drawn by hand from the committed paintings under
+  a 1 % grid and colour profiles across the panes, independently of the implementer's `src/weather` masks and tuning.
+  The two interiors' air is everything seen through the glass (the observer is indoors; the nearest flake falls just
+  outside the pane, in front of whatever lies beyond), minus frames, mullions and everything inside the glass
+  (candles and their flames, the candle arch, the sill things, cushions). Blue hour follows the outdoor rooms' rule:
+  sky, ridge, the far village and church at the end of the lane (skyline, as After hours' city), the lane and the snow
+  field; the near houses, spruces, fence, kick-sled and the two near lanterns are solid. The well-formedness check
+  applies to them unchanged.
+- Test 8 now expects the set of rooms to be every `room-*` in `SCENES` plus Long chant, and always to include the
+  eight year-round painted rooms and Long chant: the seasonal rooms meet the same bar as the others, whatever the date.
+- Not changed: every oracle, tolerance and number; the roster's bar (a room with open air shows its weather in its
+  unmistakable sky, or is on `NO_WEATHER` with a reason). The three rooms are not on `NO_WEATHER`.
+
 #### Superseded 2.9.0 million checks (revised, not deleted)
 
 | Check | Status | Reason |

@@ -47,9 +47,21 @@ def _ambience(recipe):
     return name if atmosphere.get('kind', 'none') != 'none' and name else ''
 
 
+def _known(room_id):
+    """A built-in room that is not offered today (a seasonal room out of season), so a room saved from it keeps
+    its "saved from" line and moods all year."""
+    if not room_id:
+        return None
+    try:
+        import room_catalogue
+        return room_catalogue.known(room_id)
+    except Exception:   # noqa: BLE001 - a card's words never break the grid
+        return None
+
+
 def saved_entry(recipe, catalogue, sources):
     """A saved room (a controller variant) as a card. Its mood comes from the room it grew out of."""
-    base = next((room for room in catalogue if room.get('id') == recipe.get('room_id')), None)
+    base = next((room for room in catalogue if room.get('id') == recipe.get('room_id')), None) or _known(recipe.get('room_id'))
     source = next((item for item in sources if item.get('id') == (recipe.get('music') or {}).get('source_id')), {})
     lead = base['name'] if base else (recipe.get('music') or {}).get('name') or source.get('name') or ''
     ambience = _ambience(recipe)

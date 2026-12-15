@@ -228,6 +228,91 @@ def state(now=None, zone=None):
             'sunset': set_.strftime('%H:%M') if set_ else None}
 
 
+# -- which days: seasonal rooms (outcome XMAS) ----------------------------------------------
+#
+# A season window is {'from': ANCHOR, 'to': ANCHOR}, an ANCHOR being 'MM-DD' or 'advent' (the first Sunday of Advent:
+# the Sunday on or before 3 December). Both ends are whole local days and inclusive; a window may wrap the new year.
+# '02-29' is the last day of February in every year.
+
+ANCHORS = ('advent',)
+
+
+def local_date(now=None, zone=None):
+    """Today where the listener is: the pinned zone's date when LISTENING_HOURS_AT names a known zone, the pinned
+    instant's own offset's date when it names none (or an unknown one), else the system clock's local date."""
+    if now is None:
+        fixed, fixed_zone = pinned()
+        if fixed is not None:
+            now, zone = fixed, fixed_zone if zone is None else zone
+            tz = _zoneinfo(zone) if zone else None
+            return now.astimezone(tz).date() if tz else now.date()
+    now = now or dt.datetime.now().astimezone()
+    if now.tzinfo is None:
+        return now.date()
+    tz = _zoneinfo(zone_name() if zone is None else zone)
+    return now.astimezone(tz).date() if tz else now.date()
+
+
+def advent_sunday(year):
+    """The first Sunday of Advent in a year: the Sunday on or before 3 December."""
+    third = dt.date(year, 12, 3)
+    return third - dt.timedelta(days=(third.weekday() + 1) % 7)
+
+
+def _anchor(value):
+    """A validated anchor: 'advent' or (month, day). Raises ValueError for anything else."""
+    if not isinstance(value, str):
+        raise ValueError('%r is not an anchor' % (value,))
+    if value in ANCHORS:
+        return value
+    if len(value) != 5 or value[2] != '-' or not (value[:2] + value[3:]).isdigit():
+        raise ValueError('%r is neither MM-DD nor one of %s' % (value, ', '.join(ANCHORS)))
+    month, day = int(value[:2]), int(value[3:])
+    dt.date(2000, month, day)                       # a leap year: 02-29 is a day, 02-30 and 13-40 are not
+    return month, day
+
+
+def season_window(season):
+    """(from, to) anchors of a recipe's season. Raises ValueError when it is malformed."""
+    if not isinstance(season, dict):
+        raise ValueError('season is %s, not a mapping' % type(season).__name__)
+    if 'from' not in season or 'to' not in season:
+        raise ValueError('season needs both from and to')
+    return _anchor(season['from']), _anchor(season['to'])
+
+
+def _on(anchor, year):
+    if anchor == 'advent':
+        return advent_sunday(year)
+    month, day = anchor
+    if (month, day) == (2, 29) and not (year % 4 == 0 and (year % 100 or year % 400 == 0)):
+        day = 28
+    return dt.date(year, month, day)
+
+
+def _spans(season, around):
+    """The windows (first day, last day) that begin in the years around a date."""
+    start, end = season_window(season)
+    for year in (around.year - 1, around.year, around.year + 1):
+        first = _on(start, year)
+        last = _on(end, year)
+        if last < first:
+            last = _on(end, year + 1)
+        yield first, last
+
+
+def in_season(season, day=None):
+    """Whether a local date (today by default) lies in a season window. Raises ValueError when it is malformed."""
+    day = day or local_date()
+    return any(first <= day <= last for first, last in _spans(season, day))
+
+
+def season_returns(season, day=None):
+    """The first day of the next window that begins after a local date."""
+    day = day or local_date()
+    return min(first for first, _ in _spans(season, day) if first > day)
+
+
 def words(value, now=None):
     """'Evening in Helsinki · sunset 15:12 · winter'."""
     now = now or pinned()[0] or dt.datetime.now().astimezone()

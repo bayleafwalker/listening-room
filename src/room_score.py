@@ -80,6 +80,16 @@ PROFILES = {
     'long-chant': {'root': 48, 'mode': 'phrygian', 'tempo': 40, 'progression': (1, 2, 1, 7),
                    'lead': 'bell', 'pad': 'choir', 'density': .22, 'reverb': 5.0, 'drone': .5,
                    'words': 'low chant voices and temple bells, C phrygian'},
+    # Seasonal rooms (outcome XMAS): concepts.md's leads, each in a key no other room uses.
+    'advent-window': {'root': 53, 'mode': 'ionian', 'tempo': 52, 'progression': (1, 4, 6, 5),
+                      'lead': 'glass', 'pad': 'warm', 'density': .3, 'reverb': 3.4,
+                      'words': 'struck glass over a warm pad by the fire, F major, slow'},
+    'jouluaatto': {'root': 51, 'mode': 'ionian', 'tempo': 46, 'progression': (1, 4, 1, 5),
+                   'lead': 'bell', 'pad': 'choir', 'density': .2, 'reverb': 4.6,
+                   'words': 'slow church bells over a wordless choir, E-flat major, a Christmas Eve hush'},
+    'blue-hour-snow': {'root': 59, 'mode': 'dorian', 'tempo': 42, 'progression': (1, 7, 4, 1),
+                       'lead': 'bell', 'pad': 'warm', 'density': .14, 'reverb': 5.0,
+                       'words': 'sparse distant bells with a long decay over a cold open pad, B dorian'},
 }
 
 

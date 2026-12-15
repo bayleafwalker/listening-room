@@ -25,11 +25,15 @@ def vertical_shift(before, after, span=8):
     return min(range(-span, span + 1), key=cost)
 
 
+# XMAS: the seasonal rooms have scenes too (always known, offered in season).
+SEASONAL = {'room-' + r['id'] for r in __import__('room_catalogue').RECIPES if 'season' in r}
+
+
 class RoomVisualsTest(unittest.TestCase):
     def test_scene_coverage_and_unique_plates(self):
         self.assertEqual(set(SCENES), {'room-' + slug for slug in (
             'midnight-library', 'night-drive', 'northern-quiet', 'velvet-circuit',
-            'after-hours', 'atomic-lounge', 'finnish-discoveries', 'wizard-valley')})
+            'after-hours', 'atomic-lounge', 'finnish-discoveries', 'wizard-valley')} | SEASONAL)
         self.assertEqual(len({s['plate'] for s in SCENES.values()}), len(SCENES))
         for scene in SCENES.values():
             self.assertTrue(all(scene[key] for key in (

@@ -20,13 +20,20 @@ for a file that does not exist, and an ``--except`` name that is not a suite are
 a suite can neither be forgotten nor silently dropped. Every suite runs with ``netguard`` installed:
 a connection to a non-loopback address fails the test. All selected suites run; the exit
 status is 1 if any failed.
+
+Every suite sees the same fixed hour as the GUI probes (``LISTENING_HOURS_AT``, a summer afternoon in
+Helsinki) unless the caller set it; empty means the real clock. Seasonal rooms (outcome XMAS) are offered by the
+date, so a suite on the real clock would list different rooms in December than in June. Acceptance revision R1 of
+docs/plans/listening-room-christmas-rooms.md; the probes' and o6_env's pin is the same value.
 """
+import os
 from pathlib import Path
 import subprocess
 import sys
 
 TESTS = Path(__file__).resolve().parent
 MANUAL_FILE = TESTS / 'suites-manual.txt'
+PINNED_HOUR = '2026-06-21T13:00:00+03:00 Europe/Helsinki'
 
 
 # Run a suite as __main__ with the network guard installed (tests/netguard.py).
@@ -91,6 +98,7 @@ def main(argv):
         print('\n'.join(selected))
         return 0
     failed = []
+    os.environ.setdefault('LISTENING_HOURS_AT', PINNED_HOUR)
     for name in selected:
         print('==', name, flush=True)
         if subprocess.run([sys.executable, '-c', GUARDED, str(TESTS / name)]).returncode:

@@ -308,6 +308,14 @@ class ScenePicture(FocalPicture):
         self.level = 0
         self._nodes = {}          # (level, width, height) -> the glow's render node
         self._screen = None       # ((width, height), the tiles resampled to that size)
+        self.patches = []         # [(Gdk.Texture, (left, top, right, bottom) in painting units)] drawn over it
+
+    def set_patches(self, patches):
+        """Small pieces of painting drawn over the scene, cover-fitted like it: Advent window's unlit candles
+        (advent_candles.py). They take the hour's grade and the weather as the painting does."""
+        self.patches = [(Gdk.MemoryTexture.new(w, h, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(rgba), w * 4), box)
+                        for rgba, (w, h), box in patches or ()]
+        self.queue_draw()
 
     def set_tiles(self, source_size, tiles):
         self.source_size = tuple(source_size or (0, 0))
@@ -365,11 +373,24 @@ class ScenePicture(FocalPicture):
                 self.paintable = paintable
         else:
             super().do_snapshot(snapshot)
-        if not self.level or not self.tiles or not self.source_size[0] or not self.source_size[1]:
-            return
         width, height = self.get_width(), self.get_height()
-        if width and height:
+        if self.level and self.tiles and self.source_size[0] and self.source_size[1] and width and height:
             snapshot.append_node(self._light_node(width, height))
+        if self.patches and width and height:
+            self._draw_patches(snapshot, width, height)
+
+    def _draw_patches(self, snapshot, width, height):
+        # A loop has no size until its first frame (preroll): the still's, which is the same painting.
+        ratio = next((p.get_intrinsic_aspect_ratio() for p in (self.paintable, getattr(self, 'fallback', None))
+                      if p is not None and p.get_intrinsic_aspect_ratio()), 0)
+        if not ratio:
+            return
+        # The cover fit FocalPicture draws (room_hours.cover_rect).
+        draw_w, draw_h = (width, width / ratio) if width / ratio >= height else (height * ratio, height)
+        left, top = -(draw_w - width) * self.focal[0], -(draw_h - height) * self.focal[1]
+        for texture, (x0, y0, x1, y1) in self.patches:
+            snapshot.append_texture(texture, Graphene.Rect().init(left + x0 * draw_w, top + y0 * draw_h,
+                                                                   (x1 - x0) * draw_w, (y1 - y0) * draw_h))
 
 
 class Afterimage(Gtk.Widget):
@@ -1332,9 +1353,26 @@ class Scene(Gtk.Overlay):
         self.living_player = player
         self._update_living()
 
+    def _recount_candles(self):
+        """Once a minute while Advent window's scene shows: a new week of Advent lights its candle even when Now
+        does not redraw (paused or quiet music; Now ignores the minute)."""
+        import advent_candles
+        assets = getattr(self, '_living_assets', None)
+        if getattr(self, 'closed', False) or not advent_candles.shows(assets):
+            self._candle_timer = 0
+            return False
+        patches = advent_candles.patches(assets)
+        if len(patches) != len(getattr(self.picture, 'patches', ())):
+            self.picture.set_patches(patches)
+        return True
+
     def show_room(self, assets, motion):
+        import advent_candles
+        patches = advent_candles.patches(assets)
         key = (assets.get('still'), assets.get('loop'), bool(motion))
         if key == self.key:
+            if len(patches) != len(getattr(self.picture, 'patches', ())):     # a new week of Advent
+                self.picture.set_patches(patches)
             return
         self._finish_dissolve()
         dissolve = bool(motion and self.on_now and self.key is not None and self.mapped
@@ -1350,6 +1388,7 @@ class Scene(Gtk.Overlay):
             self.error_handler = 0
             self.base.set_paintable(self.picture.paintable)
             self.base.set_tiles(self.picture.source_size, self.picture.tiles)
+            self.base.patches = getattr(self.picture, 'patches', [])
             self.base.set_light_level(self.picture.level)
             # Set before anything below can ask for the light (attaching the loop does): none during the change.
             self._outgoing = outgoing
@@ -1370,6 +1409,10 @@ class Scene(Gtk.Overlay):
         self._living_assets = dict(assets)
         self.picture.fallback = texture
         self.picture.set_paintable(texture)
+        if patches or getattr(self.picture, 'patches', None):
+            self.picture.set_patches(patches)
+        if advent_candles.shows(assets) and not getattr(self, '_candle_timer', 0):
+            self._candle_timer = GLib.timeout_add_seconds(60, self._recount_candles)
         if self.want_motion and self.motion_delay_ms:
             self.delayed = GLib.timeout_add(self.motion_delay_ms, Scene._motion_due, self, assets['loop'])
         elif self.want_motion:

@@ -706,13 +706,17 @@ class Documentation(unittest.TestCase):
 
 
 class Fixtures(unittest.TestCase):
-    """The probe's premises, from the product's own data: seven tuned rooms have light zones, Finnish discoveries
-    has none (the built-in "no usable zones" case), and Long chant has no tuning (criterion 4's derived case)."""
+    """The probe's premises, from the product's own data: seven year-round tuned rooms and every seasonal room have
+    light zones, Finnish discoveries has none (the built-in "no usable zones" case), and Long chant has no tuning (criterion 4's derived case)."""
 
     def test_premises(self):
         lit, unlit = tuned_rooms()
-        self.assertEqual(sorted(lit), ['after-hours', 'atomic-lounge', 'midnight-library', 'night-drive',
-                                       'northern-quiet', 'velvet-circuit', 'wizard-valley'])
+        # Revision 2026-12-11 (XMAS escalation E4): the list was the seven year-round lit rooms exactly. Each seasonal
+        # room (a recipe with a 'season', XMAS criterion 17) must have light zones too: the same bar, more rooms.
+        import room_catalogue
+        seasonal = [recipe['id'] for recipe in room_catalogue.RECIPES if 'season' in recipe]
+        self.assertEqual(sorted(lit), sorted(['after-hours', 'atomic-lounge', 'midnight-library', 'night-drive',
+                                              'northern-quiet', 'velvet-circuit', 'wizard-valley'] + seasonal))
         self.assertEqual(unlit, ['finnish-discoveries'])
         self.assertIsNone(tuning('long-chant'))
         self.assertIsNone(tuning('long-chant-ritual'))

@@ -143,6 +143,8 @@ stdenvNoCC.mkDerivation {
       ../docs/plans/listening-room-arrival.md     # the O16R oracles read its own plan and the programme's P1 note
       ../docs/plans/listening-room-history.md     # the O19H oracles check that their plan travels with them
       ../docs/plans/listening-room-stations.md    # the O18S oracles read the plan (the interface they call)
+      ../docs/plans/listening-room-christmas-rooms.md   # the XMAS oracles read its criteria and review records
+      ../scripts/listening-dev.sh   # the XMAS R1 oracle checks the probes' June pin there (not installed)
     ];
   };
   nativeBuildInputs = [

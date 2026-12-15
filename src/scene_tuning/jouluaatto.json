@@ -1,0 +1,157 @@
+{
+  "motion": "The table candle flickers, the candle arch glows, the sauna window breathes and its chimney smokes.",
+  "effects": [
+    {
+      "kind": "candle",
+      "rect": [
+        0.4019,
+        0.6344,
+        0.4228,
+        0.7258
+      ],
+      "threshold": 170,
+      "strength": 0.6,
+      "depth": 1.5,
+      "seed": 9201,
+      "feather": 0.02
+    },
+    {
+      "kind": "electrical",
+      "rect": [
+        0.5263,
+        0.5122,
+        0.6914,
+        0.6589
+      ],
+      "threshold": 150,
+      "strength": 0.12,
+      "seed": 9210,
+      "cycles": 1,
+      "feather": 0.02
+    },
+    {
+      "kind": "smoke",
+      "rect": [
+        0.8272,
+        0.2582,
+        0.9091,
+        0.39
+      ],
+      "strength": 1,
+      "seed": 9220,
+      "cycles": 1,
+      "feather": 0.08,
+      "color": [
+        196,
+        202,
+        214
+      ],
+      "source_threshold": 70,
+      "amplitude": 10
+    },
+    {
+      "kind": "glow",
+      "rect": [
+        0.7775,
+        0.4665,
+        0.8206,
+        0.543
+      ],
+      "strength": 0.6,
+      "seed": 9230,
+      "cycles": 2,
+      "feather": 0.05,
+      "color": [
+        255,
+        170,
+        90
+      ]
+    }
+  ],
+  "rigid": [
+    {
+      "name": "centre window frame",
+      "polygon": [
+        [
+          0.5825,
+          0.0
+        ],
+        [
+          0.6274,
+          0.0
+        ],
+        [
+          0.6274,
+          0.4995
+        ],
+        [
+          0.5825,
+          0.4995
+        ]
+      ]
+    },
+    {
+      "name": "left mullion",
+      "polygon": [
+        [
+          0.4498,
+          0.0
+        ],
+        [
+          0.4545,
+          0.0
+        ],
+        [
+          0.4545,
+          0.4995
+        ],
+        [
+          0.4498,
+          0.4995
+        ]
+      ]
+    },
+    {
+      "name": "right mullion",
+      "polygon": [
+        [
+          0.7673,
+          0.0
+        ],
+        [
+          0.7727,
+          0.0
+        ],
+        [
+          0.7727,
+          0.4995
+        ],
+        [
+          0.7673,
+          0.4995
+        ]
+      ]
+    },
+    {
+      "name": "window sill",
+      "polygon": [
+        [
+          0.323,
+          0.6642
+        ],
+        [
+          0.9211,
+          0.6642
+        ],
+        [
+          0.9211,
+          0.6801
+        ],
+        [
+          0.323,
+          0.6801
+        ]
+      ]
+    }
+  ]
+}

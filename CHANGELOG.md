@@ -6,6 +6,26 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- Seasonal rooms (XMAS). A room may now have a season: it is always known (saved rooms, scene import, lighting
+  and its score work all year) but Rooms, Surprise me, the mini player and `listening-roomctl` offer it only on the
+  local days of its window, and the open window notices midnight without a restart. Entering one out of season says
+  when it returns; a room saved from it keeps playing all year. Phone commands never list seasonal rooms.
+- **Advent window**, offered from the first Sunday of Advent to 6 January: a window seat by a stone stove on an
+  Advent evening, December snow falling in the garden beyond the panes, the fire breathing and steam rising from a
+  mug. The candles on the sill count the week: one in the first week of Advent, two in the second, three in the
+  third and all four from the fourth Sunday to Epiphany. SomaFM Christmas Lounge plays (Jolly Ol' Soul is in Listen),
+  over a low fireplace bed, with its own glass-lead score and arrival chime. Around the season's evenings,
+  "Find me a room" proposes it.
+- **Jouluaatto**, offered with Advent window and first on Rooms from 23 to 26 December: Christmas Eve from a
+  Finnish farmhouse window, with a straw himmeli, a candle arch on the sill, the sauna lit by the frozen lake and
+  its chimney smoking, candles on the far hillside and a sheaf of oats for the birds. Yle Klassinen plays until
+  Christmas Eve and Yle Radio Suomi over the Christmas days (24-26 December), over a low fireplace bed, with a
+  bell-and-choir score of its own. Yle Radio Suomi and Yle Vega are new in Listen.
+- **Blue hour**, offered from 1 December to the end of February: a snowed-in village lane at kaamos blue hour,
+  ice lanterns in the banks, chimney smoke rising straight up and the church lit beyond, with snow falling over
+  the lane and the sky. 181.FM Christmas Soundtracks plays until Epiphany and Yle Klassinen after it, when it
+  stays on as a winter room; a soft forest-wind bed and a sparse bell score of its own. 181.FM Christmas
+  Soundtracks and Christmas Classics are new in Listen.
 - New station opens on shelves to start from without typing (STS): what you have been playing (recent library
   plays, also those recorded by 2.14.0, and the artists you gave "More like this"), your own playlists, the mixes
   AudioMuse saved to Jellyfin (shown without `_automatic`/`_instant`, even when AudioMuse is not connected), a genre
@@ -27,6 +47,10 @@ All notable changes are recorded here. The format follows
 - "Save as station" is no longer offered for a station that is already saved.
 - On the phone, a genre or artist station plays its Instant Mix, and an album or playlist station goes on with
   similar music as it does here.
+
+### Fixed
+- At 360 px Rooms no longer lays out wider than the window: "Find me a room" and "Surprise me" now flow after the
+  mood chips, so every card is whole across again (O11S B3).
 
 ## [2.15.0] - 2026-12-11
 
