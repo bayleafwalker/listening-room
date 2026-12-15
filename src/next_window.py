@@ -1328,8 +1328,9 @@ class NextWindow(Adw.ApplicationWindow):
             dialog.add(section)
         dialog.present(self)
 
-    def open_preferences(self, service=None):
-        """Preferences; with a service name, straight to Connections and that service's page."""
+    def open_preferences(self, service=None, page=None):
+        """Preferences; with a service name, straight to Connections and that service's page; with a page's key
+        ('phone'), on that page."""
         import next_prefs
         existing = getattr(self, 'preferences', None)
         if existing is not None and not existing.closed and existing.get_root() is not None:
@@ -1337,6 +1338,8 @@ class NextWindow(Adw.ApplicationWindow):
         else:
             dialog = self.preferences = next_prefs.PreferencesDialog(self)
         dialog.present(self)
+        if page:
+            dialog.show_page(page)
         if service:
             dialog.show_connection(service)
 

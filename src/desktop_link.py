@@ -20,7 +20,10 @@ peer-credential check is unchanged. It owns no listening socket.
   and pings at least every 25 s; a link silent for 60 s is reconnected.
 
 Without --service and --token-file it reads them from $XDG_CONFIG_HOME/listening-room/desktop-link.json
-({"service": "https://…", "token_file": "…"}), which the window also uses to open Play here links.
+({"service": "https://…", "token_file": "…"}), which the window also uses to open Play here links. Preferences
+writes that file when the desktop is paired (pair_ask, pair_claim and save_pairing below; docs/plans/
+listening-room-ph.md), so nobody has to: started without the two options, the link waits for a pairing instead of
+giving up, and reads the file again before every connection, so a new pairing or an Unpair takes effect by itself.
 """
 import argparse
 import base64
@@ -54,6 +57,8 @@ TICK_SECONDS = .2       # how soon a queued frame (a response, a status) goes ou
 MAX_REQUESTS = 4         # requests answered at once; more are refused as busy
 SESSION_TIMEOUT = 5
 PAST_THE_END = 24 * 3600.   # seconds: past the end of any track, when its length is not known
+UNPAIRED_SECONDS = 5     # how often a link that waits for a pairing looks for one
+PAIR_SECONDS = 8         # a pairing request or claim that takes longer has failed
 HANDOFF_SECONDS = 20     # the service bounds a station's start at 12 s (station_stream.START_SECONDS) and then answers
 ROOMS = {recipe['id'] for recipe in room_catalogue.RECIPES}
 # transport action -> (session action, arguments). Pause and resume are the room's own Play/Pause (as MPRIS uses).
@@ -256,9 +261,12 @@ class Link:
     TICK_SECONDS, each write bounded by WRITE_SECONDS, pings every PING_SECONDS and gives up after
     SILENCE_SECONDS without a frame from the service."""
 
-    def __init__(self, service, token, desktop):
-        self.parts = protocol.service_url(service)
-        self.token, self.desktop = token, desktop
+    def __init__(self, service, token, desktop, follow=None):
+        """`follow`, when given, returns the (service, token) to use now, or None while the desktop is not
+        paired; it is asked before every connection."""
+        self.parts = protocol.service_url(service) if service else None
+        self.token, self.desktop, self.follow = token, desktop, follow
+        self.waiting = False
         self.outbox = None
         self.slots = threading.BoundedSemaphore(MAX_REQUESTS)
         desktop.changed = self.status_changed
@@ -268,6 +276,18 @@ class Link:
         self.desktop.first.wait(3)
         while True:
             self.linked = False
+            if self.follow:
+                current = self.follow()
+                if current is None:
+                    if not self.waiting:
+                        log.info('this desktop is not paired with a service; waiting for a pairing in Preferences')
+                    self.waiting = True
+                    time.sleep(UNPAIRED_SECONDS)
+                    continue
+                if self.waiting:
+                    delay = FIRST_RETRY
+                self.waiting = False
+                self.parts, self.token = current
             try:
                 self.session()
                 error = 'the service closed the link'
@@ -600,17 +620,30 @@ def phone_offer(snapshot):
                      'continue on a phone.')
 
 
+class NotPaired(ValueError):
+    """This desktop has no usable pairing with a service. The words are for a listener: they never name a file,
+    an option or a command (the window offers "Set up phone" beside them)."""
+
+
+def _http_base(parts):
+    scheme = 'https' if parts.scheme in ('https', 'wss') else 'http'
+    return urllib.parse.urlunsplit((scheme, parts.netloc, parts.path.rstrip('/'), '', ''))
+
+
 def _base(service=None, token_file=None):
-    """(service base URL, desktop token) from desktop-link.json; ValueError in words when it is not set up."""
+    """(service base URL, desktop token, host) from desktop-link.json; NotPaired in words when it is not set up."""
     try:
         service, token_file = configured(service, token_file)
+    except protocol.ConfigError:
+        raise NotPaired('This desktop is not connected to a Listening Room service yet, so the music cannot '
+                        'continue on a phone. Set up the phone once, and it can.') from None
+    try:
         parts = protocol.service_url(service)
         token = protocol.read_token(token_file)
-    except protocol.ConfigError as error:
-        raise ValueError('Continue on phone needs the Listening Room service on your network, and it is not set up '
-                         'on this desktop: %s' % error.message) from None
-    scheme = 'https' if parts.scheme in ('https', 'wss') else 'http'
-    return urllib.parse.urlunsplit((scheme, parts.netloc, parts.path.rstrip('/'), '', '')), token, parts.hostname
+    except protocol.ConfigError:
+        raise NotPaired('This desktop\'s connection to the Listening Room service can no longer be read, so the '
+                        'music cannot continue on a phone. Set up the phone again.') from None
+    return _http_base(parts), token, parts.hostname
 
 
 class Unreachable(ValueError):
@@ -625,13 +658,27 @@ class Answered(ValueError):
     """The service answered, but not as the desktop needs: a refusal, another status, or an unreadable answer."""
 
 
-def _desktop_request(method, path, body=None, timeout=HANDOFF_SECONDS, service=None, token_file=None):
+class TokenRefused(Answered):
+    """The service no longer accepts this desktop's token (revoked, or the service's state was reset)."""
+
+
+def _desktop_request(method, path, body=None, timeout=HANDOFF_SECONDS, service=None, token_file=None, raw=None):
     """One request to the service's own-handoff routes with the desktop token in its header (never in the URL).
     Returns (HTTP status, answer); an HTTP error status is returned with its JSON answer, not raised."""
     base, token, host = _base(service, token_file)
-    headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}
+    return _request(base, host, method, path, body, timeout, token, raw)
+
+
+def _request(base, host, method, path, body=None, timeout=HANDOFF_SECONDS, token=None, raw=None):
+    """One request to the service at `base`; with `token` in its header (never in the URL), without one for a
+    pairing. `raw` is a body sent as it is (a picture). Returns (HTTP status, answer)."""
+    headers = {'Accept': 'application/json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
     data = None
-    if body is not None:
+    if raw is not None:
+        data, headers['Content-Type'] = raw[1], raw[0]
+    elif body is not None:
         data, headers['Content-Type'] = json.dumps(body).encode(), 'application/json'
     request = urllib.request.Request(base + path, data=data, method=method, headers=headers)
     import http.client
@@ -664,9 +711,16 @@ def _desktop_request(method, path, body=None, timeout=HANDOFF_SECONDS, service=N
     return 200, answer
 
 
-def handoff(body, service=None, token_file=None):
+def handoff(body, service=None, token_file=None, room=None, still=None):
     """POST the handoff to the service with the desktop token and return its answer ({station, name, links: {full,
-    music}, starts, skipped}). Changes nothing on this machine. ValueError says in words why there is no link."""
+    music}, page, starts, skipped}). Changes nothing on this machine. ValueError says in words why there is no link.
+
+    `room` is the name of the room the music is handed over from, and `still` a function that returns its still
+    picture as (media type, bytes) or None: they go to the page the phone opens (PH decision PD3), the name with
+    the handoff and the picture after it, and only to a service that answers with a page. Nothing else about the
+    room goes. A picture that cannot be made or sent leaves a page without one; it never fails the handoff."""
+    if room:
+        body = dict(body, room={'name': ' '.join(str(room).split())[:100]})
     try:
         status, answer = _desktop_request('POST', '/desktop/handoff', body, HANDOFF_SECONDS, service, token_file)
     except Answered as error:
@@ -678,8 +732,8 @@ def handoff(body, service=None, token_file=None):
         raise ValueError(str(error)[:-1] + ', so there is no link. Check that this desktop is on the home network '
                          'or WireGuard.') from None
     if status == 401:
-        raise ValueError('The Listening Room service refused this desktop\'s token, so there is no link. Issue '
-                         'a new desktop token and save it in the token file.')
+        raise TokenRefused('The Listening Room service no longer accepts this desktop, so there is no link. Set up '
+                           'the phone again to continue there.')
     if status != 200:
         raise ValueError('The Listening Room service did not start the station, so there is no link: %s'
                          % _scrub(str(answer.get('error') or 'HTTP %d' % status))[:300])
@@ -687,7 +741,181 @@ def handoff(body, service=None, token_file=None):
     if not isinstance(links, dict) or not all(isinstance(links.get(name), str) and links[name].startswith(('https://', 'http://'))
                                               for name in ('full', 'music')):
         raise ValueError('The Listening Room service answered without stream links; it may be older than this app.')
+    page = answer.get('page')
+    if not (isinstance(page, str) and page.startswith(('https://', 'http://'))):
+        answer.pop('page', None)            # an older service: the bare stream link, as before (PD6)
+    elif still is not None:
+        try:
+            picture = still()
+            if picture:
+                _desktop_request('PUT', '/desktop/handoff/still', None, STILL_SECONDS, service, token_file, raw=picture)
+        except Exception as error:          # the page then shows no picture
+            log.info('the room\'s still did not reach the service: %s', error.__class__.__name__)
     return answer
+
+
+STILL_SECONDS = 8
+
+
+# ---------------------------------------------------------------------------------------------- pairing
+
+def token_path():
+    """Where a pairing keeps this desktop's token: beside desktop-link.json, in a file of mode 0600."""
+    return config_path().with_name('desktop-token')
+
+
+def desktop_name():
+    """What the service's administrator reads beside the code: this computer's name."""
+    return ('Listening Room on ' + (socket.gethostname() or 'a desktop'))[:64]
+
+
+def pair_address(text):
+    """The service's base address from what was typed (https:// is assumed when no scheme is given). ValueError
+    in words when a token could not safely travel there; nothing is sent."""
+    value = (text or '').strip()
+    if not value:
+        raise ValueError('Enter the address of your Listening Room service first.')
+    if '://' not in value:
+        value = 'https://' + value
+    try:
+        parts = urllib.parse.urlsplit(value)
+        parts.port
+    except ValueError:
+        raise ValueError('That does not read as an address. It looks like https://listening.example.lan') from None
+    if parts.scheme not in ('https', 'http') or not parts.hostname or parts.username or parts.password:
+        raise ValueError('That does not read as an address. It looks like https://listening.example.lan')
+    if parts.scheme == 'http' and not protocol.loopback(parts.hostname):
+        raise ValueError('That address is not secure, so nothing was sent to it. Use the one that starts with '
+                         'https: only a service on this computer may be reached without it.')
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip('/'), '', ''))
+
+
+def _pair_request(service, path, body):
+    base = pair_address(service)
+    host = urllib.parse.urlsplit(base).hostname
+    try:
+        return _request(base, host, 'POST', path, body, PAIR_SECONDS)
+    except Unanswered:
+        raise Unreachable('The service at %s was reached but did not answer. Try again in a moment.' % host) from None
+    except Unreachable:
+        raise Unreachable('Nothing answers at %s. Check the address, and that this desktop is on the home network '
+                          'or WireGuard.' % host) from None
+    except Answered:
+        raise Answered('Something answers at %s, but it is not a Listening Room service. Check the address.' % host) from None
+
+
+def pair_ask(service, name=None):
+    """Ask the service at `service` for a pairing, with this desktop's name and no token. Returns {'code',
+    'pairing', 'expires_in'}: the code is for a person to read, the pairing secret is for pair_claim alone and is
+    never shown. ValueError in words otherwise."""
+    status, answer = _pair_request(service, '/desktop/pair', {'name': name or desktop_name()})
+    host = urllib.parse.urlsplit(pair_address(service)).hostname
+    if status in (404, 405, 501):
+        raise ValueError('The Listening Room service at %s is too old to pair with from here. Once it is updated, '
+                         'pair again.' % host)
+    if status == 429:
+        raise ValueError('The service has too many pairings waiting right now. Try again in a few minutes.')
+    if status == 403:
+        raise ValueError('The service at %s does not accept this desktop from where it is now. Check that it is on '
+                         'the home network or WireGuard.' % host)
+    code, secret, seconds = answer.get('code'), answer.get('pairing'), answer.get('expires_in')
+    if status != 200 or not (isinstance(code, str) and re.fullmatch(r'[A-Z0-9-]{4,20}', code)
+                             and isinstance(secret, str) and 16 <= len(secret) <= 200):
+        raise ValueError('Something answers at %s, but it is not a Listening Room service that can pair. Check the '
+                         'address.' % host)
+    seconds = seconds if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0 else 600
+    return {'code': code, 'pairing': secret, 'expires_in': min(float(seconds), 3600.)}
+
+
+class PairingOver(ValueError):
+    """The pairing can no longer be claimed: it expired, or it was never approved."""
+
+
+def pair_claim(service, pairing):
+    """Ask whether the pairing was approved, with its secret in the body (never in the address). None while it
+    waits; once approved, {'token', 'session'} - the only time the token exists outside the service. PairingOver
+    when the service no longer has the pairing; Unreachable when it cannot be asked now (ask again)."""
+    status, answer = _pair_request(service, '/desktop/pair/claim', {'pairing': pairing})
+    if status == 200 and answer.get('state') == 'pending':
+        return None
+    token = answer.get('token')
+    if status == 200 and answer.get('state') == 'approved' and isinstance(token, str) and token \
+            and not any(c.isspace() or ord(c) < 33 or ord(c) > 126 for c in token):
+        return {'token': token, 'session': str(answer.get('session') or '')}
+    if 400 <= status < 500:
+        raise PairingOver('The code was not approved in time, so this desktop is not paired. Pair again for a new code.')
+    raise Answered('The service did not say whether the code was approved.')
+
+
+def _write_private(path, text):
+    """Write `text` to `path` as a file only its owner can read, whole or not at all."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = path.with_name('.%s.%d' % (path.name, os.getpid()))
+    handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(handle, 'w') as output:
+            os.fchmod(output.fileno(), 0o600)
+            output.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def save_pairing(service, token, session=''):
+    """Keep a claimed pairing: the token in its own file of mode 0600, and desktop-link.json naming the service
+    and that file (never the token). After this `configured()` answers, as for a set-up written by hand."""
+    base = pair_address(service)
+    _write_private(token_path(), token + '\n')
+    _write_private(config_path(), json.dumps({'service': base, 'token_file': str(token_path()), 'session': session,
+                                              'paired': True}, indent=1) + '\n')
+    return base
+
+
+def pairing():
+    """{'service', 'host'} when this desktop names a service and a token file, else None. Reads no token."""
+    try:
+        service, _ = configured()
+        parts = protocol.service_url(service)
+    except protocol.ConfigError:
+        return None
+    return {'service': _http_base(parts), 'host': parts.hostname}
+
+
+def pairing_accepted():
+    """Whether the service still accepts this desktop's token: True, False (refused: pair again), or None when
+    it cannot be asked now or the desktop is not paired."""
+    try:
+        status, _ = _desktop_request('GET', '/desktop/handoff', None, STATE_SECONDS)
+    except ValueError:
+        return None
+    return False if status == 401 else True if status == 200 else None
+
+
+def unpair():
+    """Ask the service to revoke this desktop's token (DELETE /desktop/pair, the token in the header), then
+    remove the token and the pairing from this machine, also when the service cannot be reached or refuses.
+    Returns whether the service confirmed."""
+    confirmed = False
+    try:
+        status, _ = _desktop_request('DELETE', '/desktop/pair', None, PAIR_SECONDS)
+        confirmed = status == 200
+    except ValueError:
+        pass
+    try:
+        _, token_file = configured()
+    except protocol.ConfigError:
+        token_file = None
+    for path in (token_file, token_path(), config_path()):
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    return confirmed
 
 
 STATE_SECONDS = 4
@@ -733,10 +961,22 @@ def main(argv=None):
     parser.add_argument('--socket', help='the session socket (default: the session\'s own)')
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s', stream=sys.stderr)
+    follow = None
+    if not (args.service or args.token_file):
+        def follow():
+            """The pairing as it is now (Preferences may have written, replaced or removed it)."""
+            try:
+                found, file = configured()
+                return protocol.service_url(found), protocol.read_token(file)
+            except protocol.ConfigError:
+                return None
     try:
-        service, token_file = configured(args.service, args.token_file)
-        protocol.service_url(service)
-        token = protocol.read_token(token_file)
+        if follow:
+            service = token = None
+        else:
+            service, token_file = configured(args.service, args.token_file)
+            protocol.service_url(service)
+            token = protocol.read_token(token_file)
         path = Path(args.socket) if args.socket else session_client.socket_path()
     except protocol.ConfigError as error:
         print('listening-desktop-link: ' + error.message, file=sys.stderr)
@@ -745,7 +985,7 @@ def main(argv=None):
         print('listening-desktop-link: %s' % error, file=sys.stderr)
         return 2
     try:
-        Link(service, token, Desktop(path)).run()
+        Link(service, token, Desktop(path), follow).run()
     except KeyboardInterrupt:
         return 0
 

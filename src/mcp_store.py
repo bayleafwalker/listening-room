@@ -32,6 +32,11 @@ TARGET = re.compile(r'(desktop:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|station:[A-Za-z0-
 STATION = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}')
 ITEM_ID = re.compile(r'svc-(station|room)-[0-9a-f]{16}')
 ROOM_TEMPLATES = {recipe['id']: recipe for recipe in room_catalogue.RECIPES}
+PAIR_SECONDS = 600            # a pairing nobody approved and claimed is forgotten after this
+PAIR_PENDING = 16             # pairings kept at once, however many are asked
+PAIR_PER_ADDRESS = 4          # of those, from one address: a fifth replaces that address's oldest
+PAIR_NAME = 64                # characters of a desktop's name
+PAIR_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'      # no 0/O, 1/I/L: the code is read aloud and typed
 
 
 class StoreError(ValueError):
@@ -202,6 +207,112 @@ class Store:
         """True while the token with this digest is still issued and not revoked (a link stays only that long)."""
         return any(isinstance(record, dict) and record.get('sha256') == sha256 and not record.get('revoked')
                    for record in self._load('tokens.json', {}).values())
+
+    # ------------------------------------------------------------------------------------------- pairings
+
+    # A desktop asks for a pairing over the network (ask_pairing: a code to read and a secret to claim with; this
+    # grants nothing). Whoever can write this directory approves the code (approve_pairing: the `pair approve`
+    # command, never a request). The desktop then claims once with its secret (claim_pairing), and only then is a
+    # desktop token made: it exists in that one answer and, as every token, as a digest here. pairings.json keeps
+    # a digest of the secret, never the secret.
+
+    @staticmethod
+    def pairing_code(text):
+        """A code as it is kept (XXXX-XXXX), from what a person typed: any case, with or without the dash."""
+        letters = re.sub(r'[^A-Z0-9]', '', str(text).upper())
+        return letters[:4] + '-' + letters[4:] if len(letters) == 8 else str(text).strip().upper()
+
+    @staticmethod
+    def _current(pairings, now):
+        for code in [code for code, entry in pairings.items()
+                     if not isinstance(entry, dict) or not isinstance(entry.get('expires'), (int, float))
+                     or entry['expires'] <= now]:
+            del pairings[code]
+
+    def ask_pairing(self, name, address=''):
+        """Remember a pairing for the desktop `name`. Returns (code, secret, seconds until it expires), or None
+        when PAIR_PENDING are already waiting."""
+        name = ''.join(c for c in name if c.isprintable()).strip() or 'Desktop'
+        secret, now = secrets.token_urlsafe(32), time.time()
+        with self._write('pairings.json', {}) as pairings:
+            self._current(pairings, now)
+            own = sorted((entry['created'], code) for code, entry in pairings.items()
+                         if entry.get('address') == address and not entry.get('approved'))
+            for _, code in own[:max(0, len(own) - PAIR_PER_ADDRESS + 1)]:
+                del pairings[code]
+            if len(pairings) >= PAIR_PENDING:
+                return None
+            while True:
+                letters = ''.join(secrets.choice(PAIR_ALPHABET) for _ in range(8))
+                code = letters[:4] + '-' + letters[4:]
+                if code not in pairings:
+                    break
+            pairings[code] = {'name': name[:PAIR_NAME], 'sha256': digest(secret), 'created': now,
+                              'expires': now + PAIR_SECONDS, 'address': address, 'approved': None, 'session': None}
+        return code, secret, PAIR_SECONDS
+
+    def list_pairings(self):
+        """The pairings that wait for an approval: code, the desktop's name, where it asked from, seconds left."""
+        now = time.time()
+        return [{'code': code, 'name': entry.get('name'), 'asked_from': entry.get('address'),
+                 'expires_in': int(entry['expires'] - now)}
+                for code, entry in sorted(self._load('pairings.json', {}).items())
+                if isinstance(entry, dict) and isinstance(entry.get('expires'), (int, float))
+                and entry['expires'] > now and not entry.get('approved')]
+
+    def approve_pairing(self, code, session=None):
+        """Approve the pending pairing `code`. Its desktop gets `session`, or one made from its name that no token
+        ever had (so it never joins another desktop's session, live or revoked). Returns the public record."""
+        if session is not None and not NAME.fullmatch(session):
+            raise StoreError('a desktop session name is 1-64 letters, digits, dots, dashes or underscores')
+        code = self.pairing_code(code)
+        with self._write('pairings.json', {}) as pairings:
+            self._current(pairings, time.time())
+            entry = pairings.get(code)
+            if entry is None:
+                raise StoreError('no pairing with the code %s is waiting: it was never asked, or it expired; '
+                                 'press Pair on the desktop again' % code)
+            if entry.get('approved'):
+                raise StoreError('the pairing %s is approved already' % code)
+            if session is None:
+                tokens = self._load('tokens.json', {})
+                taken = {record.get('session') for record in tokens.values() if isinstance(record, dict)}
+                taken |= {other.get('session') for other in pairings.values()}
+                base = re.sub(r'[^a-z0-9]+', '-', str(entry.get('name', '')).lower()).strip('-')[:40] or 'desktop'
+                session, count = base, 1
+                while session in taken or self._pair_name(session) in tokens:
+                    count += 1
+                    session = '%s-%d' % (base, count)
+            entry.update(approved=int(time.time()), session=session)
+        return {'approved': code, 'name': entry.get('name'), 'session': session}
+
+    @staticmethod
+    def _pair_name(session):
+        name = 'paired-' + session
+        return name if NAME.fullmatch(name) else 'paired-%s-%s' % (session[:40], digest(session)[:16])
+
+    def claim_pairing(self, secret):
+        """What the holder of `secret` gets: None (no such pairing waits), 'pending', or once (token, session)."""
+        if not isinstance(secret, str) or not secret:
+            return None
+        wanted = digest(secret)
+        with self._write('pairings.json', {}) as pairings:
+            self._current(pairings, time.time())
+            code = next((code for code, entry in pairings.items()
+                         if hmac.compare_digest(str(entry.get('sha256', '')), wanted)), None)
+            if code is None:
+                return None
+            if not pairings[code].get('approved'):
+                return 'pending'
+            session = pairings.pop(code)['session']
+        name, token = self._pair_name(session), secrets.token_urlsafe(32)
+        with self._write('tokens.json', {}) as tokens:
+            old = tokens.get(name)
+            if isinstance(old, dict) and (old.get('kind'), old.get('session')) != ('desktop', session):
+                raise StoreError('a token named %s exists and is not a paired desktop of that session' % name)
+            tokens[name] = {'name': name, 'kind': 'desktop', 'session': session, 'paired': True,
+                            'created': int(time.time()), 'sha256': digest(token), 'revoked': None}
+        return token, session
 
     # ------------------------------------------------------------------------------------------- identities
 
