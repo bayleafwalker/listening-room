@@ -19,6 +19,13 @@ def error_text(error):
     return str(error) or type(error).__name__
 
 
+# Answers run before the window lays out and paints (GTK paints at GLib.PRIORITY_HIGH_IDLE + 20), not at the
+# default idle priority after it. Where a frame takes longer to paint than the frame interval (a software renderer,
+# a busy machine) a scene that moves is always due to paint again, and work at idle priority then never runs: the
+# session's snapshot saying Moving picture off or reduced motion would not arrive to still that very scene.
+ANSWER_PRIORITY = GLib.PRIORITY_HIGH_IDLE
+
+
 def _deliver(callback, value):
     callback(value)
     return False        # an idle source runs once, whatever the callback returns
@@ -26,7 +33,7 @@ def _deliver(callback, value):
 
 def call_on_main(callback, value):
     """Hand ``value`` from any thread (a subscription's, say) to ``callback`` on the main loop."""
-    GLib.idle_add(_deliver, callback, value)
+    GLib.idle_add(_deliver, callback, value, priority=ANSWER_PRIORITY)
 
 
 def run_async(fn, on_ok=None, on_err=None, pool=None):
@@ -40,9 +47,9 @@ def run_async(fn, on_ok=None, on_err=None, pool=None):
         error = future.exception()
         if error is not None:
             if on_err is not None:
-                GLib.idle_add(_deliver, on_err, error)
+                call_on_main(on_err, error)
         elif on_ok is not None:
-            GLib.idle_add(_deliver, on_ok, future.result())
+            call_on_main(on_ok, future.result())
     try:
         future = pool.submit(fn)
     except RuntimeError:        # cannot schedule new futures after shutdown
