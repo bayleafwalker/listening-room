@@ -353,7 +353,7 @@ def button_row(title, label, callback, subtitle=None, suggested=False):
 
 
 class PreferencesDialog(Adw.PreferencesDialog):
-    """Sound and output, scene and motion, connections, phone and desktop, recordings."""
+    """Connections, sound and output, scene and motion, phone and desktop, advanced."""
 
     def __init__(self, window):
         super().__init__()
@@ -378,7 +378,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.pages['sound'] = self.build_sound()
         self.pages['scene'] = self.build_scene()
         self.pages['phone'] = self.build_phone()
-        self.pages['recordings'] = self.build_recordings()
+        self.pages['advanced'] = self.build_advanced()
         self.pages['about'] = self.build_about()
         for page in self.pages.values():
             self.add(page)
@@ -1320,8 +1320,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
     # ---- Recordings ---------------------------------------------------------
 
-    def build_recordings(self):
-        page = Adw.PreferencesPage(title='Recordings', icon_name='media-optical-symbolic')
+    def build_advanced(self):
+        """Advanced: what few listeners need. Recording identification (AcoustID), enrichment in bulk, its jobs,
+        the notes' export and import, and the way to the track review are here and on no other page."""
+        page = Adw.PreferencesPage(title='Advanced', icon_name='applications-science-symbolic')
         self.acoustid_row = Adw.ActionRow(title='AcoustID application key',
                                           subtitle=acoustid_status(False)[0], activatable=False)
         self.acoustid_dot = _dot(acoustid_status(False)[1])
@@ -1350,6 +1352,12 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.jobs_rows = []
         page.add(self.jobs_group)
 
+        review = Adw.PreferencesGroup(title='Track review', description=(
+            'What a track is (instrumental or not) is reviewed track by track, in its Track details.'))
+        review.add(button_row('Review library tracks', 'Open', self.review_tracks,
+                              subtitle='Shows the library tracks in Music. Nothing starts playing.'))
+        page.add(review)
+
         files = Adw.PreferencesGroup(title='Export and import', description=(
             'Exports carry provenance. Imports never overwrite local evidence or reviews, and imported reviews are '
             'not trusted.'))
@@ -1358,6 +1366,12 @@ class PreferencesDialog(Adw.PreferencesDialog):
         files.add(paragraph(RECORDINGS_NOTE))
         page.add(files)
         return page
+
+    def review_tracks(self):
+        window = self.window
+        self.close()
+        window.show_listen()
+        window.listen.review_tracks()
 
     def save_acoustid(self, clear=False):
         value = '' if clear else self.acoustid_key.get_text().strip()

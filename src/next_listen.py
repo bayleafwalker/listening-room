@@ -28,7 +28,7 @@ import session_client
 import station_engine
 import youtube_search
 import link_protocol
-from next_listen_more import LIBRARY_SETUP, MORE_SCOPES, ServicesMixin
+from next_listen_more import LIBRARY_SETUP, MORE_SOURCES, ServicesMixin
 from next_listen_plays import PlaysMixin
 from next_listen_sources import SourcesMixin
 from next_listen_twitch import TwitchShelfMixin
@@ -36,11 +36,11 @@ from next_actions import when_finished
 from next_async import error_text, pool, run_async
 from next_widgets import FocalPicture, show_texture, icon_button, install_css, label, name_it
 
-SCOPES = (('all', 'All'), ('stations', 'Your stations'), ('radio', 'Radio'),
-          ('library', 'Library'), ('channels', 'Live channels'), ('world', 'World radio'), ('youtube', 'YouTube'))
+# Music has four scopes; the sources seldom wanted are one press away, under More sources (MORE_SOURCES).
+SCOPES = (('all', 'All'), ('stations', 'Stations'), ('library', 'Library'), ('radio', 'Radio'))
 # Choosing an ambience: every source that can play behind the music, offline sounds first.
 AMBIENCE_SCOPES = (('sounds', 'Sounds'), ('radio', 'Radio'), ('library', 'Library'), ('channels', 'Live channels'),
-                   ('youtube', 'YouTube'), ('world', 'World radio'), ('stations', 'Your stations'))
+                   ('youtube', 'YouTube'), ('world', 'World radio'), ('stations', 'Stations'))
 NETWORK_SCOPES = {'all': ('world',), 'world': ('world',), 'library': ('library',), 'channels': ('channels',),
                   'youtube': ('youtube',), 'speakers': ('speakers',)}
 DEBOUNCE_MS = 500
@@ -49,9 +49,9 @@ SEARCH_STOPPED_EMPTY = 'You stopped this search before it answered.'
 NOT_A_LINK = 'That is not a link Listening Room can open.'
 NO_LINK = 'Listening Room was asked to open a link, but none was given.'
 PRIVATE_LINK = ('That link points to a device on your own network, so it was not opened. '
-                'Paste it into Listen if you meant to play it.')
+                'Paste it into Music if you meant to play it.')
 LINK_WAITING = 'A link is waiting. It opens when you close this dialog.'
-NEEDS_ROOM = 'Enter a room first. %s plays inside a room, where the Mix shows it and can stop it.'
+NEEDS_ROOM = 'Enter a room first. %s plays inside a room, where Sound shows it and can turn it off.'
 SHELF_LIMIT = 6
 FULL_LIMIT = 20
 REVIEW_PAGES = 50
@@ -229,7 +229,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.stack.set_vexpand(True)
         self.stack.add_named(self.build_index(), 'index')
         self.stack.add_named(self.build_station_page(), 'station')
-        self.stack.add_named(self.build_history_page(), 'history')
+        self.stack.add_named(self.build_history_page(), 'history')     # the Played page
         view = Adw.ToolbarView()
         view.set_bottom_bar_style(Adw.ToolbarStyle.FLAT)
         view.set_content(self.stack)
@@ -250,7 +250,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         column.insert_child_after(self.build_ambience_banner(), None)
         column.append(self.search)
         self.scopes = Adw.ToggleGroup()
-        name_it(self.scopes, 'Listen from', '')
+        name_it(self.scopes, 'Music from', '')
         self.scopes.add_css_class('listen-scopes')
         self.scopes.set_halign(Gtk.Align.START)
         try:
@@ -263,7 +263,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         # shrinking group would cut their words: "Your stat…", "Live cha…").
         chips = Gtk.Box(spacing=8)
         chips.append(self.scopes)
-        chips.append(self.build_more_scopes())
+        chips.append(self.build_more_sources())
         chip_scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.AUTOMATIC, vscrollbar_policy=Gtk.PolicyType.NEVER,
                                            propagate_natural_height=True)
         chip_scroller.set_child(chips)
@@ -290,11 +290,11 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         return scroller
 
     def build_station_widgets(self):
-        self.station_back = Gtk.Button(label='‹ Listen')
+        self.station_back = Gtk.Button(label='‹ Music')
         self.station_back.add_css_class('flat')
         self.station_back.set_halign(Gtk.Align.START)
         self.station_back.connect('clicked', lambda *_: self.show_index())
-        self.station_back.update_property([Gtk.AccessibleProperty.LABEL], ['Back to Listen'])
+        self.station_back.update_property([Gtk.AccessibleProperty.LABEL], ['Back to Music'])
         self.station_holder.append(self.station_back)
 
         self.station_main = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=36)
@@ -357,6 +357,31 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         right.set_hexpand(True)
         self.station_main.append(right)
+
+        # At rest the page shows Feel and Presenter (AMB criterion 12). The mood rows, the presenter's budget,
+        # the list to try when it cannot play and what comes next are behind "Fine-tune…", and work as before.
+        feel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        feel.add_css_class('mood-card')
+        feel_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        feel_head.append(label('Feel', ['listen-title']))
+        feel_note = label('Changes apply from the next track', ['section-note'], wrap=True)
+        feel_note.set_hexpand(True)
+        feel_note.set_halign(Gtk.Align.END)
+        feel_head.append(feel_note)
+        feel.append(feel_head)
+        self.feel_group = Adw.ToggleGroup()
+        self.feel_group.add_css_class('mood')
+        name_it(self.feel_group, 'Feel', '')
+        self.feel_group.set_halign(Gtk.Align.START)
+        self.feel_group.set_homogeneous(False)
+        for choice in next_station.FEELS:
+            self.feel_group.add(Adw.Toggle(label=choice))
+        self.feel_group.connect('notify::active', lambda *_: self.feel_changed())
+        feel.append(self.feel_group)
+        self.feel_card = feel
+        right.append(feel)
+        fine = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        self.fine_tune = Gtk.Revealer(child=fine, reveal_child=False, transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
 
         moods = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         moods.add_css_class('mood-card')
@@ -447,7 +472,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         end_row.append(self.end_group)
         moods.append(end_row)
         self.end_row = end_row
-        right.append(moods)
+        fine.append(moods)
 
         # Title and switch, then the budget and feedback wrapping beneath: the card fits a narrow window.
         presenter_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -461,6 +486,17 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.presenter_switch.connect('notify::active', lambda *_: self.presenter_changed())
         presenter_head.append(self.presenter_switch)
         presenter_box.append(presenter_head)
+        right.append(presenter_box)
+        self.fine_button = Gtk.ToggleButton(label='Fine-tune…', halign=Gtk.Align.START)
+        self.fine_button.add_css_class('flat')
+        self.fine_button.set_tooltip_text('The mood in detail, how much the presenter says, what to try when it '
+                                          'cannot play, and what comes after this')
+        self.fine_button.connect('toggled', lambda button: self.fine_tune.set_reveal_child(button.get_active()))
+        right.append(self.fine_button)
+        right.append(self.fine_tune)
+        presenter_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        presenter_box.add_css_class('mood-card')
+        presenter_box.append(label('How much the presenter says', ['listen-title']))
         self.presenter_budget = label('', ['section-note'], wrap=True)
         presenter_box.append(self.presenter_budget)
         presenter_actions = Adw.WrapBox(child_spacing=12, line_spacing=8)
@@ -471,7 +507,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.presenter_music_only.connect('clicked', lambda *_: self.presenter_feedback('music_only'))
         presenter_actions.append(self.presenter_music_only)
         presenter_box.append(presenter_actions)
-        right.append(presenter_box)
+        fine.append(presenter_box)
 
         fallbacks = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         fallbacks.add_css_class('mood-card')
@@ -485,7 +521,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.add_fallback_popover.connect('show', lambda *_: self.fill_fallback_choices())
         self.add_fallback_button.set_popover(self.add_fallback_popover)
         fallbacks.append(self.add_fallback_button)
-        right.append(fallbacks)
+        fine.append(fallbacks)
 
         self.upcoming = Gtk.Expander(label='Show what’s up next')
         self.upcoming_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -493,7 +529,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.upcoming_box.set_margin_top(6)
         self.upcoming.set_child(self.upcoming_box)
         self.upcoming.connect('notify::expanded', lambda *_: self.render_upcoming())
-        right.append(self.upcoming)
+        fine.append(self.upcoming)
 
         self.station_breakpoints = None
         self.station_holder.append(self.station_main)
@@ -522,7 +558,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     def fit_scope_chips(self):
         """Give each chip group its natural width once it is on screen, so a narrow window scrolls the chips
         sideways instead of squeezing their words into "Your stat…" (a toggle group's own minimum ellipsizes)."""
-        groups = (self.scopes, getattr(self, 'more_scopes', None))
+        groups = (self.scopes,)
         key = (self.mode, self.scope_list)
         if key == self.chips_fitted or not self.scopes.get_mapped():
             return
@@ -546,19 +582,22 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         clamp = Adw.Clamp(maximum_size=1100, tightening_threshold=900,
                           margin_start=20, margin_end=20, margin_top=12, margin_bottom=28)
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        back = Gtk.Button(label='‹ Listen')
+        back = Gtk.Button(label='‹ Music')
         back.add_css_class('flat')
         back.set_halign(Gtk.Align.START)
         back.connect('clicked', lambda *_: self.show_index())
-        back.update_property([Gtk.AccessibleProperty.LABEL], ['Back to Listen'])
+        back.update_property([Gtk.AccessibleProperty.LABEL], ['Back to Music'])
         self.history_back = back
         column.append(back)
+        # The one Played page (AMB criterion 15): what played, what was taken from it, the station runs, and the
+        # marks: what was bookmarked from it, and ListenBrainz.
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        head.append(label('History', ['listen-heading']))
+        head.append(label('Played', ['listen-heading']))
         column.append(head)
         self.build_plays(column)
         self.history_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         column.append(self.history_body)
+        column.append(self.build_marks())
         clamp.set_child(column)
         scroller.set_child(clamp)
         return scroller
@@ -738,10 +777,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     # ---- search ------------------------------------------------------------
 
     def scope_key(self, group=None):
-        """The scope chosen in the group that just changed (the other group is cleared by scope_changed)."""
-        if group is self.more_scopes:
-            index = self.more_scopes.get_active()
-            return MORE_SCOPES[index][0] if 0 <= index < len(MORE_SCOPES) else None
+        """The scope chosen among the chips, or None while a source under More sources is the one shown."""
         index = self.scopes.get_active()
         return self.scope_list[index][0] if 0 <= index < len(self.scope_list) else None
 
@@ -764,10 +800,18 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         scope = self.scope_key(group)
         if scope is None:
             return
-        other = self.scopes if group is self.more_scopes else self.more_scopes
+        self.enter_scope(scope)
+
+    def choose_source(self, scope):
+        """A source under More sources was chosen: it is the scope now, and no chip is."""
+        self.more_sources.popdown()
         self.scope_syncing = True
-        other.set_active(Gtk.INVALID_LIST_POSITION)
+        self.scopes.set_active(Gtk.INVALID_LIST_POSITION)
         self.scope_syncing = False
+        self.enter_scope(scope)
+
+    def enter_scope(self, scope):
+        self.mark_more_sources(scope)
         if scope == self.scope:
             return
         self.scope = scope
@@ -1098,8 +1142,6 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.shelves = None
         if self.scope == 'speakers':
             self.render_speakers()
-        elif self.scope == 'remembered':
-            self.render_remembered()
         elif self.query:
             self.render_results()
         elif self.scope == 'all':
@@ -1134,7 +1176,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         history = next_station.history_rows(snapshot.get('station_recent') or [], snapshot.get('now') or time.time())
         if not history:
             return None
-        # One row per station (the most recent play): the History page keeps every play.
+        # One row per station (the most recent play): the Played page keeps every play.
         seen, latest = set(), []
         for row in history:
             key = row.get('station_id') or row.get('name')
@@ -1142,7 +1184,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
                 seen.add(key)
                 latest.append(row)
         return self.section('Recently played', [self.history_entry(row) for row in latest[:4]],
-                            trailing=self.link_button('History', self.show_history))
+                            trailing=self.link_button('Played', self.show_history))
 
     def radio_shelf(self):
         radio = self.radio_entries()
@@ -1158,7 +1200,8 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
 
     def channels_shelf(self):
         channels = self.channel_rows(shelf=True)
-        return self.section('Live channels', channels[:SHELF_LIMIT], note=self.twitch_footnote()) if channels else None
+        # On All the shelf is what is on now; "Live channels" is the source, under More sources.
+        return self.section('Live now', channels[:SHELF_LIMIT], note=self.twitch_footnote()) if channels else None
 
     def elsewhere_shelf(self):
         elsewhere = self.elsewhere_entries()
@@ -1175,7 +1218,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     def render_scope(self, scope):
         if scope == 'stations':
             rows = self.station_entries()
-            self.index_body.append(self.section('Your stations', rows,
+            self.index_body.append(self.section('Stations', rows,
                                                 note=None if rows else 'Save a station from Radio or Library.'))
         elif scope == 'radio':
             rows = self.radio_entries()[:FULL_LIMIT]
@@ -1251,7 +1294,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         scope = self.scope
         explained = False       # a section already says why nothing is listed: "Nothing matched" would be untrue
         if scope in ('all', 'stations'):
-            groups.append(('Your stations', self.matching(self.station_entries()), None))
+            groups.append(('Stations', self.matching(self.station_entries()), None))
         if scope in ('all', 'radio'):
             groups.append(('Radio', self.matching(self.radio_entries()), None))
         if scope in ('all', 'library'):
@@ -1352,7 +1395,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     def stations_shelf(self, stations):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        head.append(self.section_title('Your stations'))
+        head.append(self.section_title('Stations'))
         box.append(head)
         grid = Gtk.FlowBox(min_children_per_line=1, max_children_per_line=4, homogeneous=True,
                            column_spacing=14, row_spacing=14, selection_mode=Gtk.SelectionMode.NONE)
@@ -1861,6 +1904,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.reviewed.pop(station.get('id'), None)
         if self.station_id != station.get('id'):
             self.review_wanted.discard(self.station_id)
+            self.fine_button.set_active(False)      # another station's page opens at rest
         self.station = dict(station)
         self.station_id = station.get('id')
         self.station_sig = self.fallback_sig = None
@@ -1902,6 +1946,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.station_tile.add_css_class('tint-%d' % next_station.tint_index(name))
         programmable = next_station.programmable(station)
         self.moods_card.set_visible(programmable)
+        self.feel_card.set_visible(programmable)
         self.learned_card.set_visible(programmable)
         self.upcoming.set_visible(programmable)
         self.syncing = True
@@ -1913,6 +1958,9 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
                 index = labels.index(chosen[key]) if chosen[key] in labels else 0
                 if self.mood_groups[key].get_active() != index:
                     self.mood_groups[key].set_active(index)
+            feel = next_station.FEELS.index(next_station.feel(station))
+            if self.feel_group.get_active() != feel:
+                self.feel_group.set_active(feel)
             arc_labels = [choice for choice, _value in next_station.ARCS]
             arc = next_station.arc_label(station)
             arc_index = arc_labels.index(arc) if arc in arc_labels else 0
@@ -2179,6 +2227,17 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
                           toast=next_station.toast_text(key, label_text),
                           undo=next_station.undo_of(self.station, key))
 
+    def feel_changed(self):
+        """Feel: Calm, Steady or Lively. It changes the station from the next track and starts nothing."""
+        if getattr(self, 'syncing', False) or not isinstance(self.station, dict):
+            return
+        index = self.feel_group.get_active()
+        if not 0 <= index < len(next_station.FEELS) or next_station.FEELS[index] == next_station.feel(self.station):
+            return
+        chosen = next_station.FEELS[index]
+        self.save_station(next_station.with_feel(self.station, chosen), toast='Feel: ' + chosen,
+                          undo=next_station.undo_of(self.station, 'energy'))
+
     def arc_changed(self):
         if getattr(self, 'syncing', False) or not isinstance(self.station, dict):
             return
@@ -2383,9 +2442,12 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
     # ---- history -----------------------------------------------------------
 
     def show_history(self):
+        """Show the Played page (``history`` in code). Reads only: the bookmarks are read from this computer."""
         self.render_history()
         self.set_page('history')
         self.refresh_plays()
+        self.load_remembered()
+        self.render_marks()
         self.history_back.grab_focus()
 
     def history_rows(self):
@@ -2429,6 +2491,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         if self.stack.get_visible_child_name() == 'history':
             self.render_history()
             self.refresh_plays()
+            self.render_marks()
 
     # ---- links -------------------------------------------------------------
 

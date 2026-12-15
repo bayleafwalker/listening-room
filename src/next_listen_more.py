@@ -1,8 +1,9 @@
-"""Listen, continued: what the music services add beyond search.
+"""Music (``listen`` in code), continued: what the music services add beyond search.
 
 * Library kinds and opening an album or playlist (Jellyfin).
 * Speakers: Music Assistant players, browse and search, play on a speaker, radio mix, transfer.
-* History (the remembered scope): local bookmarks and, on request only, ListenBrainz history and recommendations.
+* More sources: the sources seldom wanted (YouTube, Live channels, World radio, Speakers), one press from the scopes.
+* The marks of the Played page: local bookmarks and, on request only, ListenBrainz history and recommendations.
 
 Everything here reads on request and plays nothing until you press a play action. The
 controls that stay on screen (kind choice, speaker choice, note entry) are built once and
@@ -23,7 +24,8 @@ from next_widgets import label, name_it
 LIBRARY_KINDS = (('albums', 'Albums'), ('playlists', 'Playlists'), ('recent', 'Recently added'), ('tracks', 'Tracks'))
 MA_KINDS = (('playlists', 'Playlists'), ('tracks', 'Tracks'), ('albums', 'Albums'))
 LIBRARY_SETUP = 'Connect Jellyfin in Preferences › Connections › Jellyfin to see the library.'
-MORE_SCOPES = (('speakers', 'Speakers'), ('remembered', 'History'))
+# Beside the four scopes: one control, More sources. Speakers stays here until Play on exists (O-SCREENS moves it).
+MORE_SOURCES = (('youtube', 'YouTube'), ('channels', 'Live channels'), ('world', 'World radio'), ('speakers', 'Speakers'))
 
 
 SHOWN_PLAYS = 8
@@ -57,6 +59,25 @@ def history_rows(rows):
         if isinstance(meta, dict):
             found.append({'artist': str(meta.get('artist_name', '')), 'title': str(meta.get('track_name', ''))})
     return found
+
+
+class SourcesButton(Gtk.Button):
+    """ "More sources": one plain button with its own popover (a menu button is two controls to a screen reader:
+    itself and the toggle inside it)."""
+    def __init__(self, content):
+        super().__init__(label='More sources')
+        self.add_css_class('more-sources')
+        self.popover = Gtk.Popover(child=content)
+        self.popover.set_parent(self)
+        self.connect('clicked', lambda *_: self.popover.popup())
+        self.connect('destroy', lambda *_: self.popover.unparent())
+
+    def do_size_allocate(self, width, height, baseline):
+        Gtk.Button.do_size_allocate(self, width, height, baseline)
+        self.popover.present()
+
+    def popdown(self):
+        self.popover.popdown()
 
 
 class ServicesMixin:
@@ -108,10 +129,40 @@ class ServicesMixin:
         self.speaker_box.append(row)
         box.append(self.speaker_box)
 
+        self.show_scope_controls()
+        return box
+
+    def build_more_sources(self):
+        """More sources: one control beside the scopes, offering the sources seldom wanted. Opening it reads and
+        starts nothing; choosing one makes it the scope."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_top=6, margin_bottom=6,
+                      margin_start=6, margin_end=6)
+        self.more_sources = SourcesButton(box)
+        self.source_items = {}
+        for key, title in MORE_SOURCES:
+            item = Gtk.Button(label=title)
+            item.add_css_class('flat')
+            item.get_child().set_xalign(0)
+            item.connect('clicked', lambda *_, key=key: self.choose_source(key))
+            self.source_items[key] = item
+            box.append(item)
+        return self.more_sources
+
+    def mark_more_sources(self, scope):
+        """More sources reads as chosen while one of its sources is the scope, and says which."""
+        title = dict(MORE_SOURCES).get(scope) if self.mode != 'ambience' else None
+        (self.more_sources.add_css_class if title else self.more_sources.remove_css_class)('suggested-action')
+        self.more_sources.set_tooltip_text('Showing ' + title if title else 'YouTube, live channels, world radio and speakers')
+        self.more_sources.set_visible(self.mode != 'ambience')      # choosing an ambience has its own scopes
+
+    def build_marks(self):
+        """The marks of the Played page: what was bookmarked from what played, and ListenBrainz on request."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=14)
         self.memory_box = Gtk.Box(spacing=8)
         self.memory_note = Gtk.Entry(placeholder_text='Optional note about this moment', hexpand=True)
         name_it(self.memory_note, 'Note for what is playing', None)
         remember = Gtk.Button(label='Remember playing')
+        remember.set_tooltip_text('Bookmark what is playing now. Bookmarks stay on this computer.')
         remember.connect('clicked', lambda *_: self.remember_playing())
         history = Gtk.Button(label='ListenBrainz history')
         history.connect('clicked', lambda *_: self.load_history())
@@ -119,26 +170,16 @@ class ServicesMixin:
         recs.connect('clicked', lambda *_: self.load_recommendations())
         for widget in (self.memory_note, remember, history, recs):
             self.memory_box.append(widget)
+        self.marks_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.append(self.marks_body)
         box.append(self.memory_box)
-        self.show_scope_controls()
+        self.marks_sig = None
         return box
-
-    def build_more_scopes(self):
-        """The scopes beyond the six: a second group on the same line; only one group is ever active."""
-        self.more_scopes = Adw.ToggleGroup(halign=Gtk.Align.START, homogeneous=False)
-        self.more_scopes.add_css_class('listen-scopes')
-        name_it(self.more_scopes, 'More places to listen from', '')
-        for key, title in MORE_SCOPES:
-            self.more_scopes.add(Adw.Toggle(label=title, name=key))
-        self.more_scopes.set_active(Gtk.INVALID_LIST_POSITION)
-        self.more_scopes.connect('notify::active', self.scope_changed)
-        return self.more_scopes
 
     def show_scope_controls(self):
         scope = self.scope
         self.kind_group.set_visible(scope == 'library')
         self.speaker_box.set_visible(scope == 'speakers')
-        self.memory_box.set_visible(scope == 'remembered')
         if getattr(self, 'channel_box', None) is not None:
             self.channel_box.set_visible(scope == 'channels')
 
@@ -150,8 +191,6 @@ class ServicesMixin:
             self.load_kind(self.kind)
         elif self.scope == 'speakers':
             self.load_speakers()
-        elif self.scope == 'remembered':
-            self.load_remembered()
 
     # ---- Jellyfin kinds, albums and playlists ----------------------------------------
 
@@ -231,7 +270,7 @@ class ServicesMixin:
 
     def show_library_scope(self):
         self.search.set_text('')
-        self.scopes.set_active(3)
+        self.scopes.set_active([key for key, _title in self.scope_list].index('library'))
 
     def render_opened(self):
         item = self.opened['item']
@@ -445,7 +484,7 @@ class ServicesMixin:
     def remembered_loaded(self, rows):
         if not self.closed:
             self.memory['local'] = rows
-            self.refresh()
+            self.render_marks()
         return False
 
     def remember_playing(self):
@@ -470,7 +509,7 @@ class ServicesMixin:
         if self.memory['busy']:
             return
         self.memory['busy'] = True
-        self.refresh()
+        self.render_marks()
 
         def work():
             return project(fetch())
@@ -483,7 +522,7 @@ class ServicesMixin:
             return False
         self.memory['busy'] = False
         self.memory['extra'] = {'title': title, 'rows': rows, 'error': error}
-        self.refresh()
+        self.render_marks()
         return False
 
     def load_history(self):
@@ -516,42 +555,37 @@ class ServicesMixin:
                                 'action': ('Open', lambda url=item['url']: self.open_external(url)), 'menu': []})
             else:
                 links = online_services.discovery_links(item)
-                entries.append({'kind': 'history', 'name': media_title(item) or 'Listen', 'detail': 'ListenBrainz',
+                entries.append({'kind': 'history', 'name': media_title(item) or 'Untitled', 'detail': 'ListenBrainz',
                                 'action': ('Find in Jellyfin', lambda query=links['query']: self.find_in_library(query)),
                                 'menu': [('Open in YouTube Music', lambda url=links['youtube_music']: self.open_external(url))]})
         return entries
 
-    def render_remembered(self):
-        # History is what played (the play history), then what the listener bookmarked from it.
-        summary = self.history_summary()
-        plays = [play for play in summary.get('plays') or [] if isinstance(play, dict)]
-        now = (self.snapshot or {}).get('now') or time.time()
-        played = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        head.append(self.section_title('Played'))
-        head.append(self.link_button('All history', self.show_history))
-        played.append(head)
-        for play in plays[:SHOWN_PLAYS]:
-            played.append(self.play_row(play, now))
-        if not plays:
-            played.append(label('Nothing has played yet. What you tune in to is listed here.', ['section-note'], wrap=True))
-        elif len(plays) > SHOWN_PLAYS:
-            played.append(label('All history lists every play, and what was learned from the ones you chose.',
-                                ['section-note'], wrap=True))
-        self.index_body.append(played)
-        local = self.memory['local']
+    def render_marks(self):
+        """The Played page's marks, when it shows and they moved: the bookmarks, then what ListenBrainz gave."""
+        if self.closed or self.stack.get_visible_child_name() != 'history':
+            return
+        local, extra = self.memory['local'], self.memory['extra']
+        signature = (None if local is None else [repr(item) for item in local], self.memory['busy'],
+                     [extra['title'], len(extra['rows']), extra['error']] if extra else None)
+        if signature == self.marks_sig:
+            return
+        self.marks_sig = signature
+        child = self.marks_body.get_first_child()
+        while child:
+            following = child.get_next_sibling()
+            self.marks_body.remove(child)
+            child = following
         rows = self.remembered_entries(local or [])
         note = 'Loading…' if local is None else None if rows else 'No bookmarks yet. Remember what is playing from here.'
-        self.index_body.append(self.section('Bookmarks', rows, note=note))
-        extra = self.memory['extra']
+        self.marks_body.append(self.section('Bookmarks', rows, note=note))
         if self.memory['busy']:
-            self.index_body.append(self.section('ListenBrainz', [], note='Reading ListenBrainz…'))
+            self.marks_body.append(self.section('ListenBrainz', [], note='Reading ListenBrainz…'))
         elif extra:
             rows = self.extra_entries(extra)
             note = extra['error'] or (None if rows else 'Nothing came back for this account yet.')
             if not extra['error'] and extra['title'] == 'ListenBrainz history':
                 note = note or 'Recent listens. Loading history does not submit anything.'
-            self.index_body.append(self.section(extra['title'], rows, note=note))
+            self.marks_body.append(self.section(extra['title'], rows, note=note))
 
     def services_signature(self):
         ma = self.ma
@@ -559,6 +593,4 @@ class ServicesMixin:
                 [self.opened['item'].get('id'), self.opened['state'], len(self.opened['tracks'])] if self.opened else None,
                 [ma['state'], [(p['id'], p.get('state'), p['available']) for p in ma['players']], ma['speaker'],
                  {str(k): [v['state'], len(v['rows'])] for k, v in ma['items'].items()}],
-                [plays_signature(self.snapshot) if self.scope == 'remembered' else None,
-                 self.memory['busy'], len(self.memory['local'] or []),
-                 [self.memory['extra']['title'], len(self.memory['extra']['rows'])] if self.memory['extra'] else None]]
+                ]

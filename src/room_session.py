@@ -596,6 +596,35 @@ def _suggested_atmosphere(identity):
     return {'kind': 'none', 'volume': 20, 'muted': False, 'window_open': 35}
 
 
+GENERIC_ROOM_NAMES = frozenset({'', 'your listening room', 'listening room', 'untitled'})
+
+
+def generic_room_name(name):
+    """True for a name that says nothing about a room (empty, or the placeholder earlier versions saved)."""
+    return (name if isinstance(name, str) else '').strip().lower() in GENERIC_ROOM_NAMES
+
+
+def room_name(recipe, rooms=None):
+    """A room's name, which is its own (AMB criterion 5): never what plays in it. One saved without a name, or
+    under the placeholder of an earlier version, is named after the room it was made from, else after the room
+    its scene belongs to, else "The quiet room"."""
+    name = hub.clean((recipe or {}).get('name'))
+    if not generic_room_name(name):
+        return name
+    try:
+        rooms = room_catalogue.rooms() if rooms is None else rooms
+    except (OSError, ValueError):
+        rooms = []
+    scene = ((recipe or {}).get('picture') or {}).get('preset_id')
+    for room in rooms:
+        if room.get('id') and room['id'] == (recipe or {}).get('room_id'):
+            return room['name']
+    for room in rooms:
+        if scene and room.get('view_id') == scene:
+            return room['name']
+    return 'The quiet room'
+
+
 def _config_generation():
     """Changes when a library connection or a radio favourite is saved, or when the date changes the seasonal
     rooms (which are offered, what each plays, which is featured), so windows reload them.
@@ -627,6 +656,8 @@ class Controller:
         self.more = None            # the request for it in flight (or the last that failed): see _ask_more
         stored = hub.load_json(self.directory / 'session.json', {})
         self.last_session = stored.get('last_session') if isinstance(stored, dict) else None
+        if isinstance(self.last_session, dict):
+            self.last_session['name'] = room_name(self.last_session)    # an earlier version's placeholder name
         # The scene opens where you are ("here"). Workspace 9 stays only when it was chosen explicitly:
         # older state stored the default without the placement_chosen mark, so that default is moved.
         self.settings = dict(placement='here', still=False, reduced_motion=False, living_light=True,
@@ -1215,8 +1246,16 @@ class Controller:
 
     def variants(self):
         values = hub.load_json(self.directory / 'room-variants.json', [])
-        return [v for v in values if isinstance(v, dict) and isinstance(v.get('id'), str)
-                and isinstance(v.get('name'), str) and isinstance(v.get('music'), dict)] if isinstance(values, list) else []
+        if not isinstance(values, list):
+            return []
+        rooms = None
+        found = [v for v in values if isinstance(v, dict) and isinstance(v.get('id'), str)
+                 and isinstance(v.get('name'), str) and isinstance(v.get('music'), dict)]
+        for value in found:
+            if generic_room_name(value['name']):    # saved under an earlier version's placeholder: shown under a real name
+                rooms = room_catalogue.rooms() if rooms is None else rooms
+                value['name'] = room_name(value, rooms)
+        return found
 
     def _cached_file(self, name, load):
         """`load()` for a saved file, re-reading only after the file changed.
@@ -1447,10 +1486,7 @@ class Controller:
         elif args.get('recipe'):
             recipe = _copy(args['recipe'])
         elif args.get('music'):
-            recipe = _copy(self.active or self.last_session or {
-                'id': 'custom', 'room_id': None, 'name': 'Your listening room',
-                'atmosphere': {'kind': 'none', 'volume': 20, 'muted': False, 'window_open': 35},
-                'picture': {'enabled': False, 'placement': self.settings['placement']}})
+            recipe = _copy(self.active or self._room_for_music())
         else:
             raise SessionError('Choose a room first')
         for key in ('music', 'atmosphere', 'picture'):
@@ -1472,6 +1508,27 @@ class Controller:
         self._validate_recipe(recipe)
         return recipe
 
+    def _room_for_music(self):
+        """The room that music started with no room on plays in (AMB criteria 3 and 4): the last room when it was a
+        real one, with its scene and ambience as they were left; else the room for this hour, with its own name
+        and scene and no ambience that was not asked for. Never a nameless room, and never one without a scene."""
+        last = self.last_session if isinstance(self.last_session, dict) else None
+        if last and not generic_room_name(last.get('name')) and (last.get('picture') or {}).get('preset_id') \
+                and (last.get('picture') or {}).get('enabled'):
+            return last
+        rooms = room_catalogue.rooms()
+        wanted = room_arrival.propose()['room']
+        room = next((r for r in rooms if r['id'] == wanted), None) or next((r for r in rooms if r.get('view_id')), None)
+        if room is None:
+            raise SessionError('Choose a room first')
+        return {'id': room['id'], 'room_id': room['id'], 'name': room['name'],
+                'poster_path': room.get('poster_path'), 'accent': room.get('accent'),
+                'atmosphere': {'kind': 'none', 'volume': 20, 'muted': False, 'window_open': 35},
+                'picture': {'preset_id': room.get('view_id'), 'enabled': True,
+                            'still': self.settings['still'] or self.settings['reduced_motion'],
+                            'placement': self.settings['placement'],
+                            'display': self.settings.get('display') or self.settings.get('preferred_display')}}
+
     def _validate_recipe(self, recipe):
         if not isinstance(recipe, dict) or not isinstance(recipe.get('music'), dict):
             raise SessionError('This saved room is incomplete')
@@ -1487,7 +1544,7 @@ class Controller:
         picture = recipe.setdefault('picture', {'enabled': False})
         if picture.get('placement', '9') not in ('9', 'here', 'pin', 'pip'):
             raise SessionError('Choose workspace 9, Here, Pin or Picture in picture')
-        recipe['name'] = hub.clean(recipe.get('name')) or 'Your listening room'
+        recipe['name'] = room_name(recipe)
 
     def _source(self, recipe):
         music = recipe['music']
@@ -3513,6 +3570,53 @@ class Controller:
                                                                'reset_at': saved_memory.get('reset_at', -1)}
             self._persist()
             return {'message': 'Upcoming selections updated'}
+
+    @action('keep_going')
+    def _act_keep_going(self, args):
+        """Keep it going (AMB criterion 8): library music that would end by itself (a track, an album or a playlist
+        played without a station) goes on with related music after its last item. What plays is not interrupted.
+        It becomes an unsaved run (STS decision 4): nothing is saved, and Save as station keeps it."""
+        with self.lock:
+            music = (self.active or {}).get('music') or {}
+            reference = music.get('reference') if isinstance(music.get('reference'), dict) else {}
+            if not self.active or self.transition:
+                raise SessionError('Wait until the room is ready')
+            if self.program is not None or music.get('station'):
+                return {'message': 'The music already keeps going'}
+            if reference.get('provider') != 'jellyfin':
+                raise SessionError('Only library music can be kept going')
+            queue = [item for item in music.get('queue') or [] if isinstance(item, dict)] or [reference]
+            index = music.get('queue_index', 0)
+            index = index if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(queue) else len(queue) - 1
+            seed = music.get('collection_reference') if isinstance(music.get('collection_reference'), dict) else reference
+            try:
+                station = station_engine.normalize({
+                    'id': station_engine.run_identity(), 'name': seed.get('name') or reference.get('name') or 'More like this',
+                    'sources': [{'source_id': 'library', 'reference': seed}], 'fallbacks': [], 'preferences': {},
+                    'end_policy': 'stop', 'arc': 'none', 'generation': {'kind': 'collection'}})
+            except ValueError as error:
+                raise SessionError(str(error)) from None
+            program = station_engine.Program(station, queue, trusted_resolver=self._metadata_cached)
+            aired = queue[:index + 1]
+            program.consumed = {station_engine.identity(item) for item in aired}
+            program.recent = program.played = [_copy(item) for item in aired[-station_engine.MAX_RECENT:]]
+            program.retune()
+            tracks = [item for item in aired if item.get('type') == 'Audio']
+            program.go_on_from(seed, tracks[::-1] or [reference])
+            self.program = program
+            music['station'] = _copy(program.station)
+            music['station_source_index'] = 0
+            self.presenter_ends = 0
+            self.station_history.insert(0, {
+                'id': hashlib.sha256((station['id'] + str(self.clock()) + str(self.generation)).encode()).hexdigest()[:16],
+                'station': _copy(station), 'time': self.clock(), 'source_index': 0, 'tracks': [_copy(reference)]})
+            self.station_history = self.station_history[:20]
+            self.last_session = _copy(self.active)
+            self.errors.pop('music', None)
+            self._persist()
+            self._prefetch_more()
+        self._changed()
+        return {'message': 'The music will keep going'}
 
     @action('station.reset_memory')
     def _act_station_reset_memory(self, args):

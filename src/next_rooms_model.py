@@ -216,7 +216,7 @@ def preview(entry, snapshot):
             'music': entry['music'] or 'Music', 'music_detail': music_detail(entry), 'scene': scene,
             'scene_available': entry['scene_available'], 'scene_on': entry['scene_on'],
             'ambience': entry['ambience'] or 'No ambience',
-            'ambience_detail': 'Rain, traffic and more from Mix once inside' if not entry['ambience'] else 'Plays with the room',
+            'ambience_detail': 'Rain, traffic and more from Sound once inside' if not entry['ambience'] else 'Plays with the room',
             'tags': [tag.capitalize() if tag.islower() else tag for tag in entry['tags']],
             'button': 'Open room' if inside else 'Enter room', 'inside': inside, 'note': note}
 

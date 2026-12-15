@@ -26,6 +26,8 @@ MINI_CSS = '''
 .mini { background: #0e0f12; border-radius: 16px; }
 .mini .mini-scrim { background-image: linear-gradient(90deg, rgba(12,10,8,.94) 0%, rgba(12,10,8,.84) 55%, rgba(12,10,8,.6)),
   linear-gradient(0deg, rgba(12,10,8,.7), rgba(12,10,8,0) 70%); }
+.mini.narrow .mini-scrim { background-image: linear-gradient(180deg, rgba(12,10,8,.72) 0%, rgba(12,10,8,.1) 26%,
+  rgba(12,10,8,.1) 62%, rgba(12,10,8,.86) 100%); }
 .mini .mini-name { font-family: "Newsreader", "Source Serif 4", "Noto Serif", Georgia, serif; font-size: 26px; color: #ffffff; }
 .mini.narrow .mini-name { font-size: 22px; }
 .mini .mini-line { font-size: 13px; color: rgba(255,255,255,.9); }

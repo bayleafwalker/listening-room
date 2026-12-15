@@ -1,9 +1,10 @@
-"""The next Listening Room window (libadwaita): Rooms, Listen and Now.
+"""The next Listening Room window (libadwaita): Rooms, Now and Music.
 
 It talks to the shared session controller only through session_client, never
 touches players itself, and never sends a command that starts or changes
-playback while you browse. Listen is provisional here; Rooms (next_rooms), Now, Mix,
-Timer, Output, toasts and banners are the finished shell.
+playback while you browse. The room is the home: Now is a destination of the switcher, and after the idle
+timeout it shows only the scene, the light and the room's name (ambient mode). Code names keep the words of
+earlier versions (``listen`` is the Music page, ``mix`` the Sound sheet); people never see them.
 """
 import collections
 import json
@@ -43,10 +44,11 @@ MINI_WIDTH = 560  # below this the mini layout replaces the window
 FULL_SIZE = (1000, 720)
 START_GRACE_S = 8  # how long a start command may take before Now is abandoned
 TOAST_GAP = 12                  # between a toast and what it sits above
-NOW_CONTROLS_CLEARANCE = 140    # Now's control row (play, volume, Mix) and its bottom padding
+NOW_CONTROLS_CLEARANCE = 140    # Now's control row (play, volume, Sound) and its bottom padding
 CARD_GAP = 16                   # at least this much between the start card and the room's name and chip
 MINI_CONTROLS_CLEARANCE = 96    # the mini layout's control row
-TOAST_ROOM = 120                # window height kept free for a toast above the open Mix
+TOAST_ROOM = 120                # window height kept free for a toast above the open Sound sheet
+AMBIENT_FADE_MS = 700           # how long Now's words and controls take to leave in ambient mode
 MUSIC_STARTS = ('music', 'online', 'link', 'station.start', 'station.replay')  # starts that replace a room's music
 class Shortcut(tuple):
     """One row of SHORTCUT_PAGES: (GTK accelerator the dialog draws, the key as plain text, what it does). As a
@@ -64,12 +66,12 @@ class Shortcut(tuple):
 SHORTCUT_PAGES = (
     ('General', (
         Shortcut('<Control>1', 'Ctrl+1', 'Rooms', 'win.show-rooms'),
-        Shortcut('<Control>2', 'Ctrl+2', 'Listen', 'win.show-listen'),
+        Shortcut('<Control>2', 'Ctrl+2', 'Music', 'win.show-listen'),
         Shortcut('<Control>3', 'Ctrl+3', 'Now', 'win.show-now'),
         Shortcut('<Control>m', 'Ctrl+M', 'Mini player', 'win.mini-player'),
         Shortcut('<Control>comma', 'Ctrl+,', 'Preferences', 'win.preferences'),
         Shortcut('<Control>question', 'Ctrl+?', 'Keyboard shortcuts', 'win.shortcuts', alts=('<Control><Shift>slash',)),
-        Shortcut('Escape', 'Esc', 'Close Mix or a dialog, then go back to where you were'),
+        Shortcut('Escape', 'Esc', 'Close Sound or a dialog, then go back to where you were'),
     )),
     ('Rooms', (
         Shortcut('Return', 'Enter', 'Enter the focused room'),
@@ -82,9 +84,9 @@ SHORTCUT_PAGES = (
         Shortcut('<Control><Shift>p', 'Ctrl+Shift+P', 'Pop out the video or vista, or bring it back into this window',
                  'win.video-pop'),
     )),
-    ('Mix', tuple(Shortcut(*row) for row in MIX_SHORTCUTS)),   # read by the Mix's key controller
-    ('Listen', (
-        Shortcut('<Control>f', 'Ctrl+F', 'Search Listen', 'listen.search'),
+    ('Sound', tuple(Shortcut(*row) for row in MIX_SHORTCUTS)),   # read by the Sound sheet's key controller
+    ('Music', (
+        Shortcut('<Control>f', 'Ctrl+F', 'Search Music', 'listen.search'),
         Shortcut('<Control>l', 'Ctrl+L', 'Add a link', 'listen.link'),
         Shortcut('<Control>v', 'Ctrl+V', 'Add a link from the clipboard, outside text fields', 'listen.paste'),
     )),
@@ -139,7 +141,6 @@ class NextWindow(Adw.ApplicationWindow):
         self.offline_error = ''
         self.config_generation = None  # library connections and favourites, as the controller last saw them
         self.browse_narrow = False     # Browse rooms was chosen in the narrow (mini) layout
-        self.listen_first = False      # the active room began with Tune in, not with a room
         self.toast_margin = self.toast_key = self.pending_key = None
         self.mode_buttons_hidden = False
         self.action_toasts = 0         # toasts with an action (Undo, Details) on screen or queued
@@ -183,11 +184,16 @@ class NextWindow(Adw.ApplicationWindow):
         self.header.pack_start(self.back)
         self.browse = Adw.ViewStack()
         self.browse.add_titled_with_icon(self.build_rooms(), 'rooms', 'Rooms', 'view-grid-symbolic')
-        self.browse.add_titled_with_icon(self.build_listen(), 'listen', 'Listen', 'audio-headphones-symbolic')
+        # Now is a destination (AMB criterion 1). With a room on its target shows the room itself (the 'now' page
+        # of self.pages); with none on, this page says so in words, and starts nothing (criterion 2).
+        self.browse.add_titled_with_icon(self.build_no_room(), 'now', 'Now', 'media-playback-start-symbolic')
+        self.browse.add_titled_with_icon(self.build_listen(), 'listen', 'Music', 'audio-headphones-symbolic')
+        self.browse_last = 'rooms'     # the browse page behind Now: Rooms or Music
+        self.browse.connect('notify::visible-child', lambda *_: self.browse_changed())
         self.switcher = Adw.ViewSwitcher(stack=self.browse, policy=Adw.ViewSwitcherPolicy.WIDE)
         self.header.set_title_widget(self.switcher)
         # Choosing an ambience is a destination: the header names it and Back leaves it (see sync_mode_header).
-        self.mode_back = icon_button('go-previous-symbolic', 'Back to Mix', lambda: self.listen.end_ambience(returned=True),
+        self.mode_back = icon_button('go-previous-symbolic', 'Back to Sound', lambda: self.listen.end_ambience(returned=True),
                                      ['header-pill'])
         self.mode_back.set_visible(False)
         self.header.pack_start(self.mode_back)
@@ -211,7 +217,7 @@ class NextWindow(Adw.ApplicationWindow):
         for widget in (self.menu_button, self.timer_button, self.output_button, self.timer_chip):
             self.header.pack_end(widget)
         self.toolbar.add_top_bar(self.header)
-        # Below MINI_WIDTH the Rooms | Listen switcher moves from the header (where it is cut off) to a bar at the bottom.
+        # Below MINI_WIDTH the Rooms | Now | Music switcher moves from the header (where it is cut off) to a bar at the bottom.
         self.switcher_bar = Adw.ViewSwitcherBar(stack=self.browse)
         self.toolbar.add_bottom_bar(self.switcher_bar)
         self.toolbar.add_top_bar(self.build_offline_banner())
@@ -375,7 +381,7 @@ class NextWindow(Adw.ApplicationWindow):
         self.section_bar.set_child(box)
         return self.section_bar
 
-    SECTION_WORDS = {'rooms': 'Rooms', 'listen': 'Listen', 'now': 'Now', 'mini': 'The mini player',
+    SECTION_WORDS = {'rooms': 'Rooms', 'listen': 'Music', 'now': 'Now', 'mini': 'The mini player',
                      'mini-window': 'The mini player', 'pending': 'Now'}
 
     def guard(self, section, render, *args):
@@ -429,7 +435,34 @@ class NextWindow(Adw.ApplicationWindow):
         self.want_now = True
         self.want_since = time.monotonic()
 
-    # ---- Listen (provisional) ----------------------------------------------
+    def build_no_room(self):
+        """What Now says while no room is on: where a room comes from. It starts nothing."""
+        page = Adw.StatusPage(icon_name='weather-clear-night-symbolic', title='No room is on yet',
+                              description='Enter a room, or start some music: it plays in a room of its own, '
+                                          'with a scene and its light.')
+        buttons = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        for text, tip, action in (('Choose a room', 'Show the rooms', self.show_rooms),
+                                  ('Choose music', 'Show Music', self.show_listen)):
+            button = Gtk.Button(label=text)
+            button.add_css_class('pill')
+            button.set_tooltip_text(tip)
+            button.connect('clicked', lambda *_, go=action: go())
+            buttons.append(button)
+        page.set_child(buttons)
+        self.no_room = page
+        return page
+
+    def browse_changed(self):
+        """The switcher's Now: the room itself when one is on (or starting), else the page that says none is."""
+        name = self.browse.get_visible_child_name()
+        if name != 'now':
+            self.browse_last = name or 'rooms'
+            return
+        if self.pending or self.snapshot.get('active') or self.snapshot.get('video'):
+            self.browse.set_visible_child_name(self.browse_last)
+            self.show_now()
+
+    # ---- Music (the Music page; ``listen`` in code) ---------------------------
 
     def build_listen(self):
         from next_listen import ListenPage
@@ -467,10 +500,10 @@ class NextWindow(Adw.ApplicationWindow):
         self.chip = label('', ['source-chip'])
         self.chip.set_halign(Gtk.Align.START)
         chips.append(self.chip)
-        # Tune in replaced this room's music: say so; Save as my room… is in the Mix and the toast.
+        # Tune in replaced this room's music: say so; Save as my room… is in Sound and the toast.
         self.changed_chip = label('Changed', ['room-changed'])
         self.changed_chip.set_visible(False)
-        self.changed_chip.set_tooltip_text('The music or scene differs from the saved room. Save it from the Mix.')
+        self.changed_chip.set_tooltip_text('The music or scene differs from the saved room. Save it from Sound.')
         chips.append(self.changed_chip)
         self.watching = Watching(self)      # "Watching · title" with Stop watching (the Watch window)
         chips.append(self.watching.chip)
@@ -480,14 +513,21 @@ class NextWindow(Adw.ApplicationWindow):
         self.now_detail = label('', ['now-detail'], ellipsize=True)
         line.append(self.now_line)
         line.append(self.now_detail)
-        # A room started from Listen has no scene of its own: offer one, never a black room.
-        self.choose_scene = Gtk.Button(label='Choose a scene', halign=Gtk.Align.START, visible=False)
-        self.choose_scene.add_css_class('glass')
-        self.choose_scene.add_css_class('pill')
-        self.choose_scene.connect('clicked', lambda *_: self.choose_other('picture'))
+        # While the last item of music that ends by itself plays, and after it ended: one press and it goes on
+        # with related music (AMB criteria 8 and 9). Nothing is saved.
+        self.keep_going = Gtk.Button(label='Keep it going', halign=Gtk.Align.START, visible=False)
+        self.keep_going.add_css_class('glass')
+        self.keep_going.add_css_class('pill')
+        self.keep_going.set_tooltip_text('When this ends, go on with more music like it')
+        self.keep_going.connect('clicked', lambda *_: self.keep_it_going())
         self.phone_stream = PhoneStream(self)   # "Playing on phone" with Next, Stop and Bring back here, after a handoff
-        for widget in (chips, self.room_name, line, self.phone_stream.box, self.choose_scene):
+        for widget in (chips, self.room_name, line, self.phone_stream.box, self.keep_going):
             text.append(widget)
+        # Ambient mode (AMB criterion 7): after the idle timeout these leave with the controls and the header, by
+        # widget opacity (so nothing hidden stays focusable or read aloud); the room's name and a caption stay.
+        self.ambient_parts = [chips, line, self.phone_stream.box, self.keep_going]
+        self.ambient = False
+        self.ambient_fade = None
         self.title_dissolve = TitleDissolve(text)
         self.scene.dissolve_listener = self.title_dissolve
         column.append(self.watching.stage)     # the video, when it plays in this window, above the title
@@ -507,10 +547,10 @@ class NextWindow(Adw.ApplicationWindow):
         self.mix_button = Gtk.Button(halign=Gtk.Align.START)
         self.mix_button.add_css_class('glass')
         self.mix_button.add_css_class('mix-button')
-        name_it(self.mix_button, 'Mix', 'Mix')
+        name_it(self.mix_button, 'Sound', 'Sound')
         inner = Gtk.Box(spacing=12)
         inner.append(Gtk.Image(icon_name='preferences-system-symbolic'))
-        inner.append(label('Mix', ['heading']))
+        inner.append(label('Sound', ['heading']))
         self.mix_summary = label('', ['mix-summary'], ellipsize=True)
         self.mix_summary.set_max_width_chars(28)
         inner.append(self.mix_summary)
@@ -588,6 +628,11 @@ class NextWindow(Adw.ApplicationWindow):
         self.banner_retry.connect('clicked', lambda *_: self.try_again())
         self.banner_choose = Gtk.Button(label='Choose another', valign=Gtk.Align.CENTER)
         self.banner_choose.connect('clicked', lambda *_: self.choose_other(self.banner_layer))
+        self.banner_keep = Gtk.Button(label='Keep it going', valign=Gtk.Align.CENTER, visible=False)
+        self.banner_keep.add_css_class('suggested-action')
+        self.banner_keep.set_tooltip_text('Go on with more music like it')
+        self.banner_keep.connect('clicked', lambda *_: self.keep_it_going())
+        banner.append(self.banner_keep)
         banner.append(self.banner_retry)
         banner.append(self.banner_choose)
         self.banner_layer = None
@@ -655,10 +700,6 @@ class NextWindow(Adw.ApplicationWindow):
         self.render_pending()
         self.show_page('now')
         room = self.snapshot.get('active')
-        if action in MUSIC_STARTS and not room:
-            self.listen_first = True     # Tune in with no room: Now offers Choose a scene
-        elif action in ('enter', 'return'):
-            self.listen_first = False
         if room and action in MUSIC_STARTS and not model.ad_hoc(self.snapshot, self.catalogue):
             done = self.then_mark_changed(room, name, done)
         ticket = self.command(action, args, done=lambda result: (self.pending_done(pending, result), done(result) if done else None),
@@ -851,7 +892,7 @@ class NextWindow(Adw.ApplicationWindow):
             self.changed_chip.set_visible(False)
             self.banner.set_visible(False)      # the last room's layer news is not about this start
             self.marker.set_visible(False)
-            self.choose_scene.set_visible(False)
+            self.keep_going.set_visible(False)
             self.now_line.set_text('')
             self.now_detail.set_visible(False)
             if pending.get('art'):
@@ -883,7 +924,6 @@ class NextWindow(Adw.ApplicationWindow):
         info = model.now_model(snapshot)
         if info is None:
             return
-        ad_hoc = model.ad_hoc(snapshot, self.catalogue)
         assets = model.scene_assets(snapshot.get('active'), self.presets)
         own_scene = bool(assets.get('still') or assets.get('loop'))
         # The scene first: a room change starts its dissolve while the title still names the old room,
@@ -892,12 +932,12 @@ class NextWindow(Adw.ApplicationWindow):
                              model.motion_allowed(snapshot, self.system_animations))
         self.chip.set_text('Not connected' if self.offline else info['chip'])
         self.chip.set_visible(True)
-        # A room started from Listen, or saved under a generic name, is named after what plays; the line
-        # under it then says the track, never the same name again.
+        # The room's own name, and what plays as the line under it.
         name, line, detail = model.now_text(snapshot, self.catalogue)
         self.room_name.set_text(name)
         self.changed_chip.set_visible(model.room_changed(snapshot, self.catalogue))
-        self.choose_scene.set_visible((ad_hoc or self.listen_first or not own_scene) and any(scene['available'] for scene in self.layer_options('picture')))
+        ending = model.finite_music(snapshot)
+        self.keep_going.set_visible(ending == 'last')       # once it ended, the banner offers it
         self.now_line.set_text(line)
         self.now_detail.set_text('· ' + detail if detail else '')
         self.now_detail.set_visible(bool(detail))
@@ -921,6 +961,8 @@ class NextWindow(Adw.ApplicationWindow):
             self.banner_detail.set_text(failed['detail'])
             self.show_details(self.banner_details, failed['error'])
             self.banner_retry.set_visible(not failed.get('ended'))     # an ended station did not fail: nothing to retry
+            self.banner_keep.set_visible(bool(failed.get('keep_going')))
+            self.banner_keep.set_sensitive(not self.offline)
         self.apply_accent(info['accent'])
         shown = (failed and failed['layer'], tuple(item['kind'] for item in info['timers']), info['state'])
         if shown != getattr(self, 'shown', None):
@@ -993,7 +1035,7 @@ class NextWindow(Adw.ApplicationWindow):
         art = shown in ('now', 'mini')
         self.toolbar.set_extend_content_to_top_edge(art)
         self.back.set_visible(in_now)
-        name_it(self.back, 'Back to Listen' if self.now_origin == 'listen' else 'Back to rooms')
+        name_it(self.back, 'Back to Music' if self.now_origin == 'listen' else 'Back to rooms')
         if name == 'now' and previous != 'now':
             GLib.idle_add(lambda: self.focus_play() and False)
         self.sync_mode_header()
@@ -1076,7 +1118,9 @@ class NextWindow(Adw.ApplicationWindow):
             self.focus_play()
             return
         if not self.snapshot.get('active') and not self.snapshot.get('video'):
-            self.toast('You are not in a room yet')
+            # No room is on: the answer is on the page, in words (AMB criterion 2). Nothing starts.
+            self.browse.set_visible_child_name('now')
+            self.show_page('browse')
             return
         self.show_page('now')
         self.focus_play()
@@ -1193,6 +1237,17 @@ class NextWindow(Adw.ApplicationWindow):
 
     def toggle_room(self):
         return self.actions.toggle()
+
+    def keep_it_going(self):
+        """Keep it going: the music that would end by itself goes on with related music. Nothing is saved."""
+        for button in (self.keep_going, self.banner_keep):
+            button.set_sensitive(False)         # one press; the next snapshot shows what became of it
+
+        def ended():
+            for button in (self.keep_going, self.banner_keep):
+                button.set_sensitive(not self.offline)
+        when_finished(self.command('keep_going', {}, done=lambda _r: self.toast('It keeps going with more music like this')),
+                      ended)
 
     def next_track(self):
         self.command('layer', {'layer': 'music', 'action': 'next'})
@@ -1469,20 +1524,25 @@ class NextWindow(Adw.ApplicationWindow):
 
     # ---- idle fade ------------------------------------------------------------------------
 
+    # Ambient mode (AMB criterion 7): after IDLE_MS with nothing asking for attention, Now is the scene, its light
+    # and the room's name. The controls, the header, the chips, the music line and any pill leave by widget
+    # opacity; a caption stays. Any input (kick_idle) brings everything back at once.
+
     def kick_idle(self):
         if self.idle_timer:
             GLib.source_remove(self.idle_timer)
             self.idle_timer = None
         self.set_cursor_from_name(None)
-        self.controls.set_opacity(1)
-        self.header.set_opacity(1)
+        self.set_ambient(False)
         if self.current_page() == 'now' and self.fades():
             self.idle_timer = GLib.timeout_add(IDLE_MS, self.fade_out)
 
     def fades(self):
-        """No idle fade under reduced motion, when it is turned off, with Mix open, or while a banner shows."""
+        """No ambient mode under reduced motion, when it is turned off, while a start is pending, with Sound, a
+        popover or a dialog open, or while a banner or an action toast shows."""
         settings = self.snapshot.get('settings') or {}
         return (self.system_animations and not settings.get('reduced_motion') and not settings.get('keep_controls')
+                and not self.pending
                 and self.get_visible_dialog() is None      # a dialog's pointer never reaches the Now overlay
                 and not self.sheet.get_open() and not self.banner.get_visible() and not self.action_toasts
                 and not any(button.get_active() for button in (self.timer_button, self.output_button, self.menu_button)))
@@ -1490,10 +1550,37 @@ class NextWindow(Adw.ApplicationWindow):
     def fade_out(self):
         self.idle_timer = None
         if self.current_page() == 'now' and self.fades():
-            self.controls.set_opacity(0)
-            self.header.set_opacity(0)
+            self.set_ambient(True)
             self.set_cursor_from_name('none')
         return False
+
+    def ambient_widgets(self):
+        return [self.controls, self.header, *self.ambient_parts]
+
+    def set_ambient(self, ambient):
+        """Enter ambient mode with a short fade, or leave it at once."""
+        if self.ambient_fade is not None:
+            self.ambient_fade.pause()
+            self.ambient_fade = None
+        widgets = self.ambient_widgets()
+        if not ambient:
+            if self.ambient:
+                self.ambient = False
+                self.remove_css_class('ambient')
+            for widget in widgets:
+                widget.set_opacity(1)
+            return
+        if self.ambient:
+            return
+        self.ambient = True
+        self.add_css_class('ambient')       # the room's name as a whisper, and a lighter scrim (CSS; a look only)
+
+        def step(value):
+            for widget in widgets:
+                widget.set_opacity(value)
+        self.ambient_fade = Adw.TimedAnimation.new(self, 1., 0., AMBIENT_FADE_MS, Adw.CallbackAnimationTarget.new(step))
+        self.ambient_fade.connect('done', lambda *_: step(0.))
+        self.ambient_fade.play()
 
     # ---- polling and lifecycle -----------------------------------------------------------------
 
@@ -1516,7 +1603,7 @@ class NextWindow(Adw.ApplicationWindow):
         card = self.pending_card if self.pending_card.get_visible() else self.banner if self.banner.get_visible() else None
         words = (self.pending_title, self.pending_detail, self.banner_title, self.banner_detail)
         # While a card shows, what Now's text says (and which of its rows show) moves the room for it.
-        text_rows = (self.room_name, self.now_line, self.now_detail, self.chip, self.changed_chip, self.choose_scene)
+        text_rows = (self.room_name, self.now_line, self.now_detail, self.chip, self.changed_chip, self.keep_going)
         key = (card, self.offline, overlay.get_width(), overlay.get_height(),
                card is not None and tuple(label.get_text() for label in words),
                card is not None and tuple((row.get_visible(), getattr(row, 'get_text', row.get_label)())
@@ -1817,7 +1904,7 @@ class NextWindow(Adw.ApplicationWindow):
             elif outcome:
                 self.pending_started(pending, snapshot)
                 pending = None
-        now_state = (pending and pending['state'], self.offline, self.listen_first, self.catalogue, self.presets)
+        now_state = (pending and pending['state'], self.offline, self.catalogue, self.presets)
         if pending:
             self.guard('pending', self.render_pending) if pending['state'] == 'failed' else None
             if active and pending['state'] == 'failed' and self.due('now', playing_changed, *now_state):
@@ -1827,8 +1914,8 @@ class NextWindow(Adw.ApplicationWindow):
                 self.guard('now', self.render_now, snapshot)
         elif self.current_page() == 'now' and not snapshot.get('video'):
             self.show_rooms()          # with a video playing and no room, Now shows Watching (next_watching)
-        if not active and not self.pending:
-            self.listen_first = False
+        if active and self.current_page() == 'browse' and self.browse.get_visible_child_name() == 'now':
+            self.show_now()            # a room came on while the page said none was: Now is the room
         self.guard('access', self.render_access, snapshot)
         self.update_living_light()
         self.guard('doorway', self.consider_doorway, snapshot)

@@ -56,8 +56,8 @@ class SourcesMixin:
                 self.scopes.add(Adw.Toggle(label=title, name=key))
             keys = [key for key, _title in self.scope_list]
             self.scopes.set_active(keys.index(self.scope) if self.scope in keys else Gtk.INVALID_LIST_POSITION)
-            if getattr(self, 'more_scopes', None) is not None:
-                self.more_scopes.set_active(Gtk.INVALID_LIST_POSITION)
+            if getattr(self, 'more_sources', None) is not None:
+                self.mark_more_sources(self.scope)
         finally:
             self.scope_syncing = False
 

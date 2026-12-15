@@ -1,7 +1,7 @@
-"""Listen's play history: who picked each play, the taste taken from the chosen ones, and "From what I chose".
+"""Music's play history: who picked each play, the taste taken from the chosen ones, and "From what you chose".
 
 docs/plans/listening-room-history.md fixes the words. The functions at the top turn plays and taste into rows, so
-the wording is testable without a display. The mixin adds them to Listen's History page and a shelf to its index.
+the wording is testable without a display. The mixin adds them to the Played page and a shelf to the Music index.
 Everything shown comes from the snapshot's ``history``, so showing it sends the session nothing. A correction sends
 ``history.correct`` or ``taste.correct``; nothing here starts or changes playback.
 """
@@ -16,7 +16,7 @@ from next_widgets import label
 
 MARK_WORDS = {'chosen': 'You chose', 'station': 'Station', 'someone_else': 'Someone else'}
 CORRECTIONS = {'chosen': 'I chose this', 'station': 'A station played this', 'someone_else': 'Someone else chose this'}
-TASTE_TITLE, CHOSEN_TITLE = 'Inferred from what you chose', 'From what I chose'
+TASTE_TITLE, CHOSEN_TITLE = 'Inferred from what you chose', 'From what you chose'
 TASTE_NOTE = ('The artists of the plays you chose yourself. What a station or a room picked, and what someone else '
               'started, never counts.')
 NO_TASTE = 'Nothing yet. An artist appears here when you choose something by them.'
@@ -56,7 +56,7 @@ def artist_detail(artist):
 
 
 def chosen_entries(summary, limit=SHOWN_CHOSEN):
-    """Rows for the "From what I chose" shelf, from the snapshot's history summary."""
+    """Rows for the "From what you chose" shelf, from the snapshot's history summary."""
     items = (summary or {}).get('from_chosen')
     return [{'kind': 'chosen', 'name': play_name(item), 'detail': item.get('artist') or ''}
             for item in (items if isinstance(items, list) else [])[:limit] if isinstance(item, dict)]
@@ -69,7 +69,7 @@ class PlaysMixin:
         self.plays_sig = None         # what the page shows
 
     def build_plays(self, column):
-        """The History page's plays and taste, above the station runs."""
+        """The Played page's plays and taste, above the station runs."""
         self.plays_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         column.append(self.plays_body)
         taste = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=14)
@@ -90,11 +90,11 @@ class PlaysMixin:
         summary = self.history_summary()
         if self.mode == 'ambience' or not summary.get('total'):
             return None
-        return self.section(CHOSEN_TITLE, chosen_entries(summary), trailing=self.link_button('History', self.show_history),
+        return self.section(CHOSEN_TITLE, chosen_entries(summary), trailing=self.link_button('Played', self.show_history),
                             note=None if summary.get('from_chosen') else NO_CHOSEN)
 
     def refresh_plays(self):
-        """Draw the plays and the taste from the snapshot, when the History page shows and they moved."""
+        """Draw the plays and the taste from the snapshot, when the Played page shows and they moved."""
         if self.closed or self.stack.get_visible_child_name() != 'history':
             return
         summary = self.history_summary()
@@ -122,7 +122,7 @@ class PlaysMixin:
             self.taste_body.append(self.artist_row(artist))
 
     def plain_row(self, name, detail, control, dim=False):
-        """A History row: the look of a Listen row, without its tile. (Its own class: `listen-row` is what the
+        """A Played row: the look of a Music row, without its tile. (Its own class: `listen-row` is what the
         station runs below are.)"""
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         box.add_css_class('play-row')

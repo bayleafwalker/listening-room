@@ -85,11 +85,12 @@ def hero(snapshot, catalogue=()):
     detail = entry.get('subtitle') or ''
     if ambience.get('kind', 'none') != 'none' and ambience.get('name'):
         detail = (detail + ', with ' if detail else 'With ') + ambience['name']
-    return {'kind': 'now' if active else 'return', 'title': room.get('name') or 'Your listening room',
+    name = real_name(room, catalogue)
+    return {'kind': 'now' if active else 'return', 'title': name,
             'detail': detail, 'poster': room.get('poster_path') or entry.get('poster_path'),
             'accent': accent(room.get('accent') or entry.get('accent')),
             'when': None if active else snapshot.get('last_entered_at'),
-            'button': ('Open ' if active else 'Return to ') + (room.get('name') or 'your room')}
+            'button': ('Open ' if active else 'Return to ') + name}
 
 
 def when_words(stamp, now):
@@ -257,12 +258,44 @@ def station_end(snapshot):
     return {'layer': 'music', 'title': name + ' has ended', 'detail': detail, 'error': '', 'ended': True}
 
 
+def finite_music(snapshot):
+    """Where music that ends by itself is (a library track, album or playlist played without a station): 'last'
+    while its last item plays, 'ended' once that reached its end, None for anything else. Now offers "Keep it
+    going" in both (AMB criteria 8 and 9)."""
+    snapshot = snapshot or {}
+    music = (snapshot.get('active') or {}).get('music') or {}
+    reference = music.get('reference') if isinstance(music.get('reference'), dict) else {}
+    if snapshot.get('station') or music.get('station') or reference.get('provider') != 'jellyfin':
+        return None
+    queue = music.get('queue') if isinstance(music.get('queue'), list) else []
+    index = music.get('queue_index', 0)
+    if isinstance(index, int) and not isinstance(index, bool) and index + 1 < len(queue):
+        return None
+    layer = _layer(snapshot, 'music')
+    if (snapshot.get('media') or {}).get('eof_reached') is True and not _playing(layer):
+        return 'ended'
+    return 'last' if layer.get('status') in ('Playing', 'Paused') else None
+
+
+def music_end(snapshot):
+    """The banner for finite music that reached its end with nothing pressed, or None. It is not a failure: Now
+    says that the music ended, the room stays, and Keep it going is one press away."""
+    if finite_music(snapshot) != 'ended':
+        return None
+    music = (snapshot.get('active') or {}).get('music') or {}
+    whole = music.get('collection_reference') if isinstance(music.get('collection_reference'), dict) else music.get('reference') or {}
+    name = str(whole.get('name') or music.get('name') or 'The music')
+    return {'layer': 'music', 'title': 'The music has ended', 'error': '', 'ended': True, 'keep_going': True,
+            'detail': '%s played to its end. The room stays as it is; Keep it going plays more like it.' % name}
+
+
 def failure(snapshot):
-    """One banner for the highest-priority failing layer, or None. A station that ended is told as such."""
+    """One banner for the highest-priority failing layer, or None. A station that ended, or music that reached
+    its own end, is told as such."""
     errors = dict(snapshot.get('errors') or {})
     if failed_elsewhere(snapshot):
         errors.pop('music', None)
-    ended = station_end(snapshot)
+    ended = station_end(snapshot) or music_end(snapshot)
     if ended and not any(errors.get(name) for name in LAYER_ORDER if name != 'music'):
         return ended
     if ended:
@@ -303,7 +336,7 @@ def now_model(snapshot):
     if not active:
         return None
     primary, secondary = now_line(snapshot)
-    return {'name': active.get('name') or 'Your listening room', 'accent': accent(active.get('accent')),
+    return {'name': real_name(active), 'accent': accent(active.get('accent')),
             'chip': source_chip(active), 'line': primary, 'detail': secondary,
             'summary': layer_summary(snapshot), 'state': room_state(snapshot),
             'can_next': can_skip(snapshot), 'can_feedback': can_feedback(snapshot), 'room_volume': snapshot.get('room_volume', 100),
@@ -365,37 +398,40 @@ def scene_assets(active, presets):
             'loop': preset.get('url') if preset.get('kind') == 'local' else None}
 
 
-def room_title(snapshot):
-    """What an ad-hoc room is called: the station or source that plays, then the controller's name."""
-    active = (snapshot or {}).get('active') or {}
-    music = active.get('music') or {}
-    station = music.get('station') if isinstance(music.get('station'), dict) else {}
-    layer = _layer(snapshot or {}, 'music')
-    for name in (station.get('name'), layer.get('station'), music.get('name'), layer.get('name'), active.get('name')):
-        if not generic_name(name):
-            return name
-    return 'Your listening room'
-
-
 GENERIC_NAMES = frozenset({'', 'your listening room', 'listening room', 'untitled'})
+UNNAMED_ROOM = 'The quiet room'
 
 
 def generic_name(name):
-    """True for a name that says nothing about the room ("Your listening room", empty)."""
-    return (name or '').strip().lower() in GENERIC_NAMES
+    """True for a name that says nothing about the room (empty, or the placeholder earlier versions saved)."""
+    return (name if isinstance(name, str) else '').strip().lower() in GENERIC_NAMES
+
+
+def real_name(room, catalogue=()):
+    """A room's name, which is its own (AMB criteria 3 and 5): never the track, the station or the radio that
+    plays in it. A room that carries no name of its own (saved by an earlier version) is named after the
+    catalogue room it was made from or whose scene it shows, else "The quiet room"."""
+    room = room or {}
+    if not generic_name(room.get('name')):
+        return room['name']
+    scene = (room.get('picture') or {}).get('preset_id') if isinstance(room.get('picture'), dict) else None
+    for entry in catalogue or ():
+        if entry.get('id') and entry.get('id') == room.get('room_id') and not generic_name(entry.get('name')):
+            return entry['name']
+    for entry in catalogue or ():
+        if scene and entry.get('view_id') == scene and not generic_name(entry.get('name')):
+            return entry['name']
+    return UNNAMED_ROOM
 
 
 def shown_name(snapshot, catalogue=()):
-    """The active room's title: its own name, or what plays when it is ad hoc or has only a generic name."""
-    active = (snapshot or {}).get('active') or {}
-    if ad_hoc(snapshot, catalogue) or generic_name(active.get('name')):
-        return room_title(snapshot)
-    return active.get('name')
+    """The active room's title: its own name."""
+    return real_name((snapshot or {}).get('active'), catalogue)
 
 
 def now_text(snapshot, catalogue=()):
-    """(name, line, detail) for Now: the room's title and what plays, never saying the same name twice. A room
-    named after its station shows the track (or nothing more) under the name, not the station again."""
+    """(name, line, detail) for Now: the room's own name, and what plays as the line under it (never the same
+    words twice)."""
     name = shown_name(snapshot, catalogue) or ''
     return (name,) + without_name(name, *now_line(snapshot))
 
@@ -409,10 +445,9 @@ def without_name(name, line, detail):
     return line, detail
 
 
-def suggested_name(snapshot):
-    """What Save as my room offers: the room's own name, else what plays."""
-    name = ((snapshot or {}).get('active') or {}).get('name')
-    return room_title(snapshot) if generic_name(name) else name
+def suggested_name(snapshot, catalogue=()):
+    """What Save as my room offers: the room's own name."""
+    return real_name((snapshot or {}).get('active'), catalogue)
 
 
 def fallback_scene(snapshot, presets, catalogue=()):

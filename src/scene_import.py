@@ -745,7 +745,7 @@ def _validate_options(room, new_room, source):
             raise SceneImportError('Cannot read the sound sources: %s' % error) from None
         selected = sources.get(source)
         if not selected:
-            raise SceneImportError('Source %r is not in Listen' % source)
+            raise SceneImportError('Source %r is not in Music' % source)
         if selected.get('kind') != 'radio':
             raise SceneImportError('Choose a direct radio source for the new room')
         return None, {'name': name, 'source_id': source}
