@@ -43,6 +43,14 @@ def pump(condition, seconds=10):
     return False
 
 
+def wait_for_host(test, mode):
+    """The player announces itself asynchronously (user-data/listening/host=window, set once its renderer exists),
+    and the session uses it only from then on: before that, ambience.start takes the standalone-player path, which
+    these tests mock away and which then waits 35 s for a socket that never comes. On a busy host the announcement
+    can come after setUp returns, so every test starts from the announced player."""
+    test.assertTrue(pump(lambda: ambience._host_available(mode), 30), 'the window\'s player never said it hosts ' + mode)
+
+
 class Completed:
     returncode, stdout, stderr = 0, '', ''
 
@@ -78,6 +86,7 @@ class EmbeddedPlayer(unittest.TestCase):
         self.assertIsNotNone(self.player)
         self.addCleanup(self.close_player)
         self.player.mpv.set('ao', 'null')
+        wait_for_host(self, 'video')
         self.placements = []
         self.player.connect('placement', lambda _player, where: self.placements.append(where))
 
@@ -207,6 +216,7 @@ class Vista(unittest.TestCase):
         self.player = embedded_video.create('ambience')
         self.assertIsNotNone(self.player)
         self.addCleanup(self.close_player)
+        wait_for_host(self, 'ambience')
         self.placements = []
         self.player.connect('placement', lambda _player, where: self.placements.append(where))
 
