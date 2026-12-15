@@ -46,6 +46,10 @@ if [ "${LISTENING_DEV_PRIORITY:-low}" != normal ]; then
 fi
 
 in_shell() { nix develop "$repo" -c "$@"; }
+# No probe reaches the machine's KDE Connect: a refusing kdeconnect-cli goes first on PATH inside the dev shell
+# (tests/probes/o6_env.py does the same for a probe run by hand, and points its log at the probe's OUTDIR).
+no_kde='export PATH="$1:$PATH"; shift; exec "$@"'
+kde_stub="$repo/tests/probes/kdeconnect-refuse"
 
 case "${1:-}" in
   test)
@@ -68,8 +72,8 @@ case "${1:-}" in
     # No portals and a private runtime dir: D-Bus activation must not reach
     # the live compositor or mount the documents portal in the real session.
     "${lowprio[@]}" nix develop "$repo" -c env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u HYPRLAND_INSTANCE_SIGNATURE \
-      XDG_RUNTIME_DIR="$runtime" GDK_BACKEND=x11 GDK_DEBUG=no-portals \
-      xvfb-run -a -s '-screen 0 1440x1000x24' \
+      XDG_RUNTIME_DIR="$runtime" GDK_BACKEND=x11 GDK_DEBUG=no-portals LISTENING_KDECONNECT_LOG="$out/kdeconnect-stub.log" \
+      bash -c "$no_kde" _ "$kde_stub" xvfb-run -a -s '-screen 0 1440x1000x24' \
       dbus-run-session python3 "tests/probes/${3:-listening-session-ui}.py" --output "$out"
     echo "Screenshots: $out"
     ;;
@@ -81,7 +85,7 @@ case "${1:-}" in
     gui() {
       "${lowprio[@]}" nix develop "$repo" -c env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u HYPRLAND_INSTANCE_SIGNATURE \
         XDG_RUNTIME_DIR="$runtime" GDK_BACKEND=x11 GDK_DEBUG=no-portals \
-        xvfb-run -a -s '-screen 0 1440x1000x24' dbus-run-session python3 "$@"
+        bash -c "$no_kde" _ "$kde_stub" xvfb-run -a -s '-screen 0 1440x1000x24' dbus-run-session python3 "$@"
     }
     record=; names=()
     for arg in "${@:3}"; do if [ "$arg" = --record ]; then record=--record; else names+=("$arg"); fi; done

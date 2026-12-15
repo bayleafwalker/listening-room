@@ -177,3 +177,4 @@ K7 the card of "Rename me" has a menu with Delete and Rename
 K5 Rename is findable on the stations list without the "More actions" menu
 K6 Rename takes a new name and the station is saved under it
 C manage ran its checks without crashing
+KDE1 nothing in this run was shared to a phone: the refusing kdeconnect-cli was asked for no share (harness guard)

@@ -82,3 +82,4 @@ R3 the service is told nothing about the radio
 Y0 a YouTube video plays as the room's music (probe premise)
 Y1 the phone control is there and says in words, naming YouTube, why it stays here
 Y2 nothing is attempted: the service gets no request
+KDE1 nothing in this run was shared to a phone: the refusing kdeconnect-cli was asked for no share (harness guard)

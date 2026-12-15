@@ -372,3 +372,13 @@ a room to a real phone by KDE Connect and by QR, see the page with the room's st
   (T1 and T2 failed on that sentence), and X3 found the token file still present. The fake `kdeconnect-cli` was run
   by hand: it lists the fixture phone, records a share's arguments and fails a share when told to. So the paired
   scenarios reach the window, the fake service and the fake KDE Connect; their passing paths are still unrun.
+- 2026-12-15, harness revision: no probe reaches KDE Connect (source: the PH implementer's escalation on `feat/ph`;
+  coordinator decision, option 1). Original failure: with criterion 19 built, every handoff asks `kdeconnect-cli`
+  from `PATH`, so the older phc, sts and o18s probes called the machine's real `kdeconnect-cli` (14 times in a run),
+  and `org.kde.kdeconnect` is activatable on a probe's private bus: a real phone could have received a share. The
+  first issue's "Escalate when" named this case and left the older probes unguarded. Now a refusing `kdeconnect-cli`
+  (`tests/probes/kdeconnect-refuse/`: it records its arguments in `OUTDIR/kdeconnect-stub.log` and exits 1) is first
+  on `PATH` for every probe: `tests/probes/o6_env.py` puts it there for any probe that uses it, however it is run,
+  and `scripts/listening-dev.sh` for every `probe` and `acceptance` child. The PH probe's recording fake still goes
+  before it. The phc, sts and o18s probes gained the guard check KDE1 (the stub was asked for no share), listed in
+  their expected files. Nothing in `src/` changed and no check was weakened.
