@@ -1592,9 +1592,10 @@ class NextWindow(Adw.ApplicationWindow):
     def load_static(self):
         import ambience
         import room_catalogue
+        playing = room_catalogue.playing_source(self.snapshot)      # for a subtitle that asks what plays
 
         def get():
-            return room_catalogue.rooms(), ambience.presets(), [s for s in hub.sources()]
+            return room_catalogue.rooms(playing), ambience.presets(), [s for s in hub.sources()]
 
         def apply(value):
             self.catalogue, self.presets, self.radio = value

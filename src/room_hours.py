@@ -237,20 +237,25 @@ def state(now=None, zone=None):
 ANCHORS = ('advent',)
 
 
-def local_date(now=None, zone=None):
-    """Today where the listener is: the pinned zone's date when LISTENING_HOURS_AT names a known zone, the pinned
-    instant's own offset's date when it names none (or an unknown one), else the system clock's local date."""
+def local_now(now=None, zone=None):
+    """The date and time where the listener is: in the pinned zone when LISTENING_HOURS_AT names a known zone, at
+    the pinned instant's own offset when it names none (or an unknown one), else by the system clock."""
     if now is None:
         fixed, fixed_zone = pinned()
         if fixed is not None:
             now, zone = fixed, fixed_zone if zone is None else zone
             tz = _zoneinfo(zone) if zone else None
-            return now.astimezone(tz).date() if tz else now.date()
+            return now.astimezone(tz) if tz else now
     now = now or dt.datetime.now().astimezone()
     if now.tzinfo is None:
-        return now.date()
+        return now
     tz = _zoneinfo(zone_name() if zone is None else zone)
-    return now.astimezone(tz).date() if tz else now.date()
+    return now.astimezone(tz) if tz else now
+
+
+def local_date(now=None, zone=None):
+    """Today where the listener is (the date of `local_now`)."""
+    return local_now(now, zone).date()
 
 
 def advent_sunday(year):

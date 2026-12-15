@@ -3,8 +3,9 @@
 Known and offered (outcome XMAS): `RECIPES` holds every built-in room all year ("known"); `rooms()` offers a recipe
 with a `season` only on the local days of its window (room_hours.in_season), asking the clock at each call. While
 offered, the seasonal rooms lead the built-in rooms, and a room on its `featured` days leads them all. `dated`
-entries change what a seasonal room plays (and says) on some of its days. Saved rooms, scene import, lighting and
-scores read the known rooms, so nothing made from a seasonal room is lost out of season.
+entries change what a seasonal room plays (and says) on some of its days; `timed` entries change its subtitle for
+some hours of some days (`subtitle_at`). Saved rooms, scene import, lighting and scores read the known rooms, so
+nothing made from a seasonal room is lost out of season.
 """
 import logging
 from pathlib import Path
@@ -79,7 +80,13 @@ RECIPES = (
      'bed': 'fireplace', 'season': {'from': 'advent', 'to': '01-06'}, 'featured': {'from': '12-23', 'to': '12-26'},
      'dated': ({'from': '12-24', 'to': '12-26', 'source_id': 'yle-radio-suomi',
                 'description': 'Christmas Eve from a farmhouse window: the sauna lit by the frozen lake, candles in the '
-                               'snow and a sheaf of oats for the birds. Yle Radio Suomi carries the Christmas days.'},)},
+                               'snow and a sheaf of oats for the birds. Yle Radio Suomi carries the Christmas days.'},),
+     # Christmas Eve's subtitle (XMAS criterion 37). The Declaration of Christmas Peace is read in Turku at noon; its
+     # line shows only while Radio Suomi plays and only once Yle's schedule for the year confirms that Radio Suomi
+     # carries it: `confirmed` names the years checked (2026 has not been checked, so the line stays off).
+     'timed': ({'from': '12-24', 'to': '12-24', 'before': '12:00', 'subtitle': 'Joulurauha at noon'},
+               {'from': '12-24', 'to': '12-24', 'after': '12:00', 'before': '12:30',
+                'subtitle': 'Joulurauhan julistus · Turku', 'playing': 'yle-radio-suomi', 'confirmed': ()})},
     {'id': 'blue-hour-snow', 'name': 'Blue hour',
      'subtitle': 'A snowed-in lane at kaamos', 'source_id': '181fm-christmas-soundtracks',
      'view_ids': ('room-blue-hour-snow', 'northern-lake'),
@@ -95,7 +102,7 @@ RECIPES = (
                                'in the snowbanks and windows lit early. Yle Klassinen keeps the winter music slow.'},)},
 )
 # Recipe fields that say when, not what: they never reach a room item.
-CALENDAR = ('season', 'featured', 'dated')
+CALENDAR = ('season', 'featured', 'dated', 'timed')
 
 
 def known(room_id):
@@ -138,19 +145,59 @@ def for_day(recipe, day):
     return result
 
 
+def _clock(text):
+    hour, minute = text.split(':')
+    return int(hour), int(minute)
+
+
+def subtitle_at(recipe, moment, playing=None):
+    """The recipe's subtitle at a local date and time: a `timed` entry's on its days from `after` (inclusive) until
+    `before` (exclusive), else the recipe's own. An entry with `playing` holds only while that source plays
+    (`playing` is the id of the source that plays now), and one with `confirmed` only in the years it lists. A
+    malformed entry never holds."""
+    for change in recipe.get('timed') or ():
+        try:
+            if (isinstance(change.get('subtitle'), str) and on_days(change, moment.date())
+                    and _clock(change.get('after', '00:00')) <= (moment.hour, moment.minute) < _clock(change.get('before', '24:00'))
+                    and ('playing' not in change or change['playing'] == playing)
+                    and ('confirmed' not in change or moment.year in change['confirmed'])):
+                return change['subtitle']
+        except (AttributeError, ValueError, TypeError):
+            continue
+    return recipe.get('subtitle')
+
+
+def playing_source(snapshot):
+    """The id of the source whose music plays now in a session snapshot, or None."""
+    try:
+        if ((snapshot.get('layers') or {}).get('music') or {}).get('status') == 'Playing':
+            return ((snapshot.get('active') or {}).get('music') or {}).get('source_id')
+    except AttributeError:
+        pass
+    return None
+
+
 def seasonal_offered(day=None):
     """The ids of the seasonal rooms offered on a local date, in recipe order."""
     day = day or room_hours.local_date()
     return tuple(recipe['id'] for recipe in RECIPES if 'season' in recipe and offered_now(recipe, day))
 
 
-def seasonal_state(day=None):
-    """What the date decides about the seasonal rooms offered on it: each id, its source that day and whether it
-    is featured. Cheap (no sources, no views), so a poll notices every change of day that changes Rooms (room_session's
-    config generation)."""
-    day = day or room_hours.local_date()
-    return tuple('%s=%s%s' % (recipe['id'], for_day(recipe, day).get('source_id'), '*' if featured(recipe, day) else '')
-                 for recipe in RECIPES if 'season' in recipe and offered_now(recipe, day))
+def seasonal_state(day=None, playing=None):
+    """What the clock decides about the seasonal rooms offered now: each id, its source that day, whether it is
+    featured, and its subtitle when the hour changes it (`playing` as in `subtitle_at`). Cheap (no sources, no
+    views), so a poll notices every change of day or hour that changes Rooms (room_session's config generation).
+    With a `day` only the date is told."""
+    moment = None if day else room_hours.local_now()
+    day = day or moment.date()
+    state = []
+    for recipe in RECIPES:
+        if 'season' in recipe and offered_now(recipe, day):
+            timed = subtitle_at(recipe, moment, playing) if moment and recipe.get('timed') else recipe.get('subtitle')
+            state.append('%s=%s%s%s' % (recipe['id'], for_day(recipe, day).get('source_id'),
+                                        '*' if featured(recipe, day) else '',
+                                        '' if timed == recipe.get('subtitle') else '|' + timed))
+    return tuple(state)
 
 
 def returns_on(room_id, day=None):
@@ -228,15 +275,21 @@ def _scene_rooms():
         return {}, []
 
 
-def rooms():
+def rooms(playing=None):
+    """The rooms offered now. `playing` is the id of the source that plays now (`playing_source`), for the
+    subtitles that depend on it."""
     sources = {item['id']: item for item in hub.sources()}
     views = {item['id']: item for item in ambience.presets()}
     last = hub.state().get('last_room')
     overrides, extra = _scene_rooms()
-    day = room_hours.local_date()
+    moment = room_hours.local_now()
+    day = moment.date()
     result = []
     for recipe in _offered_recipes(day):
+        timed = recipe.get('timed')
         recipe = for_day(recipe, day)
+        if timed:
+            recipe['subtitle'] = subtitle_at(dict(recipe, timed=timed), moment, playing)
         view_ids = recipe['view_ids']
         if overrides.get(recipe['id']):
             view_ids = (overrides[recipe['id']],) + tuple(view_ids)
