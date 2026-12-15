@@ -12,7 +12,7 @@
   ffmpeg-headless,
 }:
 let
-  version = "2.15.0";
+  version = "2.16.0";
   package = stdenvNoCC.mkDerivation {
     pname = "listening-mcp";
     inherit version;
