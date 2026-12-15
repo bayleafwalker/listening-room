@@ -166,12 +166,12 @@ class ChristmasEveSubtitle(unittest.TestCase):
                     tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': folder}), \
                     mock.patch.object(room_session.hub, 'STATE', Path(folder)):
                 room = next(r for r in room_catalogue.rooms() if r['id'] == 'jouluaatto')
+                self.assertNotIn('timed', room, 'a calendar field never reaches a room item')
                 return room['subtitle'], room_session._config_generation()
         morning, noon, christmas = seen('2026-12-24T11:59:00'), seen('2026-12-24T12:00:00'), seen('2026-12-25T09:00:00')
         self.assertEqual((morning[0], noon[0], christmas[0]), ('Joulurauha at noon', self.DEFAULT, self.DEFAULT))
         self.assertNotEqual(morning[1], noon[1], 'an open window reloads Rooms at noon')
         self.assertEqual(noon[1], christmas[1])
-        self.assertNotIn('timed', next(r for r in room_catalogue.rooms() if r['id'] == 'jouluaatto'))
 
     def test_what_plays_is_read_from_a_snapshot(self):
         playing = {'active': {'music': {'source_id': 'yle-radio-suomi'}}, 'layers': {'music': {'status': 'Playing'}}}
