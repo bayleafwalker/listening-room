@@ -278,12 +278,12 @@ with ENV as env:
         return bool(condition())
 
     def open_mix():
-        if control('Close mix') is None:
-            press('Mix', wait=1.)
+        if control('Close Sound') is None:
+            press('Sound', wait=1.)
 
     def close_mix():
-        if control('Close mix') is not None:
-            press('Close mix', wait=.6)
+        if control('Close Sound') is not None:
+            press('Close Sound', wait=.6)
 
     def music_level():
         """The Mix's Music level slider and the session's own figure."""
