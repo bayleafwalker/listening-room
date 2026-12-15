@@ -1,0 +1,94 @@
+# PH acceptance (tests/probes/listening-ph-acceptance.py), written by the independent acceptance author.
+# This is the TARGET: every check passes on the finished outcome (docs/plans/listening-room-ph.md, criteria 1-22).
+# Premises (W0, U0, U1, E0) pass on any build.
+# Against main 74ac876: 10 pass, 69 fail. Passing there: the premises; and the guards W13 (the page path is refused
+# without a listener token), W15 (the listener token gains nothing), W17 (an earlier handoff's address is refused
+# after the next handoff), U5 (public radio goes while this desktop is not paired), T3 (an unreachable service is
+# said in words, with no command-line text) and N1 (nothing tried to leave this machine).
+# Failing there, each because PH is not built: S1-S16 (no /desktop/pair, no `pair` command), W1-W12, W14, W16, W18
+# and E1-E6 (the handoff answers no `page`), U2-U4 (the dialog shows "give --service and --token-file, or write
+# them to <path>"), K1-K2 (one "KDE Connect" group), P0-P9 (no pairing in Preferences), H1-H8, T1-T2 and X1-X4
+# (they need a pairing), DOC1-DOC3.
+# Author-set limits: SHOW_S 5, APPROVED_S 8, POLL_GAP_S 5, POLL_MAX_HZ 2, REVOKE_S 5, COUNT_S 3, STILL_MIN_PX 480,
+# STILL_MAX_BYTES 1 MiB, PAIR_EXPIRES_S 600, PENDING_MAX 16.
+# Not exercised: a real phone browser, the QR code's content, a pairing that expires by itself, several paired
+# phones, a real KDE Connect, a real service on the cluster.
+S1 POST /desktop/pair without a token answers a code to read, a pairing secret and when it expires
+S2 pairing follows the service's reach rules: another origin and the public tunnel are refused (403)
+S3 asking issues nothing: the token list is as it was
+S4 the claim is pending until approved; the code or another secret claims nothing
+S5 `pair list` names the pending pairing by its code and its desktop's name, without its secret
+S6 no request over the network approves a pairing (asked with no token and with a desktop token)
+S7 approving a code nobody asked for fails in words and issues nothing
+S8 `pair approve CODE` approves it, and the claim then answers a token and its session
+S9 the token is handed over once: a second claim gets none, and neither the approval's output nor the state directory holds it in clear
+S10 it is a desktop token and nothing more: its own handoff answers, MCP and the streams refuse it (401)
+S11 a second desktop of the same name gets a session of its own; `--session NAME` names it
+S12 a code approves once
+S13 DELETE /desktop/pair revokes the desktop's own token (refused within 5 s); no one else's request does
+S14 a request that is not a pairing is refused (4xx), and a name cannot put control characters in `pair list`
+S15 pending pairings are bounded (at most 16 after 60 requests) and the service keeps answering
+S16 the service log carries no issued token and no pairing secret
+W0 a handoff starts on the real service and its bare MP3 link plays (probe premise)
+W1 the handoff answers with `page`: an address under the station's own stream path, with its listener token
+W2 the page is served as HTML to the listener token, never stored, and sends no referrer
+W3 its Content-Security-Policy keeps it to the service's own origin
+W4 state.json beside the page tells the listener token the station, the track, who listens and whether it plays
+W5 the page names the station and the track now playing, for a phone (a viewport)
+W6 it plays the station in the page: an audio element on the full or music stream, with a control to start it
+W7 it offers both streams in words: "Music only" and with the presenter
+W8 it says how many listen (1 with one phone)
+W9 a second phone on the same link is counted: state.json reads 2 within 3 s and the page then says 2
+W10 everything the page loads is the service's own, under the station's stream path: no other origin, no other route
+W11 the page and its state carry nothing private, and the listener token only where a request needs it
+W12 handed over without a room, the page still works and shows no broken picture
+W13 the page is refused (401) without a listener token: none, an unknown one, the desktop token (guard)
+W14 a listener token for another station is refused (403) on this station's page
+W15 the listener token gained nothing: the desktop routes and MCP refuse it (401), and it can write, skip or stop nothing under the stream path (guard)
+W16 a station name cannot become markup on the page: it is refused, or shown escaped
+W17 the earlier handoff's page is refused (401) within 5 s of the next handoff (guard)
+W18 after the desktop stops the handoff, its page and state are refused (401) within 5 s
+U0 library music plays and this desktop is not paired (probe premise)
+U1 the phone action is there while music plays, paired or not
+U2 not paired, the phone action says "Set up phone"
+U3 it shows no command-line text: no option, file name, path or command
+U4 "Set up phone" opens Preferences on the phone page, where pairing is
+U5 public radio still goes to the phone by its own address while this desktop is not paired (guard)
+K1 the KDE Connect room commands sit under "Control rooms from your phone"
+K2 pairing for playing on the phone is a group of its own, apart from the room commands
+P0 Preferences has a field for the service's address and a Pair control
+P1 an http address that is not this machine is refused in words (https is needed), and nothing is sent to it
+P2 Pair asks the service at that address for a pairing, once, with this desktop's name and no token
+P3 the code is shown, with words that say to approve it on the service
+P4 while it waits it asks for the claim with the pairing secret in the body, at least every 5 s and at most twice a second
+P5 the pairing secret is never shown, and the wait shows no command-line text
+P6 once approved on the service, Preferences says this desktop is paired
+P7 the desktop link is set up without a file edited by hand: desktop_link.configured() names this service and a token file that holds the issued token
+P8 the token is kept only in files of mode 0600, not in desktop-link.json, and is never shown
+P9 once paired it stops asking for the claim
+H1 paired, "Continue on phone" hands the music over with the issued token in the request's header
+H2 the link shown is the page the service answered, not a bare MP3
+H3 with no paired phone it falls back to the link and its QR code, and says why
+H4 with a paired phone, the page link is shared to it with kdeconnect-cli --share, once
+H5 the window says the link was sent, naming the phone
+H6 when the share fails, the link and its QR code are shown instead, and the window says the phone was not reached
+H7 public radio's own address is shared to the paired phone too, and the service is told nothing about the radio
+H8 KDE Connect is only asked which phones are available and to share: nothing pairs, rings or changes a phone
+X1 Preferences shows that this desktop is paired and offers Unpair
+X2 Unpair asks the service to revoke this desktop's token, once, with the token in the header
+X3 afterwards the token is on this machine no more, and Preferences offers Pair again
+X4 the phone action says "Set up phone" again and sends the service nothing
+T1 when the service refuses this desktop's token, the window says so in words and offers to set the phone up again
+T2 a refused token shows no command-line text and no token
+T3 when the paired service cannot be reached, the window says so in words, with no command-line text (guard)
+E0 a room with a scene is on and the real service took its library music (probe premise)
+E1 against the real service, the link the window shows opens the page
+E2 the page names the room the desktop is in
+E3 it shows the room's still: a picture from the service, at least 480 px wide and at most 1 MiB
+E4 the still is under the station's stream path and refused (401) without the listener token
+E5 the page carries no path of this desktop and no desktop token
+E6 another room gives another name and another picture
+DOC1 README says how to pair (in Preferences, approved with `pair approve`) and that the phone opens a page
+DOC2 CHANGELOG [Unreleased] names pairing in the app, the player page and KDE Connect sharing
+DOC3 the MCP and stations plans name the new routes: /desktop/pair, its claim, and the page and state under /stream/
+N1 nothing in this run tried to leave this machine
