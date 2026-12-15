@@ -915,6 +915,7 @@ def scenario_share(env, window, service, kde):
     shown = wait(env, lambda: any(service.page in t for t in texts(env)), SHOW_S)
     check('H2 the link shown is the page the service answered, not a bare MP3', shown and not any('.mp3' in t for t in texts(env) - before),
           [t for t in texts(env) - before if '://' in t][:3])
+    wait(env, lambda: new_sentences(env, before, r'(?i)pair|kde connect'), SHOW_S)       # the reason follows the look for a phone
     why = new_sentences(env, before, r'(?i)pair|kde connect')
     check('H3 with no paired phone it falls back to the link and its QR code, and says why', shown and bool(why) and not kde.shares(calls),
           sorted(t for t in texts(env) - before if '://' not in t)[:4])
@@ -943,7 +944,9 @@ def scenario_share(env, window, service, kde):
     sent = press_handoff(env, window, service)
     wait(env, lambda: kde.shares(calls), SHOW_S)
     shown = wait(env, lambda: any(service.page in t for t in texts(env)), SHOW_S)
-    failed = new_sentences(env, before, r'(?i)could ?n[o\'’]t|did ?n[o\'’]t|not |fail|unreachable|instead')
+    said_so = r'(?i)could ?n[o\'’]t|did ?n[o\'’]t|not |fail|unreachable|instead'
+    wait(env, lambda: new_sentences(env, before, said_so), SHOW_S)        # the words follow the failed share
+    failed = new_sentences(env, before, said_so)
     check('H6 when the share fails, the link and its QR code are shown instead, and the window says the phone was not reached',
           sent is not None and bool(kde.shares(calls)) and shown and bool(failed) and not command_line_text(env),
           'tried: %s; link shown: %s; said %r' % (bool(kde.shares(calls)), shown, sorted(t for t in texts(env) - before if '://' not in t)[:4]))

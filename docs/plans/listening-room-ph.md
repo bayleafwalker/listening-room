@@ -382,3 +382,8 @@ a room to a real phone by KDE Connect and by QR, see the page with the room's st
   and `scripts/listening-dev.sh` for every `probe` and `acceptance` child. The PH probe's recording fake still goes
   before it. The phc, sts and o18s probes gained the guard check KDE1 (the stub was asked for no share), listed in
   their expected files. Nothing in `src/` changed and no check was weakened.
+- 2026-12-15, harness repair in the PH probe (source: the author's run on `feat/ph` 7ac5d4c: 77 of 79 passed).
+  Original failures: H3 ("says why") read `['Also keep playing here', 'Continue on phone', 'Copy link', 'Looking for
+  your phone…']` and H6 read `'Sending the link to Probe Phone…'`: the probe looked for the sentence the moment the
+  link was on screen, while the window was still asking KDE Connect. Both now wait for the sentence within `SHOW_S`
+  (5 s), the bound every other shown result has; the sentences required are unchanged.
