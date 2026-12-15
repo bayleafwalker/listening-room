@@ -42,9 +42,16 @@ with env:
     env.backend.video_state = lambda: dict(video['state']) if video['state'] else None
 
     def scope_to(page, key):
+        """A scope by its key: a chip, or (YouTube) one of More sources, pressed as a listener would."""
         keys = [k for k, _t in page.scope_list]
-        page.scopes.set_active(keys.index(key))
+        if key in keys:
+            page.scopes.set_active(keys.index(key))
+        else:
+            page.more_sources.emit('clicked')
+            env.pump(.3)
+            page.source_items[key].emit('clicked')
         env.pump(.6)
+        assert page.scope == key, (page.scope, key)
 
     def search(page, text, wait=1.2):
         page.search.set_text(text)

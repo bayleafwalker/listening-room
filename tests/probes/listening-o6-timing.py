@@ -164,35 +164,54 @@ with env:
         back_to_grid()
         env.pump(.5)
 
-        # ---- Listen: scope chips, rows -----------------------------------------------------
+        # ---- Music: scope chips, More sources, rows -----------------------------------------------------
         window.show_listen()
         env.pump(1.0)
         page = window.listen
         titles = lambda: {l.get_text() for l in env.widgets(page.index_body) if isinstance(l, Gtk.Label)}
-        measure('Listen: scope chip Your stations to rows visible', window, lambda: page.scopes.set_active(1),
+        chip = lambda key: page.scopes.set_active([k for k, _title in page.scope_list].index(key))
+
+        def more_source(key):
+            page.more_sources.emit('clicked')
+            page.source_items[key].emit('clicked')
+        measure('Music: scope chip Stations to rows visible', window, lambda: chip('stations'),
                 lambda: 'Morning lift' in titles(), SELECT_BUDGET_MS,
-                reset=lambda: page.scopes.set_active(0))
-        measure('Listen: scope chip Radio', window, lambda: page.scopes.set_active(2),
-                lambda: any('Groove' in t for t in titles()), SELECT_BUDGET_MS, reset=lambda: page.scopes.set_active(0))
-        measure('Listen: scope chip World radio', window, lambda: page.scopes.set_active(5),
-                lambda: any('World radio' == t for t in titles()), SELECT_BUDGET_MS, reset=lambda: page.scopes.set_active(0))
-        measure('Listen: scope chip Library', window, lambda: page.scopes.set_active(3),
-                lambda: 'Neoclassical collection' in titles(), SELECT_BUDGET_MS, reset=lambda: page.scopes.set_active(0))
-        page.scopes.set_active(0)
+                reset=lambda: chip('all'))
+        measure('Music: scope chip Radio', window, lambda: chip('radio'),
+                lambda: any('Groove' in t for t in titles()), SELECT_BUDGET_MS, reset=lambda: chip('all'))
+        measure('Music: More sources, World radio', window, lambda: more_source('world'),
+                lambda: page.scope == 'world' and any('World radio' == t for t in titles()), SELECT_BUDGET_MS,
+                reset=lambda: chip('all'))
+        measure('Music: scope chip Library', window, lambda: chip('library'),
+                lambda: 'Neoclassical collection' in titles(), SELECT_BUDGET_MS, reset=lambda: chip('all'))
+        chip('all')
         env.pump(.5)
         start = len(env.log)
         tune = env.buttons(page.index_body, 'Tune in')[0]
-        measure('Listen: Tune in on a row (command sent)', window, lambda: tune.emit('clicked'),
+        measure('Music: Tune in on a row (command sent)', window, lambda: tune.emit('clicked'),
                 lambda: any(c[0] in ('station.start', 'music', 'link', 'online') for c in env.commands(start)),
                 SELECT_BUDGET_MS, repeat=1)
         env.pump(1.0)
         window.show_listen()
         env.pump(.5)
 
-        # ---- Station page: mood choice -----------------------------------------------------
+        # ---- Station page: Feel at rest, the mood choice under Fine-tune ---------------------
         station = next(s for s in env.controller.stations() if s['name'] == 'Morning lift')
         page.show_station(station)
         env.pump(.8)
+        feel = page.feel_group
+        turn = [0]
+
+        def choose_feel():
+            turn[0] ^= 1
+            feel.set_active(0 if turn[0] else 2)
+        measure('Station Feel choice reflected', window, choose_feel,
+                lambda: feel.get_active() == (0 if turn[0] else 2), SELECT_BUDGET_MS, repeat=4, settle_after=.9)
+        measure('Station Fine-tune opens', window, lambda: page.fine_button.set_active(True),
+                lambda: page.fine_tune.get_reveal_child() and page.fine_tune.get_child().get_mapped(), SELECT_BUDGET_MS,
+                reset=lambda: page.fine_button.set_active(False), settle_after=.6)
+        page.fine_button.set_active(True)
+        env.pump(.6)
         group = page.mood_groups['energy']
         flip = [0]
 
@@ -204,20 +223,20 @@ with env:
         page.show_index()
         env.pump(.6)
 
-        # ---- Mix --------------------------------------------------------------------------
+        # ---- Sound ------------------------------------------------------------------------
         window.show_now()
         env.pump(1.0)
-        measure('Mix: open the sheet', window, lambda: window.open_mix(), lambda: window.sheet.get_open(),
+        measure('Sound: open the sheet', window, lambda: window.open_mix(), lambda: window.sheet.get_open(),
                 SELECT_BUDGET_MS, reset=lambda: window.sheet.set_open(False))
         window.open_mix()
         env.pump(.8)
         music = window.mix.rows['music']
-        measure('Mix: Music Change… opens Listen', window, lambda: music.change.emit('clicked'),
+        measure('Sound: Music Change… opens Music', window, lambda: music.change.emit('clicked'),
                 lambda: window.browse.get_visible_child_name() == 'listen' and window.current_page() == 'browse',
                 SELECT_BUDGET_MS, reset=lambda: (window.show_now(), window.open_mix()), settle_after=.6)
         ambience_row = window.mix.rows['atmosphere']
         if hasattr(window.listen, 'begin_ambience'):
-            measure('Mix: Ambience Change… opens Listen (ambience mode)', window,
+            measure('Sound: Ambience Change… opens Music (ambience mode)', window,
                     lambda: ambience_row.change.emit('clicked'),
                     lambda: window.current_page() == 'browse' and window.listen.mode == 'ambience',
                     SELECT_BUDGET_MS, reset=lambda: (window.listen.end_ambience(), window.show_now(), window.open_mix()),
@@ -225,9 +244,14 @@ with env:
         window.show_now()
         window.open_mix()
         env.pump(.6)
-        mute = window.mix.rows['music'].mute
-        measure('Mix: Music mute toggle reflected', window, lambda: mute.set_active(not mute.get_active()),
-                lambda: True, SELECT_BUDGET_MS, repeat=3, settle_after=.4)
+        switch = window.mix.rows['music'].switch
+        wanted = [switch.get_active()]
+
+        def flip_switch():
+            wanted[0] = not switch.get_active()
+            switch.set_active(wanted[0])
+        measure('Sound: Music off/on switch reflected', window, flip_switch,
+                lambda: switch.get_active() == wanted[0], SELECT_BUDGET_MS, repeat=3, settle_after=.6)
     finally:
         for owner, name, original in watched:
             try:

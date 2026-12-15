@@ -49,7 +49,7 @@ with env:
         settle(1.0)
 
     numbers = {}
-    # ------------------------------------------------------------------ 6: the Listen-first path (no room)
+    # ------------------------------------------------------------------ 6: the Music-first path (no room)
     window = env.launch(page='listen')
     keys = [t for _k, t in window.listen.scope_list]
     window.listen.scopes.set_active(keys.index('Radio'))
@@ -60,23 +60,31 @@ with env:
     pump(1.2)
     active = env.controller.active or {}
     title = window.room_name.get_text()
-    check('6a Tune in with no room: Now has a real title, not "Your listening room"',
-          window.current_page() == 'now' and title and title != 'Your listening room', (title, active.get('name')))
-    check('6b ... it offers Choose a scene', window.choose_scene.get_mapped(), '')
+    music = (active.get('music') or {}).get('name')
+    station = ((active.get('music') or {}).get('station') or {}).get('name')
+    rooms = {room['id']: room['name'] for room in window.catalogue}
+    check('6a Tune in with no room: Now is titled by a room name of its own, not the music and not "Your listening room"',
+          window.current_page() == 'now' and bool(title) and title == rooms.get(active.get('room_id'))
+          and title not in (music, station, 'Your listening room'), (title, active.get('room_id'), music, station))
+    picture = active.get('picture') if isinstance(active.get('picture'), dict) else {}
+    check('6b ... the room has its scene and there is no Choose a scene pill',
+          not hasattr(window, 'choose_scene') and not buttons(window, 'Choose a scene')
+          and bool(picture.get('preset_id')) and picture.get('enabled') is not False,
+          (hasattr(window, 'choose_scene'), picture))
     check('6c ... and the scene is not black (fallback still art)', bool(window.scene.key and window.scene.key[0]), window.scene.key)
     check('2a after Tune in play has focus', window.get_focus() is window.play, repr(window.get_focus()))
     shot(window, 'o9-06a-tune-in-without-room')
-    check('6d Back returns to Listen, where Tune in was pressed', window.back.get_tooltip_text() == 'Back to Listen', window.back.get_tooltip_text())
+    check('6d Back returns to Music, where Tune in was pressed', window.back.get_tooltip_text() == 'Back to Music', window.back.get_tooltip_text())
     key(window, Gdk.KEY_Escape)
     pump(.6)
-    check('6e Esc in Now goes back to Listen', window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen')
+    check('6e Esc in Now goes back to Music', window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen')
     window.show_now()
     pump(.4)
     window.show_listen()
     pump(.3)
     key(window, Gdk.KEY_Escape)
     pump(.6)
-    check('6f Esc in Listen goes back to Now when Listen was opened from Now', window.current_page() == 'now')
+    check('6f Esc in Music goes back to Now when Music was opened from Now', window.current_page() == 'now')
     leave()
     window.close()
     pump(.3)
@@ -194,7 +202,7 @@ with env:
             mix = bounds(window.mix_button, window)
             numbers['width-%d' % width] = {'play': play, 'volume_icon': vol, 'mix': mix}
             check('8a at %d px the play button and the volume icon do not overlap' % width, not overlaps(play, vol), (play, vol))
-            check('8b at %d px the Mix button and the play button do not overlap' % width, not overlaps(play, mix), (play, mix))
+            check('8b at %d px the Sound button and the play button do not overlap' % width, not overlaps(play, mix), (play, mix))
         else:
             check('8c at %d px the mini layout stands in' % width, page == 'mini', page)
         window.toast('A toast that must not cover the play button')
@@ -208,11 +216,11 @@ with env:
         if page == 'now':
             window.open_mix()
             pump(1.0)
-            window.toast('A toast over the Mix')
+            window.toast('A toast over Sound')
             pump(.8)
             last = bounds(window.mix.rows['picture'], window)
             toast = [bounds(w, window) for w in toast_widgets(window)]
-            check('8e at %d px no toast covers the Mix\'s last row' % width, not any(overlaps(t, last) for t in toast), (toast, last))
+            check('8e at %d px no toast covers Sound\'s last row' % width, not any(overlaps(t, last) for t in toast), (toast, last))
             shot(window, 'o9-08-mix-%dpx' % width)
             window.sheet.set_open(False)
         window.close()

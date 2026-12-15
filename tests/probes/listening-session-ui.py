@@ -180,7 +180,7 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
         return [entry for entry in log[since:] if entry[0] != 'inspect']
 
     FORBIDDEN = ('Main audio', 'Background audio', 'Picture', 'Retry picture', 'Refresh')
-    REQUIRED = ('Pause the room', 'Next track', 'Room volume', 'Mix', 'Output', 'Timer', 'Main menu', 'Back to rooms')
+    REQUIRED = ('Pause the room', 'Next track', 'Room volume', 'Sound', 'Output', 'Timer', 'Main menu', 'Back to rooms')
     PLAYBACK_COMMANDS = {'enter', 'return', 'music', 'online', 'station.start', 'station.replay', 'link', 'resume', 'quiet',
                          'stop', 'leave', 'wind_down', 'layer', 'picture', 'atmosphere', 'room_volume', 'settings', 'save'}
 
@@ -296,7 +296,8 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
         window = launch()
         assert window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'rooms'
         assert window.rooms.hero_kind == 'first-run' and window.rooms.hero_title.get_text() == 'Pick a room to begin'
-        assert not commands(), 'first run sent %r' % commands()
+        # The first run's doorway records that it was seen (O16R); nothing else is sent.
+        assert not [c for c in commands() if c[0] != 'arrival.seen'], 'first run sent %r' % commands()
         evidence(window, '01-first-run')
         window.close()
         pump(.2)
@@ -388,7 +389,7 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
         settle()
         pump(1)
 
-        print('== Listen search, station detail, link sheet, Connections', flush=True)
+        print('== Music search, station detail, link sheet, Connections', flush=True)
         window = launch()
         window.show_listen()
         pump(.5)
@@ -585,7 +586,7 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
             focus = window.get_focus()
             if focus is not None:
                 reached.append(focus.get_tooltip_text() or (focus.get_label() if hasattr(focus, 'get_label') else '') or type(focus).__name__)
-        for needed in ('Back to rooms', 'Mix', 'Pause the room'):
+        for needed in ('Back to rooms', 'Sound', 'Pause the room'):
             assert any(needed in r for r in reached), (needed, reached)
         window.set_focus_visible(True)
         window.play.grab_focus()
@@ -600,13 +601,13 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
         fill = plain.getpixel((cx, top + 3))
         assert contrast_pair(min(ring, key=lambda p: luminance(p)), fill) >= 3 or contrast_pair(max(ring, key=lambda p: luminance(p)), fill) >= 3, \
             'focus is not visible on the play button: ring %r fill %r' % (ring, fill)
-        # a dark glass button (Mix) shows a light ring over the art
+        # a dark glass button (Sound) shows a light ring over the art
         window.set_focus_visible(True); window.mix_button.grab_focus(); pump(.5)
         ok, mb = window.mix_button.compute_bounds(window)
         ringed = ImageGrab.grab(bbox=(0, 0, window.get_width(), window.get_height()), xdisplay=os.environ['DISPLAY']).convert('RGB')
         mx, my = int(mb.get_x() + mb.get_width() / 2), int(mb.get_y())
         strip = [ringed.getpixel((mx, my + d)) for d in range(0, 6)]
-        assert max(luminance(p) for p in strip) > .6, 'no light focus ring on the Mix button: %r' % (strip,)
+        assert max(luminance(p) for p in strip) > .6, 'no light focus ring on the Sound button: %r' % (strip,)
         # Ctrl+M, Ctrl+, and Ctrl+L each complete from the keyboard and Esc leaves them
         window.activate_action('win.mini-player', None); pump(.6)
         assert window.mini_window is not None
@@ -714,7 +715,7 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
             results[room['id']] = (now, mini, hero)
         print('contrast now/mini/hero (white text vs 90th percentile behind it): ' +
               ', '.join('%s %.1f/%.1f/%.1f' % ((k,) + v) for k, v in results.items()))
-        assert len(results) == 8 and all(min(v) >= 4.5 for v in results.values()), results
+        assert len(results) == len(ROOMS) >= 8 and all(min(v) >= 4.5 for v in results.values()), results
 
         print('== adaptive widths (criterion 11) across the pages', flush=True)
         controller.enter({'room_id': 'midnight-library', 'with_view': True}); settle()
@@ -724,7 +725,7 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
                 getattr(window, 'show_' + page)(); pump(.7)
                 assert_layout(window, '%s %dx%d' % (page, width, height))
             window.show_now(); window.sheet.set_open(True); pump(.9)
-            assert_layout(window, 'mix %dx%d' % (width, height))
+            assert_layout(window, 'sound %dx%d' % (width, height))
             window.close(); pump(.2)
         window = launch(420, 700)
         for page in ('rooms', 'listen', 'now'):
@@ -782,7 +783,7 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
         assert 'Play next' not in labels, 'Play next needs a running library station'
         window.close(); pump(.2)
 
-        print('== parity: Jellyfin kinds and albums, Speakers, Remembered, Twitch follows, station rename, Range, AudioMuse', flush=True)
+        print('== parity: Jellyfin kinds and albums, Speakers, Played and its marks, Twitch follows, station rename, Range, AudioMuse', flush=True)
         import online_services as online
         import twitch_channels
         settings_cfg = {name: {'endpoint': 'http://fixture.invalid', 'username': 'me', 'user_id': 'uid', 'token_file': ''}
@@ -814,8 +815,12 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
             mark = len(log)
             def on_screen():
                 return ' | '.join(texts(page.index_body))
+            def played():
+                return ' | '.join(texts(page.stack.get_visible_child()))
+            def scope(key):
+                page.scopes.set_active([item for item, _title in page.scope_list].index(key))
             # Library kinds and opening an album
-            page.scopes.set_active(3); pump(.8)
+            scope('library'); pump(.8)
             assert 'Album One' in on_screen(), on_screen()
             for index, wanted in ((1, 'Playlist One'), (2, 'Fresh Album'), (3, 'Track One')):
                 page.kind_group.set_active(index); pump(.8)
@@ -834,8 +839,11 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
             assert made and made[0]['name'] == 'Mix from Track One', controller.stations()
             # Speakers
             mark = len(log)
-            page.more_scopes.set_active(0); pump(1.2)
-            assert page.scope == 'speakers' and page.scopes.get_active() >= 0xFFFFFFF0 or page.scopes.get_active() == Gtk.INVALID_LIST_POSITION
+            page.more_sources.emit('clicked'); pump(.4)
+            assert page.source_items['speakers'].get_mapped() and page.source_items['speakers'].get_label() == 'Speakers'
+            page.source_items['speakers'].emit('clicked'); pump(1.2)
+            assert page.scope == 'speakers' and page.scopes.get_active() == Gtk.INVALID_LIST_POSITION, \
+                (page.scope, page.scopes.get_active())
             body = on_screen()
             assert 'Kitchen' in body and 'Lounge' in body and 'Evening Mix' in body, body
             assert not commands(mark), 'browsing speakers sent %r' % commands(mark)
@@ -853,26 +861,32 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
             page.search.set_text('mix'); page.search.emit('activate'); pump(1.2)
             assert 'Evening Mix (search)' in on_screen(), on_screen()
             page.search.set_text(''); pump(.3)
-            # Remembered
+            # Played: the bookmarks and ListenBrainz sit with the plays
             mark = len(log)
-            page.more_scopes.set_active(1); pump(1.0)
-            assert 'Band — Song' in on_screen(), on_screen()
+            scope('all'); pump(.4)
+            page.show_history(); pump(1.0)
+            assert page.stack.get_visible_child_name() == 'history' and page.marks_body.get_mapped()
+            assert 'Played' in played().split(' | ') and 'Bookmarks' in played(), played()
+            assert 'Band — Song' in played(), played()
             entry = page.remembered_entries([{'title': 'Song', 'artist': 'Band'}])[0]
             assert entry['action'][0] == 'Find in Jellyfin' and entry['menu'][0][0] == 'Open in YouTube Music'
             page.memory_note.set_text('keep'); page.remember_playing(); pump(1.0)
             assert fake['bookmark'] == ['keep'], fake
-            assert 'Hist — Listen' not in on_screen(), 'history must be read on request only'
+            assert 'Hist — Listen' not in played(), 'history must be read on request only'
             page.load_history(); pump(1.0)
-            assert 'Hist — Listen' in on_screen(), on_screen()
+            assert 'Hist — Listen' in played(), played()
             page.load_recommendations(); pump(1.0)
-            assert 'Recommended recording' in on_screen(), on_screen()
+            assert 'Recommended recording' in played(), played()
             page.find_in_library('Band Song'); pump(1.0)
             assert page.scope == 'library' and page.kind == 'tracks' and page.search.get_text() == 'Band Song'
             assert not [c for c in commands(mark) if c[0] in PLAYBACK_COMMANDS], commands(mark)
-            page.search.set_text(''); page.scopes.set_active(0); pump(.4)
-            # Station detail: Range and Rename
+            page.search.set_text(''); scope('all'); pump(.4)
+            # Station detail: Range (under Fine-tune) and Rename
             station = controller.stations()[0]
             page.show_station(station); pump(.8)
+            assert not page.mood_groups['stay_close'].get_mapped(), 'Range shows before Fine-tune'
+            page.fine_button.set_active(True); pump(.6)
+            assert page.mood_groups['stay_close'].get_mapped(), 'Range is missing under Fine-tune'
             assert 'Range' in ' | '.join(texts(page.station_main)), texts(page.station_main)
             page.mood_groups['stay_close'].set_active(2); settle(); pump(.8)
             saved = next(st for st in controller.stations() if st['id'] == station['id'])
@@ -909,7 +923,7 @@ with tempfile.TemporaryDirectory(prefix='listening-session-') as folder:
             window.close(); pump(.2)
 
         print('EVIDENCE:', ', '.join(EVIDENCE))
-        print('PASS: Glance (mini, popover, narrow layout, delivery of --desk, --inside and links), keyboard map, focus ring, contrast in 8 rooms, adaptive widths, reduced motion, Other players, evidence screenshots')
+        print('PASS: Glance (mini, popover, narrow layout, delivery of --desk, --inside and links), keyboard map, focus ring, contrast in every room, adaptive widths, reduced motion, Other players, evidence screenshots')
     finally:
         for item in reversed(patches):
             item.stop()

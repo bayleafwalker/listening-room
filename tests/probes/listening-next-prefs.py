@@ -403,7 +403,9 @@ with tempfile.TemporaryDirectory(prefix='listening-prefs-') as folder:
         page_names = [page.get_title() for page in dialog.pages.values()]
         check('Preferences has the six agreed sections',
               page_names == ['Connections', 'Sound and output', 'Scene and motion', 'Phone and desktop',
-                             'Recordings', 'About'], page_names)
+                             'Advanced', 'About'], page_names)
+        check('the Advanced page is the one that was Recordings (there is no Recordings page)',
+              'advanced' in dialog.pages and 'recordings' not in dialog.pages, list(dialog.pages))
         check('every icon-only control in Preferences carries an accessible name',
               not unnamed_icon_controls(dialog), unnamed_icon_controls(dialog))
 
@@ -594,13 +596,14 @@ with tempfile.TemporaryDirectory(prefix='listening-prefs-') as folder:
         pump(.6)
         shot('05-phone-and-desktop')
 
-        # ------------------------------------------------------------ Recordings
-        dialog.set_visible_page(dialog.pages['recordings'])
+        # ------------------------------------------------------------ Advanced (was Recordings)
+        dialog.set_visible_page(dialog.pages['advanced'])
         pump(1.2)
         recordings = ' '.join(texts(dialog))
         for expected in ('AcoustID application key', 'Enrich in bulk', 'Upcoming tracks',
-                         'Prepared library queue', 'Export recording notes', 'Import recording notes'):
-            check('Recordings shows %r' % expected, expected in recordings, recordings[:300])
+                         'Prepared library queue', 'Export recording notes', 'Import recording notes',
+                         'Track review', 'Review library tracks'):
+            check('Advanced shows %r' % expected, expected in recordings, recordings[:300])
         check('a running metadata job is listed with Cancel',
               '1 metadata job in progress' in recordings and 'Running · Collecting reported IDs' in recordings
               and button(dialog, 'Cancel') is not None, recordings[-300:])
@@ -612,7 +615,7 @@ with tempfile.TemporaryDirectory(prefix='listening-prefs-') as folder:
               any(action == 'metadata.configure_acoustid' for action, _payload in LOG[mark:]), LOG[mark:])
         check('the key entry is cleared after saving', dialog.acoustid_key.get_text() == '')
         shot('06-recordings')
-        scroll_into_view(dialog, button(dialog, 'Cancel') or dialog.pages['recordings'])
+        scroll_into_view(dialog, button(dialog, 'Cancel') or dialog.pages['advanced'])
         pump(.6)
         shot('06b-recordings-jobs-and-files')
         mark = len(LOG)
@@ -731,7 +734,7 @@ with tempfile.TemporaryDirectory(prefix='listening-prefs-') as folder:
         if FAILURES:
             print('FAIL: ' + ', '.join(FAILURES))
             raise SystemExit(1)
-        print('PASS: Preferences (connections, sound, scene, phone, recordings) and Track details are inert, '
+        print('PASS: Preferences (connections, sound, scene, phone, advanced) and Track details are inert, '
               'keyboard-reachable, truthful and unclipped at 1200 and 800 px')
     finally:
         for item in reversed(patches):
