@@ -23,11 +23,25 @@ All notable changes are recorded here. The format follows
     radio's own address is shared the same way.
   - `listening-desktop-link`, started without `--service` and `--token-file`, now waits for a pairing and follows
     it when it changes, instead of exiting.
+- On 24 December, Jouluaatto's subtitle reads *Joulurauha at noon* until 12:00, and an open window changes it at
+  noon without a restart.
 
 ### Changed
 - A desktop that is not paired gets *Set up phone*, which opens Preferences where pairing is, in place of a
   sentence about options and files. A token the service no longer accepts leads to the same place.
 - The KDE Connect room commands in Preferences sit under *Control rooms from your phone*, apart from pairing.
+
+### Fixed
+- Moving picture off and reduced motion still the weather on a slow renderer too. Where a frame took longer to
+  paint than the frame interval, a moving scene kept the window from ever reading the session's answers, so the
+  setting (and anything else the session said) did not arrive while the weather ran. Answers from the session and
+  from workers now run before the window paints.
+- A phone station no longer counts a track it could not fetch or decode as aired: the continuation starts from the
+  last track that played, the no-repeat window still holds 40 aired tracks, and the failed track is left out of
+  the similar music for the next 40 picks.
+- The popped-out video window takes Ctrl+Shift+P from the one shortcut table instead of naming the key itself.
+- The embedded-video suite waits for the window's player to announce itself before the session uses it; on a busy
+  machine the start could take the standalone path and time out.
 
 ## [2.16.0] - 2026-12-15
 

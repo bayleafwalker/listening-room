@@ -21,7 +21,7 @@ from gi.repository import Adw, GLib, Gtk
 import channel_browse
 import next_model as model
 import next_station
-from next_async import run_async
+from next_async import call_on_main, run_async
 import youtube_search
 import youtube_shelves
 from next_widgets import label, name_it
@@ -393,7 +393,7 @@ class SourcesMixin:
         def work():
             cached = youtube_shelves.load() if known is None else known
             if known is None:
-                GLib.idle_add(self.youtube_shelves_read, cached, None)
+                call_on_main(lambda cached: self.youtube_shelves_read(cached, None), cached)   # before the refresh's answer
             return youtube_shelves.refresh(due, cached, cancel)
 
         run_async(work, lambda result: self.youtube_shelves_read(*result, finished=True),
