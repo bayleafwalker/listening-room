@@ -1101,9 +1101,18 @@ def row_buttons():
     window = open_window()
     open_mix(window)
     row = row_of(window, 'Music')
+    # Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 13; plan table o11c R1): a row
+    # has one off/on control and no Stop. ORIGINAL:
+    #   stop = [w for w in mapped_buttons(row, r'^stop\b')] if row is not None else []
+    #   check('R1 radio room: Stop is a button on the Music row, and no Mix menu holds a single item',
+    #         bool(stop) and not single_menus(mix_widget(window)), ...)
+    # R1-R1 keeps both intents: the layer's way to go silent is a visible control on the row (its off/on switch, not
+    # in a menu), and no Sound menu holds a single item. No Stop is offered on the row.
+    switch = [w for w in env.widgets(row) if isinstance(w, env.Gtk.Switch) and w.get_mapped() and not in_popover(w)] if row is not None else []
     stop = [w for w in mapped_buttons(row, r'^stop\b')] if row is not None else []
-    check('R1 radio room: Stop is a button on the Music row, and no Mix menu holds a single item',
-          bool(stop) and not single_menus(mix_widget(window)), ([button_name(w) for w in stop], single_menus(mix_widget(window))))
+    check('R1-R1 radio room: the Music row\'s off/on control is a visible control on the row (no Stop), and no Sound menu holds a single item',
+          len(switch) == 1 and not stop and not single_menus(mix_widget(window)),
+          (len(switch), [button_name(w) for w in stop], single_menus(mix_widget(window))))
     env.shot(window, 'o11c-mix-radio')
     window.close()
     reset()

@@ -635,6 +635,14 @@ def s1b_other_selection_speed():
 
     keys = [k for k, _t in page.scope_list]
     station = next(s for s in controller.stations() if s['name'] == 'Morning lift')   # harness read, outside the tracer
+    # AMB 2026-12-17: the mood rows (and Feel) show only on a library station's page (next_station.programmable, the
+    # same on main), and Morning lift is radio, so the mood is chosen on a library station saved here, outside the
+    # tracer. ORIGINAL chose it on Morning lift's page, where no mood row is shown, so it was never timed.
+    if not any(s['name'] == 'Late reading' for s in controller.stations()):
+        service.execute('station.save', {'station': dict(STATION, name='Late reading', sources=[
+            {'reference': {'provider': 'jellyfin', 'id': 'album-neoclassical', 'type': 'MusicAlbum',
+                           'name': 'Neoclassical collection', 'genres': ['Neoclassical']}}])})
+    library_station = next(s for s in controller.stations() if s['name'] == 'Late reading')
     # AMB: the four scope chips, then the three sources under "More sources" (the popover is opened outside the
     # timed span; choosing the entry is the selection).
     more = [b for b in walk(page.widget) if isinstance(b, Gtk.Button) and b.get_mapped() and button_text(b) == 'More sources']
@@ -656,6 +664,8 @@ def s1b_other_selection_speed():
         pump(.4)
         window.show_listen()
         timed('open a station', lambda: page.show_station(station), lambda: page.stack.get_visible_child_name() == 'station')
+        pump(.6)
+        page.show_station(library_station)
         pump(.6)
         fine = [b for b in walk(page.widget) if isinstance(b, Gtk.ToggleButton) and b.get_mapped() and button_text(b).startswith('Fine-tune')]
         if fine:        # AMB: the moods are under Fine-tune…
