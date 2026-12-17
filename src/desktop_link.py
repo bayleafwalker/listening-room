@@ -308,13 +308,16 @@ class Link:
     def pause(self, seconds):
         """Wait `seconds` before the next attempt, or less when the pairing changes meanwhile (Preferences paired
         again or unpaired): True then, so a new pairing is used within FOLLOW_SECONDS, not after the backoff."""
+        if not self.follow:
+            time.sleep(seconds)
+            return False
         end = time.monotonic() + seconds
         while True:
             left = end - time.monotonic()
             if left <= 0:
                 return False
-            time.sleep(min(left, FOLLOW_SECONDS) if self.follow else left)
-            if self.follow and time.monotonic() < end:
+            time.sleep(min(left, FOLLOW_SECONDS))
+            if time.monotonic() < end:
                 try:
                     current = self.follow()
                 except OSError:        # read while Preferences rewrote it: looked at again in a moment
