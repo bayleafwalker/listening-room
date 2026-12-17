@@ -5,6 +5,12 @@ session controller on the session test double, a fixture station. Oracles are th
 controller's stored station.
 
     python3 tests/probes/listening-o10h-acceptance.py --repo WORKTREE --output OUTDIR
+
+Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md criterion 12): the mood rows are on
+the station page under "Fine-tune…". The probe now presses the control named "Fine-tune…" after opening a station and
+reads a mood row only while it is mapped (before, it read the toggle groups whether or not they were on screen, so the
+unrevised probe passed 14 of 14 on feat/amb 6e54033 without the rows being shown). No expectation of F0-F6 changed.
+Added: P1 (the rows are shown after Fine-tune and not before) and F6b (Feel shows the stored Energy).
 """
 import copy
 import json
@@ -29,9 +35,44 @@ def shown(window):
     """What each mood row shows: the label of the active toggle, read from the widget."""
     out = {}
     for key, group in window.listen.mood_groups.items():
+        if not group.get_mapped():
+            out[key] = None         # not on screen: nothing is shown
+            continue
         index = group.get_active()
         out[key] = group.get_toggle(index).get_label() if 0 <= index < group.get_n_toggles() else None
     return out
+
+
+def fine_tune(env, window):
+    """Press the control named "Fine-tune…" unless the mood rows are already on screen. True when they then are."""
+    groups = list(window.listen.mood_groups.values())
+    if not all(group.get_mapped() for group in groups):
+        for widget in env.widgets(window):
+            if isinstance(widget, env.Gtk.Button) and widget.get_mapped() and (widget.get_label() or '') in ('Fine-tune…', 'Fine-tune...'):
+                if isinstance(widget, env.Gtk.ToggleButton):
+                    widget.set_active(True)
+                else:
+                    widget.emit('clicked')
+                break
+        env.pump(.8)
+    return all(group.get_mapped() for group in groups)
+
+
+def open_station(env, window, station):
+    window.listen.show_station(station)
+    env.pump(1.0)
+    fine_tune(env, window)
+
+
+def feel(env, window):
+    """The active choice of the group of toggles that offers Calm, Steady and Lively at the top of the page."""
+    for widget in env.widgets(window):
+        if isinstance(widget, env.Adw.ToggleGroup) and widget.get_mapped():
+            names = [widget.get_toggle(i).get_label() for i in range(widget.get_n_toggles())]
+            if names == ['Calm', 'Steady', 'Lively']:
+                index = widget.get_active()
+                return names[index] if 0 <= index < len(names) else None
+    return None
 
 
 def labels_of(window, key):
@@ -47,6 +88,13 @@ def run(env):
     base = copy.deepcopy(o6_env.RADIO_STATION)
     base['preferences'] = {}
     window = env.launch(page='listen')
+    env.service.execute('station.save', {'station': dict(base, name='Premise station')})
+    window.listen.show_station(station_named(env, 'Premise station'))
+    env.pump(1.0)
+    before = [key for key, group in window.listen.mood_groups.items() if group.get_mapped()]
+    after = fine_tune(env, window)
+    check('P1 the mood rows are on the station page after "Fine-tune…" is pressed, and not before (probe premise; AMB criterion 12)',
+          not before and after, (before, after))
     check('F0 the Familiarity row offers Familiar, A mix and Discover (the labels are unchanged)',
           labels_of(window, 'familiarity') == ['Familiar', 'A mix', 'Discover'], labels_of(window, 'familiarity'))
 
@@ -54,8 +102,7 @@ def run(env):
     env.service.execute('station.save', {'station': dict(base, name='Unset station')})
     station = station_named(env, 'Unset station')
     unset = (station.get('preferences') or {}).get('familiarity')
-    window.listen.show_station(station)
-    env.pump(1.0)
+    open_station(env, window, station)
     rows = shown(window)
     check('F1 an unset Familiarity shows "A mix", not "Familiar"', rows.get('familiarity') == 'A mix', rows)
     check('F1b the other unset moods still show their neutral choice (Energy Any, Voices Any, Range Any)',
@@ -65,8 +112,7 @@ def run(env):
     # Showing is inert: it must not write the station.
     before = json.dumps(station_named(env, 'Unset station'), sort_keys=True)
     env.pump(2.0)
-    window.listen.show_station(station_named(env, 'Unset station'))
-    env.pump(1.0)
+    open_station(env, window, station_named(env, 'Unset station'))
     after = json.dumps(station_named(env, 'Unset station'), sort_keys=True)
     check('F2 merely showing an unset station writes nothing', before == after, (before[:200], after[:200]))
 
@@ -99,17 +145,16 @@ def run(env):
     for stored_value, label in (('Familiar', 'Familiar'), ('Any', 'A mix'), ('New', 'Discover')):
         definition = dict(base, name='Stored ' + stored_value, preferences={'familiarity': stored_value})
         env.service.execute('station.save', {'station': definition})
-        window.listen.show_station(station_named(env, 'Stored ' + stored_value))
-        env.pump(1.0)
+        open_station(env, window, station_named(env, 'Stored ' + stored_value))
         check('F5 a stored Familiarity of %r shows %r' % (stored_value, label), shown(window).get('familiarity') == label, shown(window))
 
     # A station with other preferences set but no Familiarity.
     env.service.execute('station.save', {'station': dict(base, name='Energy only', preferences={'energy': 'Low'})})
-    window.listen.show_station(station_named(env, 'Energy only'))
-    env.pump(1.0)
+    open_station(env, window, station_named(env, 'Energy only'))
     rows = shown(window)
     check('F6 a station with only Energy set shows Calm and an unset Familiarity of "A mix"',
           (rows.get('energy'), rows.get('familiarity')) == ('Calm', 'A mix'), rows)
+    check('F6b ... and Feel, at the top of the page, shows Calm too', feel(env, window) == 'Calm', feel(env, window))
 
 
 def main():

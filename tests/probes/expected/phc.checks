@@ -17,6 +17,7 @@
 #   E3 the phone resumes the station again from its start  (failed: sent track-2 at 7.7 s as AudioMuse)
 # "Ended in words" and the resume rules now run on stations that truly end (X, EG, GX); E checks it goes on.
 # The counts against main fe4ec97 above predate this revision; X0 and GX0 need STS (a genre station) as premises.
+# Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md): names only (L0, LA0 "plays from Listen").
 P0 a one-track AudioMuse station plays and Now is shown (probe premise)
 G1 the handoff request carries the station's generation (AudioMuse)
 G2 the link is shown, as before (O18S 18)
@@ -61,13 +62,13 @@ GX1 when Ambient genre ends, Now says it ended and why, in words
 GX2 "Continue on phone" is still offered after the station ended
 GX3 the phone resumes the station again from its start
 GX4 the link is shown
-L0 Nocturne in C plays from Listen without a station (probe premise)
+L0 Nocturne in C plays from Music without a station (probe premise)
 L1 "Continue on phone" is offered for library music without a station
 L2 the request is a generated station of what plays
 L3 it starts at the playing item and position
 L4 the link is shown
 L5 no station is saved on the desktop
-LA0 Neoclassical collection plays from Listen without a station (probe premise)
+LA0 Neoclassical collection plays from Music without a station (probe premise)
 LA1 "Continue on phone" is offered for library music without a station
 LA2 the request is a generated station of what plays
 LA3 it starts at the playing item and position

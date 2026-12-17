@@ -6,6 +6,15 @@
 # (coordinator 2026-11-21: deferred to O11, reason "deferred to O11"; the originals stay visible as the gaps O11 closes).
 # O11-SHELL phase 2 (O11-SHELL acceptance author, 2026-11-22, merge of feat/o11-shell 47da808): F1, N1 and N6 now pass
 # (first card focused at launch, native Adw.ShortcutsDialog, scene thumbnail grid), so they lose their "!".
+# Revision 2026-12-15 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 1, 11, 16). What each check protects
+# is unchanged. Replaced names, and how they failed on feat/amb 6e54033:
+#   G9 at 360/560/1200 px both view targets, Rooms and Listen, are on screen  (failed: the targets are Rooms, Now, Music;
+#     with no room on the window still offers Now, which says "No room is on yet", so all three are required)
+#   N2 at 560/640 px the Listen scope chips (Your stations, Live channels, …) are not ellipsized  (still passed on the
+#     four chips; it now also reads "More sources" and requires exactly All, Stations, Library, Radio, More sources)
+# Word swap only (Listen is Music, the Mix is Sound): G12-G15 at each width, H0, H1, H5, H7, H8, H9, H11, H13.
+# Binding only: Live channels and World radio are chosen through "More sources" (sections T and R crashed there on
+# 6e54033: `keys.index('channels')`, `keys.index('world')`).
 F1 [ORIGINAL, superseded by F1-R1] at first launch something in the window content has the keyboard focus (not nothing, not the header)
 F1-R1 a first launch shows a page, starts nothing and does not put the focus on a window-control button
 G1 at 360 px the mini layout is showing and its window controls are on screen (precondition)
@@ -25,26 +34,26 @@ G5 the Ctrl+M mini window at 320 px: its window controls do not overlap the expa
 G6 at 360 px the Rooms page is the page shown (not the mini player)
 G7 at 360 px Rooms asks for no more width than the window has (no "requested N px, M available")
 G8 at 360 px nothing on Rooms (header tabs, mood chips, buttons, words) runs off the window
-G9 at 360 px both view targets, Rooms and Listen, are on screen
+G9 at 360 px the three view targets, Rooms, Now and Music, are on screen
 G10 at 360 px the mood chips wrap or scroll; none is cut off
 G11 at 360 px no two controls on Rooms overlap
-G12 at 360 px Listen is the page shown
-G13 at 360 px Listen asks for no more width than the window has
-G14 at 360 px nothing on Listen runs off the window
-G15 at 360 px no two controls on Listen overlap
+G12 at 360 px Music is the page shown
+G13 at 360 px Music asks for no more width than the window has
+G14 at 360 px nothing on Music runs off the window
+G15 at 360 px no two controls on Music overlap
 G16 at 360 px ambience mode asks for no more width than the window has
 G17 at 360 px nothing in ambience mode runs off the window
 G18 at 360 px no two controls overlap in ambience mode
 G6 at 560 px the Rooms page is the page shown (not the mini player)
 G7 at 560 px Rooms asks for no more width than the window has (no "requested N px, M available")
 G8 at 560 px nothing on Rooms (header tabs, mood chips, buttons, words) runs off the window
-G9 at 560 px both view targets, Rooms and Listen, are on screen
+G9 at 560 px the three view targets, Rooms, Now and Music, are on screen
 G10 at 560 px the mood chips wrap or scroll; none is cut off
 G11 at 560 px no two controls on Rooms overlap
-G12 at 560 px Listen is the page shown
-G13 at 560 px Listen asks for no more width than the window has
-G14 at 560 px nothing on Listen runs off the window
-G15 at 560 px no two controls on Listen overlap
+G12 at 560 px Music is the page shown
+G13 at 560 px Music asks for no more width than the window has
+G14 at 560 px nothing on Music runs off the window
+G15 at 560 px no two controls on Music overlap
 G16 at 560 px ambience mode asks for no more width than the window has
 G17 at 560 px nothing in ambience mode runs off the window
 G18 at 560 px no two controls overlap in ambience mode
@@ -52,13 +61,13 @@ G19 at 560 px nothing on Now runs off the window and no controls overlap
 G6 at 1200 px the Rooms page is the page shown (not the mini player)
 G7 at 1200 px Rooms asks for no more width than the window has (no "requested N px, M available")
 G8 at 1200 px nothing on Rooms (header tabs, mood chips, buttons, words) runs off the window
-G9 at 1200 px both view targets, Rooms and Listen, are on screen
+G9 at 1200 px the three view targets, Rooms, Now and Music, are on screen
 G10 at 1200 px the mood chips wrap or scroll; none is cut off
 G11 at 1200 px no two controls on Rooms overlap
-G12 at 1200 px Listen is the page shown
-G13 at 1200 px Listen asks for no more width than the window has
-G14 at 1200 px nothing on Listen runs off the window
-G15 at 1200 px no two controls on Listen overlap
+G12 at 1200 px Music is the page shown
+G13 at 1200 px Music asks for no more width than the window has
+G14 at 1200 px nothing on Music runs off the window
+G15 at 1200 px no two controls on Music overlap
 G16 at 1200 px ambience mode asks for no more width than the window has
 G17 at 1200 px nothing in ambience mode runs off the window
 G18 at 1200 px no two controls overlap in ambience mode
@@ -74,20 +83,20 @@ G20 at 1200 px (now, toast plain) a toast is on screen and covers neither the ro
 G20 at 1200 px (now, toast with a button) a toast is on screen and covers neither the room name nor the now-playing line
 G21 (precondition) with no toast the controls fade after the idle time in this environment
 G22 while a toast with an action is showing the controls and header do not idle-fade away
-H0 plain Listen (music mode) shows no ambience header and no "Play as ambience" buttons
-H1 in ambience mode, Listen is the page shown
+H0 plain Music (music mode) shows no ambience header and no "Play as ambience" buttons
+H1 in ambience mode, Music is the page shown
 H2 ... and the header (top band, not the scrolling body) names the mode: it says "ambience"
 H3 ... and the header holds a way out (a Back/Cancel/Done/Exit control)
 H4 ... while browsing there still plays nothing
-H5 the header way out leaves the mode and returns to Now, closed Mix, with nothing sent and the room untouched
+H5 the header way out leaves the mode and returns to Now, closed Sound, with nothing sent and the room untouched
 H6 ... and the header no longer says it is choosing an ambience
-H7 ... and Listen opened again is plain music mode: no ambience header, no "Play as ambience" buttons
-H8 from the Mix the header names the mode and offers a way out too
-H9 ... and its way out returns to the Mix over Now
+H7 ... and Music opened again is plain music mode: no ambience header, no "Play as ambience" buttons
+H8 from Sound the header names the mode and offers a way out too
+H9 ... and its way out returns to Sound over Now
 H10 going to Rooms ends the mode: the Rooms header shows no ambience text
-H11 ... and Listen opened afterwards is music mode again
+H11 ... and Music opened afterwards is music mode again
 H12 Escape in ambience mode still leaves it (to Now) and the header returns to normal
-H13 Music > Change… while the mode is on opens plain Listen: the mode never survives into it
+H13 Music > Change… while the mode is on opens plain Music: the mode never survives into it
 H14 in ambience mode the offline Sounds rows offer "Play as ambience"
 H15 choosing an ambience sends exactly one ambience (atmosphere layer) command, returns to Now and ends the mode
 H16 at 560 px the header still names the mode, with a way out, inside the window
@@ -123,9 +132,9 @@ R5 within the same kind of match the more popular station stays first (Rain Soun
 R6 ranking drops no station and repeats none
 N1 [ORIGINAL, superseded by N1-R1] Keyboard shortcuts is an Adw.ShortcutsDialog, not a text block in an alert
 N1-R1 Keyboard shortcuts still opens a dialog that lists the shortcuts
-N2 at 560 px the Listen scope chips (Your stations, Live channels, …) are not ellipsized
+N2 at 560 px the Music scopes (All, Stations, Library, Radio) and More sources are not ellipsized
 N3 at 560 px the station card and rows show the station name in full ("Morning lift", not "Mo…")
-N2 at 640 px the Listen scope chips (Your stations, Live channels, …) are not ellipsized
+N2 at 640 px the Music scopes (All, Stations, Library, Radio) and More sources are not ellipsized
 N3 at 640 px the station card and rows show the station name in full ("Morning lift", not "Mo…")
 N4 Recently played shows a station once even when it was played twice
 N5 [ORIGINAL, superseded by N5-R1] at 1440 px the Rooms cards (or a hero) cover at least 45% of the area under the header

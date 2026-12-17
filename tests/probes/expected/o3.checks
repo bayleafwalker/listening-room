@@ -9,7 +9,40 @@
 # O10-YOUTUBE criterion 3 (UX Proposal B, 2026-11-21) orders the YouTube link sheet Play, Watch, Show as scene, Play as
 # ambience, Open elsewhere, so the original fails by design once it lands (it passes on main e45d947); 5-sheet-R1 guards
 # the same intent with the new order. The other link kinds' sheets are unchanged.
-1a Listen is the page shown after Ctrl+2
+# Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md criteria 11, 12, 15, 16; acceptance author).
+# Listen is Music, "Your stations" is "Stations", History is Played, Live channels and World radio are chosen under
+# "More sources", the All index's shelf of live channels is "Live now" (coordinator ruling 2026-12-15), and the station
+# page's mood rows, Hold, end choice, Instrumental hint and fallback list are read after "Fine-tune…". No check is
+# dropped and none is made a known failure; what each protects is unchanged, and 4c, 4d, 1g, B, C (groups) and D also
+# cover Feel, Fine-tune and the sources. Against feat/amb 6e54033 the unrevised probe gave 135 passed, 29 failed
+# (10 known), 45 missing: s1, s2, s2b, s3, s3b, s3c, s8 and s10 crashed on "no scope Your stations / Live channels /
+# World radio", s5 on the fallback list not being shown, and 2e, 4c, 4h, 4i, 4aa, 4ab, 5b, 5c and the three 5-paging
+# checks failed because the shelf names changed or the rows are behind Fine-tune…. Replaced names:
+#   1a Listen is the page shown after Ctrl+2
+#   1g typing, every scope chip, search results, station pages, History, row menus, link results, sheets opened and cancelled, paste/drop and launch URIs started or changed nothing
+#   2b Your stations scope lists rows with a menu
+#   6a History lists all six entries, Replay only with track references (garbage tracks do not count)
+#   2e shelves present: Your stations, Recently played, Radio, Library, Live channels, Open elsewhere
+#   2f New station affordance is on the Your stations shelf
+#   2f a late World answer does not appear after switching to Your stations
+#   4c mood rows named as the plan says
+#   4d segmented choice labels match the plan
+#   B no internal vocabulary on Listen, Station, History, link sheet or menus (at 1200 and 800)
+#   C every control on every Listen surface has an accessible name (not tooltip only)
+#   C each segmented mood choice group is named for assistive tech (e.g. Energy), not just its segments
+#   C the keyboard-shortcuts dialog lists the Listen shortcuts (Ctrl+F search, Ctrl+L add a link)
+#   C-R1 the keyboard-shortcuts dialog draws the Listen shortcuts (Ctrl+F search, Ctrl+L add a link) as keycaps
+#   C Ctrl+F from a station page returns to the Listen index with search focused
+#   F8 Ctrl+F from Rooms goes to Listen with the search entry focused
+#   F8 Ctrl+F from Now goes to Listen with the search entry focused
+#   C Ctrl+L from Rooms opens the Add a link dialog over Listen
+#   C Escape on a station page goes back to Listen
+#   D layout at 1200x800 and 800x700: no control clipped or off-window, no horizontal scroll (shelves, search, scopes, History, Station, long names, link sheet)
+#   D reduced motion: moving between Listen, a station page and History runs no animated stack transition
+#   D reduced motion: no spinner is spinning on Listen
+#   6-bar the now-playing bar is visible and pinned to the bottom of Listen while a room is active
+#   integration-R1a a room change reaches Listen: the now-playing bar names each room as it is entered
+1a Music is the page shown after Ctrl+2
 # R-sts1 (acceptance author, STS, 2026-12-11): 1b and 1g failed on v2.14.0 and main because O16R's first-launch doorway
 # (v2.11.0) opened over Listen in the suite's fresh state. The probe now starts past the first launch (arrival.json
 # records the doorway dismissed, as o6_env seeds it), so 1b and 1g are live checks again.
@@ -20,10 +53,10 @@
 1f launch with listening-room://open?url=https%3A%2F%2F opens the link sheet, nothing playing
 1f launch with https://www.youtube.com/watch?v=dQw4w9Wg opens the link sheet, nothing playing
 1f launch with https://www.youtube.com/watch?v=dQw4w9Wg opens the link sheet, nothing playing
-1g typing, every scope chip, search results, station pages, History, row menus, link results, sheets opened and cancelled, paste/drop and launch URIs started or changed nothing
+1g typing, every scope chip and source, search results, station pages, Fine-tune, Played, row menus, link results, sheets opened and cancelled, paste/drop and launch URIs started or changed nothing
 1h no real network request was attempted by fixtures-only browsing
 2a station Tune in sends exactly station.start for that id
-2b Your stations scope lists rows with a menu
+2b Stations scope lists rows with a menu
 2c station row menu offers Play as ambience, never a global send-audio mode
 # KNOWN FAILURE (coordinator, 2026-12-11): superseded by UXQ-L criterion 6 (docs/plans/listening-room-uxq-l.md, L2):
 # with no room entered, Play as ambience is refused in words ("Enter a room first") instead of starting a layer that
@@ -32,12 +65,12 @@
 !2d Play as ambience sends the atmosphere command (and only that)
 !6c [ORIGINAL, superseded by 6c-R1] Recently played shelf shows 4 entries; Replay buttons only for entries with tracks (2 of the first 4)
 6c-R1 the Recently played shelf lists each station once, at most 4 rows, with Replay only where the play has tracks (1 of 2)
-6a History lists all six entries, Replay only with track references (garbage tracks do not count)
+6a Played lists all six entries, Replay only with track references (garbage tracks do not count)
 6b Replay sends station.replay for that history entry only
 6d Replay actually started the room
 6e a history entry without tracks offers Tune in, which starts the station (station.start), not a replay
-2e shelves present: Your stations, Recently played, Radio, Library, Live channels, Open elsewhere
-2f New station affordance is on the Your stations shelf
+2e shelves present: Stations, Recently played, Radio, Library, Live now, Open elsewhere
+2f New station affordance is on the Stations shelf
 !3a [ORIGINAL, superseded by 3a-R1] every row has initials tile, name, one descriptor line and an action
 3a-R1 every row has initials tile, name, one descriptor line and an action (Tune in, Play, Replay or Open)
 3b menus collectively cover Play as ambience, Save as station, Favourite, Open elsewhere
@@ -60,7 +93,7 @@
 2c final screen shows only the newer result
 2d a running search offers Stop
 2e after Stop the late answer is ignored
-2f a late World answer does not appear after switching to Your stations
+2f a late World answer does not appear after switching to Stations
 2g returning to World radio with the old query does not resurrect the cancelled answer as fresh results
 2h a failing provider shows a calm note
 2i Library search runs off the GTK thread and the superseded one is cancelled
@@ -69,8 +102,8 @@
 2l no provider call used a real network
 4a no Save button on the station page
 4b station page headline wording: Tune in and Play as ambience present
-4c mood rows named as the plan says
-4d segmented choice labels match the plan
+4c Feel is at the top level, and the mood rows are named as the plan says under Fine-tune…
+4d Feel offers Calm, Steady, Lively, and the segmented choice labels under Fine-tune… match the plan
 4e a stored Less speech shows as Fewer
 3-mood each mood choice writes exactly the mapped value through station.save, changes only that key, shows an Undo toast
 4f Over time and When it runs out write arc / end_policy only
@@ -186,30 +219,30 @@
 # pastes; none of the HOSTILE inputs is fetched (each is refused before a sheet, checked 2026-12-11). The 5-hostile
 # refusal checks above still guard that.
 !5-hostile no network attempted
-B no internal vocabulary on Listen, Station, History, link sheet or menus (at 1200 and 800)
-C every control on every Listen surface has an accessible name (not tooltip only)
-C each segmented mood choice group is named for assistive tech (e.g. Energy), not just its segments
+B no internal vocabulary on Music, Station, Fine-tune, Played, link sheet or menus (at 1200 and 800)
+C every control on every Music surface has an accessible name (not tooltip only)
+C each segmented mood choice group (Feel, and those under Fine-tune…) is named for assistive tech (e.g. Energy), not just its segments
 C Ctrl+F focuses the search entry
 # C-R1 (O11-SHELL acceptance author, phase 2, 2026-11-22): the native Adw.ShortcutsDialog the O11 brief asks for draws
 # keycaps, so its text never holds "Ctrl+F". The ORIGINAL C keeps running as a known failure; C-R1 reads the keycaps drawn.
-!C the keyboard-shortcuts dialog lists the Listen shortcuts (Ctrl+F search, Ctrl+L add a link)
-C-R1 the keyboard-shortcuts dialog draws the Listen shortcuts (Ctrl+F search, Ctrl+L add a link) as keycaps
-C Ctrl+F from a station page returns to the Listen index with search focused
-F8 Ctrl+F from Rooms goes to Listen with the search entry focused
+!C the keyboard-shortcuts dialog lists the Music shortcuts (Ctrl+F search, Ctrl+L add a link)
+C-R1 the keyboard-shortcuts dialog draws the Music shortcuts (Ctrl+F search, Ctrl+L add a link) as keycaps
+C Ctrl+F from a station page returns to the Music index with search focused
+F8 Ctrl+F from Rooms goes to Music with the search entry focused
 F8 setup: Now is showing
-F8 Ctrl+F from Now goes to Listen with the search entry focused
-C Ctrl+L from Rooms opens the Add a link dialog over Listen
+F8 Ctrl+F from Now goes to Music with the search entry focused
+C Ctrl+L from Rooms opens the Add a link dialog over Music
 C the Add a link entry takes focus immediately
 C Enter in the entry previews the link in the sheet
 C the sheet gives keyboard focus to something inside it
 C nothing started by previewing
-C Escape on a station page goes back to Listen
+C Escape on a station page goes back to Music
 C Tab from the search entry reaches the scope chips and a Tune in button
 C Escape clears the search
-D layout at 1200x800 and 800x700: no control clipped or off-window, no horizontal scroll (shelves, search, scopes, History, Station, long names, link sheet)
-D reduced motion: moving between Listen, a station page and History runs no animated stack transition
-D reduced motion: no spinner is spinning on Listen
-6-bar the now-playing bar is visible and pinned to the bottom of Listen while a room is active
+D layout at 1200x800 and 800x700: no control clipped or off-window, no horizontal scroll (shelves, search, scopes, sources, Played, Station, Fine-tune, long names, link sheet)
+D reduced motion: moving between Music, a station page and Played runs no animated stack transition
+D reduced motion: no spinner is spinning on Music
+6-bar the now-playing bar is visible and pinned to the bottom of Music while a room is active
 6-bar bar stays pinned on station
 6-bar bar stays pinned on history
 6-bar bar stays pinned on index
@@ -221,6 +254,6 @@ A typing with a room playing sends nothing (not even a volume write)
 1-launch ://www.twitch.tv/lofigirl: sheet shown, no start/change command, nothing playing
 4aa the Instrumental only hint counts ALL 130 reviewed recordings (metadata.list is paged at 100)
 F evidence-o3 holds at least ten screenshots
-integration-R1a a room change reaches Listen: the now-playing bar names each room as it is entered
+integration-R1a a room change reaches Music: the now-playing bar names each room as it is entered
 integration-R1b a room change reaches Rooms: the Playing tag follows the entered room
 integration-R2 the shared suite runner lists the O2 and O3 suites by default and they pass when run through it

@@ -10,6 +10,12 @@ Run inside `scripts/listening-dev.sh shell` under private Xvfb/D-Bus:
   env -u WAYLAND_DISPLAY GDK_BACKEND=x11 GDK_DEBUG=no-portals \
     xvfb-run -a -s '-screen 0 1440x1000x24' dbus-run-session \
     python3 o1_acceptance.py --repo WORKTREE --output OUTDIR
+
+Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md criteria 13 and 16): the layer sheet
+is Sound and the music place is Music. A Sound row has one off/on control (a switch), a level, Change… and at most
+one "more" menu; no mute and no Stop. 4f, 6c, 6d, 6f-6j, 6l and 6n are revised where they are checked below (the
+originals are kept as ORIGINAL comments); the other changes are the words in check names. Ctrl+1/2/3 stay Rooms,
+Music, Now.
 """
 import contextlib
 import io
@@ -346,11 +352,11 @@ def mix_open(window):
 
 
 def open_mix(window):
-    button = one(window, 'Mix')
-    assert button is not None, 'no Mix control'
+    button = one(window, 'Sound')      # AMB 2026-12-15: the sheet's control is named Sound (was Mix)
+    assert button is not None, 'no Sound control'
     click(button)
     pump(1.2)
-    assert mix_open(window), 'Mix did not open'
+    assert mix_open(window), 'Sound did not open'
 
 
 def close_mix(window):
@@ -732,7 +738,7 @@ def s2_inert_browsing():
     pump(.4)
     goto(window, 'now')
     pump(.6)
-    assert_inert('2a browsing, Mix, popovers, menu and collapsing Now send no playback command', mark_c, mark_b)
+    assert_inert('2a browsing, Sound, popovers, menu and collapsing Now send no playback command', mark_c, mark_b)
     # Cold launch with nothing active, then browse everything.
     leave_all()
     enter_room('midnight-library')
@@ -747,7 +753,7 @@ def s2_inert_browsing():
         button, _ = open_popover(window, name)
         close_popover(button)
     pump(.5)
-    assert_inert('2b browsing with no active room (Rooms/Listen/Now shortcut, popovers) sends nothing', mark_c, mark_b)
+    assert_inert('2b browsing with no active room (Rooms/Music/Now shortcut, popovers) sends nothing', mark_c, mark_b)
     check('2c browsing with no active room leaves it idle', controller.active is None, '')
     leave_all()
 
@@ -765,7 +771,7 @@ def s3_now_at_rest():
     window = launch()
     wake(window)
     inv = now_inventory(window)
-    expected = {'Back to rooms', 'Output', 'Timer', 'Main menu', 'Mix', 'Pause the room', 'Room volume'}
+    expected = {'Back to rooms', 'Output', 'Timer', 'Main menu', 'Sound', 'Pause the room', 'Room volume'}
     extra = sorted(set(inv) - expected)
     missing = sorted(expected - set(inv))
     check('3a Now (live radio) offers exactly the allowed controls', not extra and not missing,
@@ -789,12 +795,12 @@ def s3_now_at_rest():
     check('3d room name shown in a serif face', bool(serif) and any('serif' in f.lower() or 'georgia' in f.lower()
                                                                     or 'newsreader' in f.lower() or 'times' in f.lower()
                                                                     for f, _ in serif), repr(serif) + ' (CSS-resolved family list)')
-    mix = one(window, 'Mix')
-    summary = [t for t in texts(mix) if t != 'Mix'] if mix is not None else []
-    check('3e Mix control carries a layer summary', bool(summary), repr(texts(mix) if mix is not None else None))
+    mix = one(window, 'Sound')
+    summary = [t for t in texts(mix) if t != 'Sound'] if mix is not None else []
+    check('3e Sound control carries a layer summary', bool(summary), repr(texts(mix) if mix is not None else None))
     now_line = backend.state['music'].get('name')
     check('3f now-playing line visible', bool(now_line) and any(now_line in t for t in body), 'expected %r in %r' % (now_line, body))
-    check('3g Now is full-bleed art: nothing from Mix shown at rest', not any(t in ('Save as my room…', 'Moving picture', 'Window')
+    check('3g Now is full-bleed art: nothing from Sound shown at rest', not any(t in ('Save as my room…', 'Moving picture', 'Window')
                                                                               for t in body), repr(body))
     screenshot(window, 'a02-now-live-radio')
     leave_all()
@@ -804,7 +810,7 @@ def s3_now_at_rest():
     window = launch()
     wake(window)
     inv = now_inventory(window)
-    expected = {'Back to rooms', 'Output', 'Timer', 'Main menu', 'Mix', 'Pause the room', 'Room volume', 'Next track'}
+    expected = {'Back to rooms', 'Output', 'Timer', 'Main menu', 'Sound', 'Pause the room', 'Room volume', 'Next track'}
     check('3h Now (library queue) offers the allowed controls including Next track',
           set(inv) == expected, 'extra=%r missing=%r' % (sorted(set(inv) - expected), sorted(expected - set(inv))))
     nxt = (inv.get('Next track') or [None])[0]
@@ -839,9 +845,9 @@ def s4_vocabulary():
         close_popover(button)
     open_mix(window)
     bad = vocabulary_violations(window)
-    check('4c Mix open: no forbidden vocabulary', not bad, repr(bad))
+    check('4c Sound open: no forbidden vocabulary', not bad, repr(bad))
     titles = set(texts(window))
-    check('4d Mix and Now use Music / Ambience / Scene', {'Music', 'Ambience', 'Scene'} <= titles, repr(sorted(titles)))
+    check('4d Sound and Now use Music / Ambience / Scene', {'Music', 'Ambience', 'Scene'} <= titles, repr(sorted(titles)))
     wrong = workspace9_outside_scene_row(window)
     check('4e "Workspace 9" appears only as a Scene placement value', not wrong, repr(wrong))
     # Row menus too.
@@ -856,8 +862,12 @@ def s4_vocabulary():
             # R4 (2026-11-18): the Ambience row's change path is a plain "Change…" button (O6 criterion 2), so one
             # generated 4f instance (the Ambience Change menu) no longer exists. Every remaining Mix popover still
             # gets this instance, now also required to be non-empty so an empty menu cannot pass vacuously.
-            check('4f Mix row menu %r: no forbidden vocabulary' % (acc_name(w) or w.get_label() or '?'),
-                  not bad and any(isinstance(b, Gtk.Button) for b in walk(popover)), repr(bad))
+            # AMB 2026-12-15: a row has at most one "more" menu ("More for <layer>"; the ORIGINAL instances were
+            # 'Music options', 'Ambience options' and 'Scene options'), and the Scene's holds its placement group and
+            # the Moving picture switch, so "non-empty" counts any control, not only buttons.
+            check('4f Sound row menu %r: no forbidden vocabulary' % (acc_name(w) or w.get_label() or '?'),
+                  not bad and any(isinstance(b, (Gtk.Button, Gtk.Switch, getattr(Adw, 'ToggleGroup', Gtk.Button)))
+                                  for b in walk(popover)), repr(bad))
             w.popdown()
             pump(.2)
     close_mix(window)
@@ -914,7 +924,7 @@ def s6_mix():
     open_mix(window)
     screenshot(window, 'a04-mix-open')
     rows = {t: row_of(window, t) for t in ('Music', 'Ambience', 'Scene')}
-    check('6a Mix has rows Music, Ambience, Scene', all(rows.values()), repr({k: v is not None for k, v in rows.items()}))
+    check('6a Sound has rows Music, Ambience, Scene', all(rows.values()), repr({k: v is not None for k, v in rows.items()}))
     if not all(rows.values()):
         return
     info = {t: texts(r) for t, r in rows.items()}
@@ -929,10 +939,20 @@ def s6_mix():
 
     def mutes(r):
         return [w for w in walk(r) if interactive_type(w) and shown(w) and 'mute' in (acc_name(w) or '').lower()]
-    check('6c Music has level and mute', len(scales(rows['Music'])) == 1 and len(mutes(rows['Music'])) >= 1,
-          'scales=%d mutes=%r' % (len(scales(rows['Music'])), [acc_name(m) for m in mutes(rows['Music'])]))
+
+    def switches(r):
+        """The row's off/on controls: shown switches on the row itself (not inside its "more" menu)."""
+        return [w for w in walk(r) if isinstance(w, Gtk.Switch) and shown(w) and not in_popover(w)]
+    # AMB 2026-12-15 (criterion 13): one off/on control and a level; no mute.
+    #   ORIGINAL 6c 'Music has level and mute': len(scales)==1 and len(mutes)>=1
+    check('6c Music has a level and one off/on control, and no mute',
+          len(scales(rows['Music'])) == 1 and len(switches(rows['Music'])) == 1 and not mutes(rows['Music']),
+          'scales=%d switches=%r mutes=%r' % (len(scales(rows['Music'])), [acc_name(m) for m in switches(rows['Music'])],
+                                              [acc_name(m) for m in mutes(rows['Music'])]))
     # R4 (2026-11-18, operator feedback + O6 criterion 2): the Ambience row also has a primary, plain "Change…"
-    # button (not a menu) that opens Listen in ambience mode; browsing it sends nothing, and Cancel returns to the Mix.
+    # button (not a menu) that opens Music in ambience mode; browsing it sends nothing, and Cancel returns to Sound.
+    # AMB 2026-12-15: ORIGINAL (R4) name '6d Ambience (outdoor sound) has level, mute and Window, and a plain Change…
+    # that opens Listen in ambience mode', which required a mute; now one off/on control and no mute.
     # ORIGINAL 6d: len(scales)==2 and mutes and 'Window' in info['Ambience'] (kept below).
     change = [w for w in walk(rows['Ambience']) if isinstance(w, Gtk.Button) and not isinstance(w, Gtk.MenuButton)
               and shown(w) and ' '.join(texts(w)) == 'Change…']
@@ -950,22 +970,39 @@ def s6_mix():
             pump(1.0)
         ambience_path = opened and not mutating_since(mark_nav) and mix_open(window) and cancel is not None
         ambience_detail = 'opened=%s cancel=%s commands=%r mix=%s' % (opened, cancel is not None, mutating_since(mark_nav), mix_open(window))
-    check('6d Ambience (outdoor sound) has level, mute and Window, and a plain Change… that opens Listen in ambience mode',
-          len(scales(rows['Ambience'])) == 2 and mutes(rows['Ambience']) and 'Window' in info['Ambience'] and ambience_path,
-          'scales=%d texts=%r path=%s' % (len(scales(rows['Ambience'])), info['Ambience'], ambience_detail))
+    check('6d Ambience (outdoor sound) has level, one off/on control, Window and no mute, and a plain Change… that opens Music in ambience mode',
+          len(scales(rows['Ambience'])) == 2 and len(switches(rows['Ambience'])) == 1 and not mutes(rows['Ambience'])
+          and 'Window' in info['Ambience'] and ambience_path,
+          'scales=%d switches=%d mutes=%d texts=%r path=%s' % (len(scales(rows['Ambience'])), len(switches(rows['Ambience'])),
+                                                             len(mutes(rows['Ambience'])), info['Ambience'], ambience_detail))
     check('6e Music row has no Window control', 'Window' not in info['Music'], '')
-    check('6f Scene has placement (Workspace 9 / Here), Moving picture, a close control and no level/mute',
-          'Workspace 9' in info['Scene'] and 'Moving picture' in info['Scene']
-          and not scales(rows['Scene']) and not mutes(rows['Scene'])
-          and any('close' in (acc_name(w) or '').lower() for w in walk(rows['Scene']) if interactive_type(w) and shown(w)),
-          json.dumps(info['Scene'], ensure_ascii=False))
+    # AMB 2026-12-15 (criterion 13): the Scene row has one off/on control and no level; its placement and Moving
+    # picture are behind the row's "more", not shown at rest.
+    #   ORIGINAL 6f 'Scene has placement (Workspace 9 / Here), Moving picture, a close control and no level/mute':
+    #   'Workspace 9' and 'Moving picture' among the row's shown texts, and a control named "close".
+    scene_more = [w for w in walk(rows['Scene']) if isinstance(w, Gtk.MenuButton) and shown(w)
+                  and (acc_name(w) or '').lower().startswith('more')]
+    at_rest = [t for t in info['Scene'] if t in ('Workspace 9', 'Here', 'On top', 'Small', 'Moving picture')]
+    behind = set()
+    if len(scene_more) == 1:
+        scene_more[0].popup()
+        pump(.5)
+        behind = set(texts(scene_more[0].get_popover()))
+        scene_more[0].popdown()
+        pump(.3)
+    check('6f Scene has one off/on control and no level/mute; placement (Workspace 9 / Here) and Moving picture are behind its "more"',
+          len(switches(rows['Scene'])) == 1 and not scales(rows['Scene']) and not mutes(rows['Scene']) and not at_rest
+          and len(scene_more) == 1 and {'Workspace 9', 'Here', 'Moving picture'} <= behind,
+          'switches=%d at rest=%r more=%d behind=%r' % (len(switches(rows['Scene'])), at_rest, len(scene_more), sorted(behind)))
 
     # Row menus.
     def menu_items(row):
         found = {}
         for w in walk(row):
-            if isinstance(w, Gtk.MenuButton) and shown(w) and 'options' in (acc_name(w) or '').lower() + (w.get_tooltip_text() or '').lower() \
-                    or (isinstance(w, Gtk.MenuButton) and shown(w) and w.get_icon_name() == 'view-more-symbolic'):
+            # AMB 2026-12-15: the row's one menu is "More for <layer>" (was "<Layer> options").
+            if isinstance(w, Gtk.MenuButton) and shown(w) and ('options' in (acc_name(w) or '').lower() + (w.get_tooltip_text() or '').lower()
+                                                               or (acc_name(w) or '').lower().startswith('more')
+                                                               or w.get_icon_name() == 'view-more-symbolic'):
                 w.popup()
                 pump(.5)
                 found[acc_name(w)] = [(' '.join(texts(b)), b.get_sensitive()) for b in walk(w.get_popover())
@@ -977,7 +1014,7 @@ def s6_mix():
     amb_menu = menu_items(rows['Ambience'])
     scene_menu = menu_items(rows['Scene'])
     # R4: evaluated before the failure induction below, whose retries are deliberate playback commands.
-    assert_inert('6j opening Mix and row menus sends no playback command', mark_c, mark_b)
+    assert_inert('6j opening Sound and row menus sends no playback command', mark_c, mark_b)
 
     def labels(m):
         return {t for items in m.values() for t, _ in items}
@@ -989,12 +1026,27 @@ def s6_mix():
     #   ORIGINAL 6i {'Try again','Stop'} <= labels(scene_menu)
     # The revision is stronger: a healthy layer's menu has Stop and no Try again, and the same layer, after a
     # real failure, offers Try again and Stop; after it recovers the error is gone.
+    # AMB 2026-12-15 (criterion 13; plan table for next 6g-6i): a row has at most one "more" and neither the row nor
+    # its menu offers Stop; Try again still shows only after a failure, on the row or in its menu. R4's ORIGINAL
+    # names: '6g Music row menu: Stop always; Try again only after a failure; no Next track on live radio',
+    # '6h Ambience row menu: Stop always; Try again only after a failure', '6i Scene row menu: Stop always; Try again
+    # only after a failure' ('Stop' in the healthy menu and {'Try again','Stop'} <= the failed one).
+    def offers(row, menu):
+        """What a row offers by name: its shown buttons and what its menu holds."""
+        on_row = {' '.join(texts(b)) for b in walk(row) if isinstance(b, Gtk.Button) and shown(b) and not in_popover(b)}
+        return {t for t in on_row | labels(menu) if t}
+
+    def menus(row):
+        return [w for w in walk(row) if isinstance(w, Gtk.MenuButton) and shown(w) and w.get_icon_name() == 'view-more-symbolic']
+    healthy = {t: offers(rows[t], m) for t, m in (('Music', music_menu), ('Ambience', amb_menu), ('Scene', scene_menu))}
+    one_more = {t: len(menus(rows[t])) for t in rows}
+
     def failed_menu(row_title, flag, layer):
         setattr(backend, flag, True)
         service.execute('layer', {'layer': layer, 'action': 'retry'})   # the app's own path; it records the failure
         settle(1.2)
         wake(window)
-        shown_menu = menu_items(row_of(window, row_title))
+        shown_menu = offers(row_of(window, row_title), menu_items(row_of(window, row_title)))
         setattr(backend, flag, False)
         service.execute('layer', {'layer': layer, 'action': 'retry'})
         settle(1.2)
@@ -1002,20 +1054,23 @@ def s6_mix():
     music_failed, music_recorded = failed_menu('Music', 'fail_music', 'music')
     amb_failed, amb_recorded = failed_menu('Ambience', 'fail_atmosphere', 'atmosphere')
     scene_failed, scene_recorded = failed_menu('Scene', 'fail_picture', 'picture')
-    check('6g Music row menu: Stop always; Try again only after a failure; no Next track on live radio',
-          'Stop' in labels(music_menu) and 'Try again' not in labels(music_menu) and 'Next track' not in labels(music_menu)
-          and {'Try again', 'Stop'} <= labels(music_failed) and 'Next track' not in labels(music_failed) and not music_recorded,
-          'healthy=%r failed=%r recovered_error=%s' % (music_menu, music_failed, music_recorded))
-    check('6h Ambience row menu: Stop always; Try again only after a failure',
-          'Stop' in labels(amb_menu) and 'Try again' not in labels(amb_menu)
-          and {'Try again', 'Stop'} <= labels(amb_failed) and not amb_recorded,
-          'healthy=%r failed=%r recovered_error=%s' % (amb_menu, amb_failed, amb_recorded))
-    check('6i Scene row menu: Stop always; Try again only after a failure',
-          'Stop' in labels(scene_menu) and 'Try again' not in labels(scene_menu)
-          and {'Try again', 'Stop'} <= labels(scene_failed) and not scene_recorded,
-          'healthy=%r failed=%r recovered_error=%s' % (scene_menu, scene_failed, scene_recorded))
+    def stops(found):
+        return sorted(t for t in found if 'stop' in t.lower().split())
+    check('6g Music row and its one menu: no Stop; Try again only after a failure; no Next track on live radio',
+          one_more['Music'] <= 1 and not stops(healthy['Music']) and 'Try again' not in healthy['Music']
+          and 'Next track' not in healthy['Music'] and 'Try again' in music_failed and not stops(music_failed)
+          and 'Next track' not in music_failed and not music_recorded,
+          'menus=%d healthy=%r failed=%r recovered_error=%s' % (one_more['Music'], sorted(healthy['Music']), sorted(music_failed), music_recorded))
+    check('6h Ambience row and its one menu: no Stop; Try again only after a failure',
+          one_more['Ambience'] <= 1 and not stops(healthy['Ambience']) and 'Try again' not in healthy['Ambience']
+          and 'Try again' in amb_failed and not stops(amb_failed) and not amb_recorded,
+          'menus=%d healthy=%r failed=%r recovered_error=%s' % (one_more['Ambience'], sorted(healthy['Ambience']), sorted(amb_failed), amb_recorded))
+    check('6i Scene row and its one menu: no Stop; Try again only after a failure',
+          one_more['Scene'] <= 1 and not stops(healthy['Scene']) and 'Try again' not in healthy['Scene']
+          and 'Try again' in scene_failed and not stops(scene_failed) and not scene_recorded,
+          'menus=%d healthy=%r failed=%r recovered_error=%s' % (one_more['Scene'], sorted(healthy['Scene']), sorted(scene_failed), scene_recorded))
 
-    # Level and mute reach the controller through the existing layer command.
+    # The level and the off/on control reach the controller through the existing layer command.
     mark = len(COMMANDS)
     scale = scales(rows['Music'])[0]
     scale.set_value(35)
@@ -1026,13 +1081,27 @@ def s6_mix():
           any(c[0] == 'layer' and c[1].get('layer') == 'music' and c[1].get('action') == 'volume' and c[1].get('value') == 35 for c in cmds)
           and controller.active['music'].get('volume') == 35, repr(cmds) + ' stored=%r' % controller.active['music'].get('volume'))
     mark = len(COMMANDS)
-    mute = mutes(rows['Music'])[0]
-    mute.set_active(True) if hasattr(mute, 'set_active') else click(mute)
-    settle(.8)
+    # AMB 2026-12-15 (criterion 13): the row's off/on control replaces mute. It sends layer commands for music only,
+    # silences the music alone and brings it back.
+    #   ORIGINAL 6l 'Music mute sends a layer command and the layer is muted' (the mute toggle; state 'muted').
+    toggle = (switches(row_of(window, 'Music')) or [None])[0]
+    others = (backend.state['atmosphere']['status'], backend.state['picture']['status'])
+    off = back = False
+    if toggle is not None:
+        toggle.set_active(False)
+        settle(1.0)
+        off = backend.state['music']['status'] != 'Playing' and \
+            (backend.state['atmosphere']['status'], backend.state['picture']['status']) == others
+        toggle = (switches(row_of(window, 'Music')) or [toggle])[0]
+        toggle.set_active(True)
+        settle(1.2)
+        back = backend.state['music']['status'] == 'Playing' and \
+            (backend.state['atmosphere']['status'], backend.state['picture']['status']) == others
     cmds = mutating_since(mark)
-    check('6l Music mute sends a layer command and the layer is muted',
-          any(c[0] == 'layer' and c[1].get('layer') == 'music' for c in cmds) and backend.state['music'].get('muted'),
-          repr(cmds))
+    check('6l the Music off/on control sends layer commands for music only: the music alone goes silent, and comes back',
+          toggle is not None and off and back and bool(cmds)
+          and all(c[0] == 'layer' and c[1].get('layer') == 'music' for c in cmds),
+          'off=%s back=%s cmds=%r' % (off, back, cmds))
     # Indoor ambience: Window disappears.
     controller.layer({'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': indoor['id'],
                       'name': indoor['name'], 'outdoor': False, 'volume': 20})
@@ -1043,9 +1112,10 @@ def s6_mix():
     # Scene close.
     mark = len(COMMANDS)
     scene_row = row_of(window, 'Scene')
-    closer = next((w for w in walk(scene_row) if interactive_type(w) and shown(w) and 'close' in (acc_name(w) or '').lower()), None)
+    # AMB 2026-12-15 (binding): the Scene is closed with its off/on control (was a control named "Close scene").
+    closer = (switches(scene_row) or [None])[0]
     if closer is not None:
-        click(closer)
+        closer.set_active(False)
         settle(1.0)
     cmds = mutating_since(mark)
     check('6n Scene can be closed (one layer command, picture stops, others play)',
@@ -1054,7 +1124,7 @@ def s6_mix():
 
     # Save as my room...
     save = button_with_text(window, 'Save as my room…')
-    check('6o Mix offers "Save as my room…"', save is not None, '')
+    check('6o Sound offers "Save as my room…"', save is not None, '')
     if save is not None:
         mark = len(COMMANDS)
         click(save)
@@ -1101,8 +1171,8 @@ def s7_layer_failure():
           bool(banner_text) and bool(keeps), repr(body))
     check('7c banner vocabulary is clean', not vocabulary_violations(window), repr(vocabulary_violations(window)))
     check('7d other layers keep playing', backend.state['music']['status'] == 'Playing', repr(backend.state['music']))
-    # marker on Mix
-    mix = one(window, 'Mix')
+    # marker on the Sound control
+    mix = one(window, 'Sound')
     signature = [(type(w).__name__, tuple(w.get_css_classes()), w.get_width(), w.get_height()) for w in walk(mix) if shown(w)]
     # Compare against a fresh window on a healthy room.
     screenshot(window, 'a05-layer-failure-banner')
@@ -1118,7 +1188,7 @@ def s7_layer_failure():
           len(cmds) == 1 and cmds[0][0] in ('layer', 'picture') and (cmds[0][1].get('layer') == 'picture' or cmds[0][0] == 'picture')
           and all(e[0] == 'start_picture' for e in effects) and bool(effects), repr(cmds) + ' effects=' + repr(effects)[:200])
     healthy_sig = [(type(w).__name__, tuple(w.get_css_classes()), w.get_width(), w.get_height()) for w in walk(mix) if shown(w)]
-    check('7f Mix button carries a marker only while a layer failed (widget tree differs failed vs healthy)',
+    check('7f Sound button carries a marker only while a layer failed (widget tree differs failed vs healthy)',
           len(signature) > len(healthy_sig), 'failed=%d shown widgets, healthy=%d' % (len(signature), len(healthy_sig)))
     pump(.8)
     still = [w for w in walk(window) if isinstance(w, Gtk.Button) and shown(w) and ' '.join(texts(w)) == 'Choose another']
@@ -1137,7 +1207,7 @@ def s7_layer_failure():
     if choose is not None:
         click(choose)
         pump(1.0)
-    check('7h Choose another opens a chooser (popover, Mix or dialog) without changing playback',
+    check('7h Choose another opens a chooser (popover, Sound or dialog) without changing playback',
           choose is not None and not mutating_since(mark) and (bool(mapped_popovers(window)) or mix_open(window)
                                                                 or window.get_visible_dialog() is not None),
           'commands=%r popovers=%d mix=%s' % (mutating_since(mark), len(mapped_popovers(window)), mix_open(window)))
@@ -1424,7 +1494,7 @@ def s10_reduced_motion():
             pump(.4)
         return sorted(set(seen))
     running = transition_seen(window2)
-    check('10e reduced motion: switching Rooms/Listen/Now runs no animated Gtk.Stack transition', not running, repr(running))
+    check('10e reduced motion: switching Rooms/Music/Now runs no animated Gtk.Stack transition', not running, repr(running))
     service.execute('settings', {'values': {'reduced_motion': False}})
     leave_all()
 
@@ -1460,7 +1530,7 @@ def s11_keyboard_a11y():
     open_mix(window)
     key(window, Gdk.KEY_Escape)
     pump(.9)
-    check('11d Esc closes Mix and stays in Now', not mix_open(window) and on_now(window), 'mix=%s now=%s' % (mix_open(window), on_now(window)))
+    check('11d Esc closes Sound and stays in Now', not mix_open(window) and on_now(window), 'mix=%s now=%s' % (mix_open(window), on_now(window)))
     button, _ = open_popover(window, 'Timer')
     # Native popover handling of Esc is GTK's; assert the popover closes on Escape via its own key controller.
     popover = button.get_popover()
@@ -1487,7 +1557,7 @@ def s11_keyboard_a11y():
     check('11h Ctrl+1/Ctrl+2 reach browsing pages', in_listen and not on_now(window), '')
     goto(window, 'now')
     # Names
-    required = {'Pause the room', 'Next track', 'Room volume', 'Mix', 'Output', 'Timer', 'Main menu', 'Back to rooms'}
+    required = {'Pause the room', 'Next track', 'Room volume', 'Sound', 'Output', 'Timer', 'Main menu', 'Back to rooms'}
     leave_all()
     enter_room('midnight-library')
     enter_library()
@@ -1519,11 +1589,11 @@ def s11_keyboard_a11y():
         for w in controls(window):
             if icon_only(w) and not getattr(w, '_acceptance_label', None):
                 unnamed.append((page, type(w).__name__, w.get_tooltip_text(), w.get_icon_name() if hasattr(w, 'get_icon_name') else None))
-    check('11k every icon-only control has an explicit accessible name (Now, Mix, Rooms, Listen)', not unnamed, repr(unnamed))
+    check('11k every icon-only control has an explicit accessible name (Now, Sound, Rooms, Music)', not unnamed, repr(unnamed))
     goto(window, 'now')
     # Focus visible over art
     results = []
-    for name in ('Pause the room', 'Mix', 'Next track'):
+    for name in ('Pause the room', 'Sound', 'Next track'):
         target = one(window, name)
         if target is None:
             continue

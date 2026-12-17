@@ -547,7 +547,7 @@ def scenario_l(env, window, service):
         window.show_now()
         env.pump(1.)
         layer = music(env)
-        check('%s0 %s plays from Listen without a station (probe premise)' % (key, item['name']),
+        check('%s0 %s plays from Music without a station (probe premise)' % (key, item['name']),
               layer.get('status') == 'Playing' and not env.controller.snapshot().get('station'),
               (layer, bool(env.controller.snapshot().get('station'))))
         found = button(env)

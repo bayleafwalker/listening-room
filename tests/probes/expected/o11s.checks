@@ -15,6 +15,10 @@
 # Integration revision (acceptance author, 2026-11-23), original printed as an uncounted SUPERSEDED line:
 # C11-R2: the Mix keys are real rows of the one table (a Mix page of SHORTCUT_PAGES) and the dialog shows them under
 # Mix; C11-R1's reservation comment was removed by design once O11-CONTROL filled the rows.
+# Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md, "Existing tests and oracles that D4
+# changes"): the shortcut groups are Music and Sound (C3, C6, C8,
+# C11-R2 renamed; C8 and C11-R2 failed on feat/amb 6e54033 for the section names only), and G1 reads the four scopes
+# and "More sources" (was the two chip groups; it now also requires More sources to be shown).
 A0 precondition: no room and no history (a first run)
 A1 at 1200x800 the first run opens on Rooms with nothing focused in the header
 A2-R1 at 1200x800 the first card or the hero's primary action has focus at launch or after the first Tab press, and the header never has it
@@ -38,15 +42,15 @@ B5 at 800 px no card is cut off at the sides and no room name is ellipsized
 C0 precondition: Ctrl+? is the shortcuts action's accelerator
 C1 Keyboard shortcuts opens an Adw.ShortcutsDialog (not a text alert)
 C2 every application accelerator (each window action with a key) is listed
-C3 every key of the window's shortcut controllers (Listen: Ctrl+F, Ctrl+L, Ctrl+V) is listed
+C3 every key of the window's shortcut controllers (Music: Ctrl+F, Ctrl+L, Ctrl+V) is listed
 C4 the keys handled by key controllers are listed (Space, Esc, Up, Down)
 C5 the Rooms card options key (Menu or Shift+F10) is listed
-C6 the dialog lists no key that nothing installs (the reserved Mix keys aside)
+C6 the dialog lists no key that nothing installs (the reserved Sound keys aside)
 C7 every row has a title
-C8 rows are grouped by page: more than one titled section, the Listen keys under a Listen section and the volume keys under a Now section
+C8 rows are grouped by page: more than one titled section, the Music keys under a Music section and the volume keys under a Now section
 C9 the dialog is the same when opened again and from a second window, with no duplicate rows
 C10 one shortcut table: each installed Ctrl shortcut is written in one statement of the source (source text)
-C11-R2 the dialog has a Mix section listing M, A and Shift+Up/Down, taken from a Mix page of SHORTCUT_PAGES
+C11-R2 the dialog has a Sound section listing M, A and Shift+Up/Down, taken from a Sound page of SHORTCUT_PAGES
 D0 precondition: a room with its own scene is active, and one room scene is unavailable
 D1 Scene › Change… shows a tile for every room scene, the unavailable one included
 D2 each tile shows its own scene's card poster as a thumbnail
@@ -69,16 +73,16 @@ E1 Now with no room and a video playing shows (precondition: Now is the page, St
 E2 ... a neutral state: no room's scene art and no loop on Now (left the room while on Now)
 E3 a new window over the same no-room video: Now is neutral too
 E4 entering a room afterwards shows its scene art again
-G1 at 560 px no Listen scope chip is ellipsized
+G1 at 560 px no Music scope chip, nor More sources, is ellipsized
 G2 at 560 px the station cards show whole names and Tune in (nothing ellipsized)
 G3 at 560 px a station card's detail line is never cut inside its first word
-G1 at 600 px no Listen scope chip is ellipsized
+G1 at 600 px no Music scope chip, nor More sources, is ellipsized
 G2 at 600 px the station cards show whole names and Tune in (nothing ellipsized)
 G3 at 600 px a station card's detail line is never cut inside its first word
-G1 at 640 px no Listen scope chip is ellipsized
+G1 at 640 px no Music scope chip, nor More sources, is ellipsized
 G2 at 640 px the station cards show whole names and Tune in (nothing ellipsized)
 G3 at 640 px a station card's detail line is never cut inside its first word
-G1 at 700 px no Listen scope chip is ellipsized
+G1 at 700 px no Music scope chip, nor More sources, is ellipsized
 G2 at 700 px the station cards show whole names and Tune in (nothing ellipsized)
 G3 at 700 px a station card's detail line is never cut inside its first word
 K16r returning user (a last room, nothing active): Rooms with the hero button focused, nothing started

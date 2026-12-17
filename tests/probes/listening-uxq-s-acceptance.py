@@ -257,7 +257,7 @@ with ENV as env:
                 if box is not None and len([w for w in walk(box) if isinstance(w, Gtk.Label)]) > 1:
                     words = [w.get_text() for w in walk(box) if isinstance(w, Gtk.Label) and w.get_mapped() and w.get_text()
                              and not any(isinstance(a, Gtk.Button) for a in ancestors(w))]
-                    return words, [b for b in buttons(box)]
+                    return words, [b for b in buttons(box)] + [w for w in walk(box) if isinstance(w, Gtk.Switch) and w.get_mapped()]
         return None
 
     def inspect():
@@ -551,7 +551,7 @@ with ENV as env:
         window.activate_action('win.show-now')
         env.pump(.6)
         open_mix()
-        check('P11 the room has no ambience and the Mix offers "Room score" (probe premise)',
+        check('P11 the room has no ambience and the Sound sheet offers "Room score" (probe premise)',
               'No ambience' in ambience_words() and control('Room score') is not None, ambience_words())
         env.atmosphere_error = AMBIENCE_ERROR
         press('Room score')
@@ -561,7 +561,7 @@ with ENV as env:
         check('P12 the Room score did not start: the session holds the fixture\'s error (probe premise)',
               AMBIENCE_ERROR in str((inspect().get('errors') or {}).get('atmosphere')), inspect().get('errors'))
         joined = ' | '.join(words)
-        check('03a the Mix names the ambience that failed: its row says the room score couldn\'t start, not "None"',
+        check('03a the Sound sheet names the ambience that failed: its row says the room score couldn\'t start, not "None"',
               bool(FAILED.search(joined)) and bool(re.search(r'score', joined, re.I)) and not re.search(r'\bNone\b', joined), words)
         env.atmosphere_error = None                 # the cause is gone: retrying the failed choice now works
         offered = control('Try again')
@@ -571,7 +571,7 @@ with ENV as env:
         open_mix()
         status = ((inspect().get('layers') or {}).get('atmosphere') or {}).get('status')
         words = ambience_words()
-        check('03b with the cause gone, Try again starts the ambience that failed: the session plays it and the Mix shows it',
+        check('03b with the cause gone, Try again starts the ambience that failed: the session plays it and the Sound sheet shows it',
               status == 'Playing' and 'No ambience' not in words and bool(re.search(r'score', ' '.join(words), re.I)),
               'session ambience: %s; Mix: %s' % (status, words))
         if status != 'Playing':                     # what 03b looks for exists: a Room score that starts reads so
@@ -580,7 +580,7 @@ with ENV as env:
             env.settle(2.5)
             open_mix()
         words = ambience_words()
-        check('P13b a Room score that does start is named in the Mix\'s Ambience row as playing (probe premise)',
+        check('P13b a Room score that does start is named in the Sound sheet\'s Ambience row as playing (probe premise)',
               bool(re.search(r'score', ' '.join(words), re.I)) and 'No ambience' not in words
               and ((inspect().get('layers') or {}).get('atmosphere') or {}).get('status') == 'Playing', words)
         close_mix()
@@ -600,11 +600,19 @@ with ENV as env:
         open_mix()
         words = ambience_words()
         joined = ' | '.join(words)
-        check('03c with the cause still there, Try again leaves the failure told: the Mix does not fall back to "No ambience"',
+        check('03c with the cause still there, Try again leaves the failure told: the Sound sheet does not fall back to "No ambience"',
               bool(FAILED.search(joined)) and 'No ambience' not in words, words)
         close_mix()
 
-    PRESENTER_CONTROLS = ('Mute', 'Less talking', 'Music only')
+    # Revision 2026-12-15 (AMB, decision D4; listening-room-amb.md criterion 13): the Presenter row's "Mute" toggle is
+    # one off/on switch. The three controls are that switch (the one Gtk.Switch of the section) and the two buttons.
+    OFF_ON = 'off/on'
+    PRESENTER_CONTROLS = (OFF_ON, 'Less talking', 'Music only')
+
+    def presenter_control(box_controls, switches, name):
+        if name == OFF_ON:
+            return switches[0] if len(switches) == 1 else None
+        return next((b for b in box_controls if name_of(b) == name), None)
 
     def presenter_probe(tag):
         """Press every enabled Presenter control; return (enabled, refusals, words)."""
@@ -615,12 +623,17 @@ with ENV as env:
         hints = [b.get_tooltip_text() or '' for b in controls]
         enabled, refusals = [], []
         for name in PRESENTER_CONTROLS:
-            button = next((b for b in controls if name_of(b) == name), None)
+            found = section('Presenter')            # read again: a press redraws the row
+            controls = found[1] if found else controls
+            switches = [c for c in controls if isinstance(c, Gtk.Switch)]
+            button = presenter_control([c for c in controls if isinstance(c, Gtk.Button)], switches, name)
             if button is None or not button.is_sensitive():
                 continue
             enabled.append(name)
             since = time.monotonic()
-            if isinstance(button, Gtk.ToggleButton):
+            if isinstance(button, Gtk.Switch):
+                button.activate()
+            elif isinstance(button, Gtk.ToggleButton):
                 button.set_active(not button.get_active())
             else:
                 button.emit('clicked')
@@ -640,7 +653,7 @@ with ENV as env:
         enabled, refusals, words, hints = presenter_probe('room')
         check('06a in a built-in room no enabled Presenter control answers "Choose a saved station first"',
               not refusals, 'enabled: %s; refused: %s' % (enabled, refusals))
-        check('06b where the Presenter controls cannot work, the Mix says before any press that the presenter needs a saved station',
+        check('06b where the Presenter controls cannot work, the Sound sheet says before any press that the presenter needs a saved station',
               bool(enabled and not refusals) or any(re.search(r'station', t, re.I) for t in before), before)
         close_mix()
 
@@ -651,7 +664,7 @@ with ENV as env:
         press('Tune in')
         env.settle(2.5)
         active = inspect().get('active') or {}
-        check('P14 Tune in on Listen\'s first radio row plays a radio that is not a saved station (probe premise)',
+        check('P14 Tune in on Music\'s first radio row plays a radio that is not a saved station (probe premise)',
               bool(active) and not (active.get('music') or {}).get('station'), (active.get('music') or {}).get('name'))
         window.activate_action('win.show-now')
         env.pump(.8)
@@ -824,19 +837,19 @@ with ENV as env:
                 '05b a timer that ends because another one starts is said to end: after Dim then Wind down the dim still runs, or a message says it stopped',
                 '05c Break does not end the other timers unannounced: they are still listed, or a message says they were cancelled']),
             ('s_ambience_retry', s_ambience_retry, [
-                'P11 the room has no ambience and the Mix offers "Room score" (probe premise)',
+                'P11 the room has no ambience and the Sound sheet offers "Room score" (probe premise)',
                 'P12 the Room score did not start: the session holds the fixture\'s error (probe premise)',
-                '03a the Mix names the ambience that failed: its row says the room score couldn\'t start, not "None"',
+                '03a the Sound sheet names the ambience that failed: its row says the room score couldn\'t start, not "None"',
                 'P13 the failure offers "Try again" (probe premise)',
-                '03b with the cause gone, Try again starts the ambience that failed: the session plays it and the Mix shows it',
-                'P13b a Room score that does start is named in the Mix\'s Ambience row as playing (probe premise)']),
+                '03b with the cause gone, Try again starts the ambience that failed: the session plays it and the Sound sheet shows it',
+                'P13b a Room score that does start is named in the Sound sheet\'s Ambience row as playing (probe premise)']),
             ('s_ambience_retry_fails', s_ambience_retry_fails, [
-                '03c with the cause still there, Try again leaves the failure told: the Mix does not fall back to "No ambience"']),
+                '03c with the cause still there, Try again leaves the failure told: the Sound sheet does not fall back to "No ambience"']),
             ('s_presenter_room', s_presenter_room, [
                 '06a in a built-in room no enabled Presenter control answers "Choose a saved station first"',
-                '06b where the Presenter controls cannot work, the Mix says before any press that the presenter needs a saved station']),
+                '06b where the Presenter controls cannot work, the Sound sheet says before any press that the presenter needs a saved station']),
             ('s_presenter_radio', s_presenter_radio, [
-                'P14 Tune in on Listen\'s first radio row plays a radio that is not a saved station (probe premise)',
+                'P14 Tune in on Music\'s first radio row plays a radio that is not a saved station (probe premise)',
                 '06c on a tuned radio no enabled Presenter control answers "Choose a saved station first"']),
             ('s_presenter_station', s_presenter_station, [
                 'P15 on a saved station the three Presenter controls are enabled and none is refused (probe premise)']),

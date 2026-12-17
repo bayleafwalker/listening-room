@@ -13,6 +13,11 @@ desktop session, the network or real credentials; non-fixture hosts raise.
 
 Every section is isolated: one that raises records a FAIL and the rest still run. Readings of the brief that the
 probe commits to are stated next to the check that uses them ("READING:").
+
+Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md criteria 1, 11, 16): Listen is Music
+and the Mix is Sound in what the checks say; the switcher has three targets, Rooms, Now and Music (G9); the scopes are
+All, Stations, Library, Radio with "More sources" beside them (N2), and Live channels and World radio are chosen there
+(to_scope). What each check protects is unchanged; see expected/o10l.checks.
 """
 import copy
 import io
@@ -375,11 +380,14 @@ with env:
                   not wide, wide)
             out = clipped(window)
             check('G8 at %d px nothing on Rooms (header tabs, mood chips, buttons, words) runs off the window' % width, not out, out[:6])
-            both = [t for t in ('Rooms', 'Listen') if any(isinstance(w, Gtk.Label) and w.get_text() == t and w.get_mapped()
+            both = [t for t in ('Rooms', 'Now', 'Music') if any(isinstance(w, Gtk.Label) and w.get_text() == t and w.get_mapped()
                                                            and bounds(w, window) and 0 <= bounds(w, window)[0]
                                                            and bounds(w, window)[0] + bounds(w, window)[2] <= width + 1
                                                            for w in widgets(window))]
-            check('G9 at %d px both view targets, Rooms and Listen, are on screen' % width, both == ['Rooms', 'Listen'], both)
+            # Revision 2026-12-15 (AMB criterion 1): Now is a view target too. No room is on here, and the window still
+            # offers all three (Now then says "No room is on yet"), so all three must be on screen. The original asked
+            # for "both view targets, Rooms and Listen" and failed on feat/amb 6e54033 (there is no "Listen").
+            check('G9 at %d px the three view targets, Rooms, Now and Music, are on screen' % width, both == ['Rooms', 'Now', 'Music'], both)
             chips = [b for b in widgets(window.rooms.widget) if isinstance(b, Gtk.ToggleButton) and b.get_mapped()]
             lost = [text_of(b) for b in chips if (bounds(b, window) or (0, 0, 0, 0))[0] + (bounds(b, window) or (0, 0, 0, 0))[2] > width + 1
                     and not hscrollable(b)]
@@ -389,11 +397,11 @@ with env:
             # Listen
             window.show_listen()
             pump(1.2)
-            check('G12 at %d px Listen is the page shown' % width, window.current_page() == 'browse'
+            check('G12 at %d px Music is the page shown' % width, window.current_page() == 'browse'
                   and window.browse.get_visible_child_name() == 'listen', (window.current_page(), window.browse.get_visible_child_name()))
-            check('G13 at %d px Listen asks for no more width than the window has' % width, not too_wide(window), too_wide(window))
-            check('G14 at %d px nothing on Listen runs off the window' % width, not clipped(window), clipped(window)[:6])
-            check('G15 at %d px no two controls on Listen overlap' % width, not clashes(window), clashes(window)[:4])
+            check('G13 at %d px Music asks for no more width than the window has' % width, not too_wide(window), too_wide(window))
+            check('G14 at %d px nothing on Music runs off the window' % width, not clipped(window), clipped(window)[:6])
+            check('G15 at %d px no two controls on Music overlap' % width, not clashes(window), clashes(window)[:4])
             shot(window, 'acc-o10l-g-listen-%dpx' % width)
             # Listen in ambience mode (the mode header must fit too). Narrow windows reach Listen through Browse rooms.
             window.listen.begin_ambience('now')
@@ -481,13 +489,13 @@ with env:
         pump(.6)
         window.show_listen()
         pump(.8)
-        check('H0 plain Listen (music mode) shows no ambience header and no "Play as ambience" buttons',
+        check('H0 plain Music (music mode) shows no ambience header and no "Play as ambience" buttons',
               not mode_texts(window) and not env.buttons(window.listen.index_body, 'Play as ambience'),
               (mode_texts(window), len(env.buttons(window.listen.index_body, 'Play as ambience'))))
         window.show_now()
         pump(.6)
         enter_ambience(window, 'now')
-        check('H1 in ambience mode, Listen is the page shown', window.current_page() == 'browse'
+        check('H1 in ambience mode, Music is the page shown', window.current_page() == 'browse'
               and window.browse.get_visible_child_name() == 'listen', (window.current_page(), window.browse.get_visible_child_name()))
         check('H2 ... and the header (top band, not the scrolling body) names the mode: it says "ambience"',
               bool(mode_texts(window)), band_texts(window))
@@ -499,7 +507,7 @@ with env:
         if out:
             out[0].emit('clicked')
             pump(1.0)
-        check('H5 the header way out leaves the mode and returns to Now, closed Mix, with nothing sent and the room untouched',
+        check('H5 the header way out leaves the mode and returns to Now, closed Sound, with nothing sent and the room untouched',
               window.current_page() == 'now' and not window.sheet.get_open() and not env.commands(mark) and snapshot_layers() == base,
               (window.current_page(), window.sheet.get_open(), env.commands(mark)))
         check('H6 ... and the header no longer says it is choosing an ambience', not mode_texts(window), band_texts(window))
@@ -508,7 +516,7 @@ with env:
             pump(.6)
         window.show_listen()
         pump(.8)
-        check('H7 ... and Listen opened again is plain music mode: no ambience header, no "Play as ambience" buttons',
+        check('H7 ... and Music opened again is plain music mode: no ambience header, no "Play as ambience" buttons',
               not mode_texts(window) and not env.buttons(window.listen.index_body, 'Play as ambience'),
               (mode_texts(window), len(env.buttons(window.listen.index_body, 'Play as ambience'))))
         # ---- from the Mix: the way out returns to the Mix
@@ -516,12 +524,12 @@ with env:
         pump(.5)
         enter_ambience(window, 'mix')
         out = ways_out(window)
-        check('H8 from the Mix the header names the mode and offers a way out too', bool(mode_texts(window)) and bool(out),
+        check('H8 from Sound the header names the mode and offers a way out too', bool(mode_texts(window)) and bool(out),
               (band_texts(window), len(out)))
         if out:
             out[0].emit('clicked')
             pump(1.0)
-        check('H9 ... and its way out returns to the Mix over Now', window.current_page() == 'now' and window.sheet.get_open(),
+        check('H9 ... and its way out returns to Sound over Now', window.current_page() == 'now' and window.sheet.get_open(),
               (window.current_page(), window.sheet.get_open()))
         if window.listen.mode == 'ambience':
             window.listen.end_ambience(returned=True)
@@ -535,7 +543,7 @@ with env:
         check('H10 going to Rooms ends the mode: the Rooms header shows no ambience text', not mode_texts(window), band_texts(window))
         window.show_listen()
         pump(.8)
-        check('H11 ... and Listen opened afterwards is music mode again',
+        check('H11 ... and Music opened afterwards is music mode again',
               not mode_texts(window) and not env.buttons(window.listen.index_body, 'Play as ambience'), band_texts(window))
         window.show_now()
         pump(.5)
@@ -546,7 +554,7 @@ with env:
         enter_ambience(window, 'now')
         window.choose_other('music')
         pump(1.0)
-        check('H13 Music > Change… while the mode is on opens plain Listen: the mode never survives into it',
+        check('H13 Music > Change… while the mode is on opens plain Music: the mode never survives into it',
               window.current_page() == 'browse' and not mode_texts(window)
               and not env.buttons(window.listen.index_body, 'Play as ambience'), (window.current_page(), band_texts(window)))
         # ---- success ends the mode
@@ -652,7 +660,7 @@ with env:
     def chip_labels(window):
         """Category chips: labels of toggles/buttons in Listen outside the scope chip group."""
         found = []
-        skip = [g for g in (window.listen.scopes, getattr(window.listen, 'more_scopes', None)) if g is not None]
+        skip = [g for g in (window.listen.scopes, getattr(window.listen, 'more_sources', None)) if g is not None]
         for w in widgets(window.listen.surface()):
             if not w.get_mapped() or any(inside(w, g) for g in skip):
                 continue
@@ -718,9 +726,21 @@ with env:
             pump(.4)
         return clicks
 
+    def to_scope(window, key):
+        """Choose a scope as the listener does: its chip, or (AMB) "More sources" and then its entry there."""
+        page = window.listen
+        keys = [k for k, _t in page.scope_list]
+        if key in keys:
+            page.scopes.set_active(keys.index(key))
+            return
+        more = [b for b in widgets(page.surface()) if isinstance(b, Gtk.Button) and b.get_mapped() and (b.get_label() or '') == 'More sources']
+        assert more, 'no chip for %r and no "More sources" beside the chips %r' % (key, keys)
+        more[0].emit('clicked')
+        pump(.15)
+        page.source_items[key].emit('clicked')
+
     def open_live(window):
-        keys = [k for k, _t in window.listen.scope_list]
-        window.listen.scopes.set_active(keys.index('channels'))
+        to_scope(window, 'channels')
         pump(.8)
 
     @section('T')
@@ -935,8 +955,7 @@ with env:
             p.start()
         try:
             window = env.launch(width=1200, height=800, page='listen')
-            keys = [k for k, _t in window.listen.scope_list]
-            window.listen.scopes.set_active(keys.index('world'))
+            to_scope(window, 'world')
             pump(.6)
             window.listen.search.set_text('rain')
             wait(lambda: any(isinstance(w, Gtk.Label) and w.get_text() == 'Rain Sounds Radio' and w.get_mapped()
@@ -990,9 +1009,15 @@ with env:
         for width in (560, 640):
             window = env.launch(width=width, height=720, page='listen')
             pump(1.0)
+            # Revision 2026-12-15 (AMB criterion 11): the row is the four scopes and "More sources"; all five words are
+            # read. The original named "(Your stations, Live channels, …)" and read the chip group only.
             chips = [w for w in widgets(window.listen.scopes) if isinstance(w, Gtk.Label) and w.get_mapped() and w.get_text()]
-            cut = [w.get_text() for w in chips if w.get_layout().is_ellipsized()]
-            check('N2 at %d px the Listen scope chips (Your stations, Live channels, …) are not ellipsized' % width, chips and not cut, (cut, len(chips)))
+            more = [w for b in widgets(window.listen.surface()) if isinstance(b, Gtk.Button) and b.get_mapped()
+                    and (b.get_label() or '') == 'More sources' for w in widgets(b) if isinstance(w, Gtk.Label) and w.get_mapped()]
+            cut = [w.get_text() for w in chips + more if w.get_layout().is_ellipsized()]
+            shown = [w.get_text() for w in chips + more]
+            check('N2 at %d px the Music scopes (All, Stations, Library, Radio) and More sources are not ellipsized' % width,
+                  shown == ['All', 'Stations', 'Library', 'Radio', 'More sources'] and not cut, (cut, shown))
             names = [w for w in widgets(window.listen.index_body) if isinstance(w, Gtk.Label) and w.get_mapped()
                      and w.get_text() == 'Morning lift']
             cut = [w.get_layout().is_ellipsized() for w in names]

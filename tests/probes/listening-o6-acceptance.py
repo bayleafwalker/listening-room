@@ -8,6 +8,11 @@ controller's stored state and what the window shows. No source-text greps.
 
   env -u WAYLAND_DISPLAY GDK_BACKEND=x11 GDK_DEBUG=no-portals xvfb-run -a -s '-screen 0 1440x1000x24' \
     dbus-run-session python3 tests/probes/listening-o6-acceptance.py --repo WORKTREE --output OUTDIR [--only s1_timing,...]
+
+Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md criteria 11, 13, 16): the place is
+Music and the sheet is Sound; YouTube, Live channels and World radio are reached through "More sources" (scope_to
+presses it); the moods are under "Fine-tune…"; a layer has one off/on control and no Stop, and Try again is a
+button on the failed row (8k, 8l, 8m). What each check protects is unchanged; see expected/o6.checks.
 """
 import argparse
 import copy
@@ -368,9 +373,21 @@ def toast_titles(window):
     return label_texts(window.toasts)
 
 
-def scope_to(page, key):
+def choose_scope(page, key):
+    """Choose a scope as the listener does: its chip, or (AMB) "More sources" and then its entry there."""
     keys = [k for k, _t in page.scope_list]
-    page.scopes.set_active(keys.index(key))
+    if key in keys:
+        page.scopes.set_active(keys.index(key))
+        return
+    more = [b for b in walk(page.widget) if isinstance(b, Gtk.Button) and b.get_mapped() and button_text(b) == 'More sources']
+    assert more, 'no chip for %r and no "More sources" beside the chips %r' % (key, keys)
+    more[0].emit('clicked')
+    pump(.15)
+    page.source_items[key].emit('clicked')
+
+
+def scope_to(page, key):
+    choose_scope(page, key)
     pump(.5)
 
 
@@ -618,27 +635,41 @@ def s1b_other_selection_speed():
 
     keys = [k for k, _t in page.scope_list]
     station = next(s for s in controller.stations() if s['name'] == 'Morning lift')   # harness read, outside the tracer
+    # AMB: the four scope chips, then the three sources under "More sources" (the popover is opened outside the
+    # timed span; choosing the entry is the selection).
+    more = [b for b in walk(page.widget) if isinstance(b, Gtk.Button) and b.get_mapped() and button_text(b) == 'More sources']
     with tracer, StallMeter() as stall:
         for key in keys:
             timed('scope:' + key, lambda key=key: page.scopes.set_active(keys.index(key)), lambda key=key: page.scope == key)
+        for key in ('youtube', 'channels', 'world'):
+            if more and key in getattr(page, 'source_items', {}):
+                more[0].emit('clicked')
+                pump(.2)
+                timed('scope:' + key, lambda key=key: page.source_items[key].emit('clicked'), lambda key=key: page.scope == key)
         page.scopes.set_active(keys.index('all'))
         pump(.4)
         window.show_now()
         pump(.4)
-        timed('open Mix', window.open_mix, lambda: window.sheet.get_open())
+        timed('open Sound', window.open_mix, lambda: window.sheet.get_open())
         pump(.5)
         window.sheet.set_open(False)
         pump(.4)
         window.show_listen()
         timed('open a station', lambda: page.show_station(station), lambda: page.stack.get_visible_child_name() == 'station')
         pump(.6)
+        fine = [b for b in walk(page.widget) if isinstance(b, Gtk.ToggleButton) and b.get_mapped() and button_text(b).startswith('Fine-tune')]
+        if fine:        # AMB: the moods are under Fine-tune…
+            fine[0].set_active(True)
+            pump(.8)
         groups = [g for g in toggles(page.widget) if g.get_mapped() and g.get_n_toggles() >= 2 and 'Low' in toggle_names(g)]
         if groups:
             timed('mood choice', lambda: groups[0].set_active(toggle_names(groups[0]).index('Low')), lambda: groups[0].get_active() == toggle_names(groups[0]).index('Low'))
             pump(.8)
     NUMBERS['selection_ms'] = measured
     slow = {k: v for k, v in measured.items() if v > 100}
-    check('1l every selection (scope chips, Mix, station, mood) updates within 100 ms: %s' % measured, not slow and len(measured) >= 8, slow)
+    wanted = {'scope:' + key for key in ('all', 'stations', 'library', 'radio', 'youtube', 'channels', 'world')} | {'open Sound', 'open a station', 'mood choice'}
+    check('1l every selection (scopes, More sources, Sound, station, mood) updates within 100 ms: %s' % measured,
+          not slow and wanted <= set(measured), slow or sorted(wanted - set(measured)))
     check('1m the GTK thread was never held for more than 120 ms during those selections (worst %.0f ms)' % (stall.worst * 1000),
           stall.worst <= .120, stall.worst)
     check('1n no blocking file/network/decode call from application code on the GTK thread while selecting',
@@ -737,7 +768,7 @@ def s3_ambience():
     click(row.change)
     pump(.6)
     texts = label_texts(page.widget)
-    check('3c Change… opens Listen with an ambience-mode title naming the room',
+    check('3c Change… opens Music with an ambience-mode title naming the room',
           window.current_page() == 'browse' and any(t.startswith('Choose an ambience for') for t in texts), sorted(texts)[:12])
     scope_titles = [t for _k, t in page.scope_list]
     check('3d the ambience scopes include sounds, radio, live channels, YouTube and the library',
@@ -775,17 +806,17 @@ def s3_ambience():
         check('3g %s: one ambience command, replacing only the ambience layer' % what,
               one and after['music'] == before['music'] and after['picture'] == before['picture'] and after['atmosphere'] != before['atmosphere'],
               (commands, before['atmosphere'][:80], after['atmosphere'][:80]))
-        check('3h %s: returns to the Mix over Now' % what, window.current_page() == 'now' and window.sheet.get_open())
+        check('3h %s: returns to Sound over Now' % what, window.current_page() == 'now' and window.sheet.get_open())
     window.open_mix()
     window.mix.rows['atmosphere'].change.emit('clicked')
     pump(.6)
     mark = len(COMMANDS)
     click(buttons(page.widget, 'Cancel')[0])
     pump(.6)
-    check('3i Cancel returns to the Mix and sends nothing', window.current_page() == 'now' and window.sheet.get_open() and not sent(mark))
+    check('3i Cancel returns to Sound and sends nothing', window.current_page() == 'now' and window.sheet.get_open() and not sent(mark))
     window.mix.rows['music'].change.emit('clicked')
     pump(.7)
-    check('3j the Music change path still opens Listen with Tune in (not ambience mode)',
+    check('3j the Music change path still opens Music with Tune in (not ambience mode)',
           window.current_page() == 'browse' and buttons(page.index_body, 'Tune in') and not buttons(page.index_body, 'Play as ambience')
           and not any(t.startswith('Choose an ambience') for t in label_texts(page.widget)))
     window.show_now()
@@ -883,7 +914,7 @@ def s4_new_station():
     check('4i saving did not start playback', not [c for c in sent(mark) if c[0] in ('station.start', 'enter', 'music', 'link')])
     page.show_index()
     scope_to(page, 'stations')
-    check('4j it appears under Your stations', 'Night stream' in label_texts(page.index_body), sorted(label_texts(page.index_body))[:15])
+    check('4j it appears under Stations', 'Night stream' in label_texts(page.index_body), sorted(label_texts(page.index_body))[:15])
     mark = len(COMMANDS)
     page.show_station(stored[0])
     pump(.6)
@@ -1042,7 +1073,7 @@ def s4b_seeds():
               source_ok, json.dumps(new, default=str)[:400])
         if ok:
             scope_to(page, 'stations') if window.listen.stack.get_visible_child_name() == 'index' else None
-            check('4y ... and the %s-seeded station appears under Your stations' % scope,
+            check('4y ... and the %s-seeded station appears under Stations' % scope,
                   (window.show_listen() or True) and (page.show_index() or True) and (scope_to(page, 'stations') or True)
                   and new[0]['name'] in label_texts(page.index_body), (new[0]['name'], sorted(label_texts(page.index_body))[:12]))
             mark = len(COMMANDS)
@@ -1072,7 +1103,7 @@ def s5_twitch():
     page = window.listen
     page.refresh_twitch(force=True)
     pump(1.0)
-    check('5a with no account and no channels, Listen says "Set up Twitch to see live channels"',
+    check('5a with no account and no channels, Music says "Set up Twitch to see live channels"',
           'Set up Twitch to see live channels' in label_texts(page.index_body), sorted(label_texts(page.index_body))[:15])
     scope_to(page, 'channels')
     texts = label_texts(page.index_body)
@@ -1482,6 +1513,28 @@ def row_menu(row):
     return items
 
 
+def row_offers(row):
+    """What a Sound row offers (AMB): the buttons shown on the row, then what its "more" menu holds; and whether its
+    off/on control (a switch) is shown."""
+    def on_the_row(widget):
+        return not any(isinstance(a, (Gtk.Popover, Gtk.MenuButton)) for a in ancestors_of(widget))
+    on_row = [button_text(b) or (b.get_tooltip_text() or '') for b in walk(row) if isinstance(b, Gtk.Button)
+              and not isinstance(b, Gtk.MenuButton) and b.get_mapped() and on_the_row(b)]
+    switch = any(isinstance(w, Gtk.Switch) and w.get_mapped() and on_the_row(w) for w in walk(row))
+    return {'row': on_row, 'menu': row_menu(row), 'switch': switch}
+
+
+def ancestors_of(widget):
+    parent = widget.get_parent()
+    while parent is not None:
+        yield parent
+        parent = parent.get_parent()
+
+
+def has(offers, word):
+    return any(word in text for text in offers['row'] + offers['menu'])
+
+
 def s8_mix():
     """Mix truthfulness: No ambience, Try again only on failure, a toast with an Undo that restores."""
     start_room()
@@ -1524,7 +1577,7 @@ def s8_mix():
         settle(1.2)
     window.open_mix()
     pump(.6)
-    check('8i Undo returns to no ambience and the Mix shows "No ambience" again',
+    check('8i Undo returns to no ambience and Sound shows "No ambience" again',
           (controller.active['atmosphere'] or {}).get('kind') in (None, 'none')
           and 'No ambience' in label_texts(window.mix.rows['atmosphere']), json.dumps(controller.active.get('atmosphere'), default=str))
     for first_kind in ('local', 'radio'):
@@ -1557,8 +1610,11 @@ def s8_mix():
     window.show_now()
     window.open_mix()
     pump(.8)
-    healthy = {k: row_menu(window.mix.rows[k]) for k in ('music', 'atmosphere', 'picture')}
-    check('8k no healthy layer offers Try again; each offers Stop', all('Try again' not in v and 'Stop' in v for v in healthy.values()), healthy)
+    # Revision 2026-12-15 (AMB criterion 13): a healthy layer is stopped by its one off/on control; nothing is named
+    # Stop. The original 8k asked "each offers Stop" in the row menu and failed on feat/amb 6e54033 (no Stop anywhere).
+    healthy = {k: row_offers(window.mix.rows[k]) for k in ('music', 'atmosphere', 'picture')}
+    check('8k no healthy layer offers Try again or Stop; each shows its off/on control',
+          all(not has(v, 'Try again') and not has(v, 'Stop') and v['switch'] for v in healthy.values()), healthy)
     for layer, flag in (('music', 'fail_music'), ('picture', 'fail_picture'), ('atmosphere', 'atmosphere_error')):
         setattr(backend, flag, 'Sound could not load' if flag == 'atmosphere_error' else True)
         service.execute('layer', {'layer': layer, 'action': 'retry'})   # the path the app uses; it records the failure
@@ -1566,18 +1622,18 @@ def s8_mix():
         window.show_now()
         window.open_mix()
         pump(.8)
-        menus = {k: row_menu(window.mix.rows[k]) for k in ('music', 'atmosphere', 'picture')}
-        failing_has = 'Try again' in menus[layer]
-        others_clean = all('Try again' not in v for k, v in menus.items() if k != layer)
+        menus = {k: row_offers(window.mix.rows[k]) for k in ('music', 'atmosphere', 'picture')}
+        failing_has = 'Try again' in menus[layer]['row']
+        others_clean = all(not has(v, 'Try again') for k, v in menus.items() if k != layer)
         setattr(backend, flag, None if flag == 'atmosphere_error' else False)
         service.execute('layer', {'layer': layer, 'action': 'retry'})
         settle(1.2)
-        check('8l after the %s layer fails only its menu offers Try again' % layer, failing_has and others_clean, menus)
+        check('8l after the %s layer fails only its row offers Try again' % layer, failing_has and others_clean, menus)
     window.show_now()
     window.open_mix()
     pump(.8)
-    recovered = {k: row_menu(window.mix.rows[k]) for k in ('music', 'atmosphere', 'picture')}
-    check('8m once the layers recover, Try again is gone again', all('Try again' not in v for v in recovered.values()), recovered)
+    recovered = {k: row_offers(window.mix.rows[k]) for k in ('music', 'atmosphere', 'picture')}
+    check('8m once the layers recover, Try again is gone again', all(not has(v, 'Try again') for v in recovered.values()), recovered)
 
 
 # =======================================================================================================

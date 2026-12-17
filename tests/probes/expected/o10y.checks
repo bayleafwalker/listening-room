@@ -1,6 +1,9 @@
 # O10-YOUTUBE acceptance (tests/probes/listening-o10y-acceptance.py), owned by the acceptance author.
 # The target: every check passes. On main e45d947 all fail except 3a 3f 3g 3i 3j 4i (they guard what must stay).
 # 3i accepts 'Use as ambience' or 'Play as ambience' as the ambience-mode primary (the word belongs to the Listen lane).
+# Revision 2026-12-15 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 11): binding only, no check or name
+# changes. YouTube is chosen through "More sources" beside the scope chips (the probe's scope_to); on feat/amb 6e54033
+# every scenario that went to the YouTube scope crashed on `keys.index('youtube')`.
 3a a YouTube search lists results
 3b on-demand results have Play as the primary action, never Tune in
 3c every result row reads Play, Watch (Watch with sound), then the menu

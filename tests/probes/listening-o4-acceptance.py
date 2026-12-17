@@ -9,6 +9,10 @@ Run inside `scripts/listening-dev.sh shell` under private Xvfb/D-Bus:
     XDG_RUNTIME_DIR=<fresh 0700 dir> GDK_BACKEND=x11 GDK_DEBUG=no-portals GSK_RENDERER=cairo \
     xvfb-run -a -s '-screen 0 1440x1000x24' dbus-run-session \
     python3 tests/probes/listening-o4-acceptance.py --repo WORKTREE --output OUTDIR
+
+Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md criteria 13, 14 and 16): bindings
+only. The sheet is opened by "Sound" (was "Mix"), and Recordings' groups are read on the Advanced page
+(`dialog.pages['advanced']`), so 5i-R1 and the two layout lines name Advanced. No expectation changes.
 """
 import argparse
 import copy
@@ -347,11 +351,11 @@ def mix_open(window):
 
 
 def open_mix(window):
-    button = one(window, 'Mix')
-    assert button is not None, 'no Mix control'
+    button = one(window, 'Sound')      # AMB 2026-12-15: the sheet's control is named Sound (was Mix)
+    assert button is not None, 'no Sound control'
     click(button)
     pump(1.2)
-    assert mix_open(window), 'Mix did not open'
+    assert mix_open(window), 'Sound did not open'
 
 
 def close_mix(window):
@@ -999,7 +1003,7 @@ def s1b_secrets():
                 leaks.append(('twitch page shows secret in ' + kind, False))
         dialog.pop_subpage(); pump(.4)
         # AcoustID
-        show_page(dialog, 'recordings')
+        show_page(dialog, 'advanced')       # AMB 2026-12-15: Recordings is under Advanced
         set_entry(dialog.acoustid_key, SENTINEL + '-acoustid')
         click(button_with_text(dialog, 'Save')) if False else None
         dialog.save_acoustid(); settle(.8)
@@ -1165,7 +1169,7 @@ def s4_phone_recordings():
     check('4e Waybar status: configured without the module', next_prefs.waybar_status(str(home))[1] == 'warn')
     check('4f phone page sent no playback command', not mut(mark_c))
     # recordings
-    show_page(dialog, 'recordings')
+    show_page(dialog, 'advanced')       # AMB 2026-12-15: Recordings is under Advanced
     mark = len(COMMANDS)
     dialog.save_acoustid(clear=True); settle(.8)
     check('5a AcoustID row default says no key and matching by name still works',
@@ -1230,7 +1234,7 @@ def s4_phone_recordings():
     # with a future track-level Library listing. The original oracle above is intentionally left failing.
     enrich_buttons = [w for w in walk(dialog) if isinstance(w, Gtk.Button) and shown(w) and w.get_label() == 'Enrich']
     text_now = blob(dialog)
-    check('5i-R1 Recordings offers bulk Enrich for upcoming tracks and for the prepared library queue',
+    check('5i-R1 Advanced offers bulk Enrich for upcoming tracks and for the prepared library queue',
           len(enrich_buttons) == 2 and 'Upcoming tracks' in text_now and 'Prepared library queue' in text_now,
           'enrich buttons=%d' % len(enrich_buttons))
     mark_r1 = len(COMMANDS)

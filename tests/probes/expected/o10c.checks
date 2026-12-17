@@ -46,12 +46,19 @@ E15 the media key (listening-hub toggle) pauses the whole room exactly as the wi
 E16 ... and the window then offers Play/Resume for the room
 E17 the media key on a room the window paused restores exactly what played
 E18 with only the ambience still playing, the media key silences the room
-L1 the Mix has a visible control (not in a menu) for music pause that touches only that layer
-L2 the Mix has a visible control (not in a menu) for music resume that touches only that layer
-L3 the Mix has a visible control (not in a menu) for music stop that touches only that layer
-L4 the Mix has a visible control (not in a menu) for ambience pause that touches only that layer
-L5 the Mix has a visible control (not in a menu) for ambience resume that touches only that layer
-L6 the Mix has a visible control (not in a menu) for ambience stop that touches only that layer
+L1 Sound has a visible control (not in a menu) for music pause that touches only that layer
+L2 Sound has a visible control (not in a menu) for music resume that touches only that layer
+# Revision 2026-12-15 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 13): a row of Sound has one off/on
+# control and no Stop. Replaced (on feat/amb 6e54033 no visible control leaves a layer "Stopped" with the other playing):
+#   L3 the Mix has a visible control (not in a menu) for music stop that touches only that layer
+#   L6-R1 Sound's visible off/on control for ambience turns the ambience off alone, and on again restores exactly what played
+# by L3-R1, L3-R1b and L6-R1: off silences that layer alone, on restores exactly what played, and library music is
+# paused, not stopped. L1, L2, L4, L5 and N10 keep their expectation; "the Mix" in their names reads "Sound".
+L3-R1 Sound's visible off/on control for music turns the music off alone, and on again restores exactly what played
+L3-R1b ... and library music turned off and on is the same track, paused and never stopped in between
+L4 Sound has a visible control (not in a menu) for ambience pause that touches only that layer
+L5 Sound has a visible control (not in a menu) for ambience resume that touches only that layer
+L6-R1 Sound's visible off/on control for ambience turns the ambience off alone, and on again restores exactly what played
 L7 with the music paused on its own, room Pause silences everything and room Resume restores exactly what played (ambience back, music still paused)
 L8 room Pause then Resume with everything playing restores everything
 L9 Play on a room silent because every layer was paused on its own starts sound again
@@ -62,10 +69,10 @@ N9c ... and never shows the volume at 0 while the stored room volume is 70 (a sh
 N9d (setup) the library room shows Next track before switching
 N9f (setup) the Connecting state from the library room was observed on Now
 N9e connecting from a library room to a radio room hides the previous room's track controls
-N10 (radio-and-rain) no menu on Now or in the Mix holds a single item
-N10 (radio-only) no menu on Now or in the Mix holds a single item
-N10 (music-failed) no menu on Now or in the Mix holds a single item
-N10 (library) no menu on Now or in the Mix holds a single item
+N10 (radio-and-rain) no menu on Now or in Sound holds a single item
+N10 (radio-only) no menu on Now or in Sound holds a single item
+N10 (music-failed) no menu on Now or in Sound holds a single item
+N10 (library) no menu on Now or in Sound holds a single item
 C6a every 2.4.0 controller action still exists with the same argument types (changes are additive)
 C6b ... and what ran at once still runs at once (quiet, resume, stop, layer pause/stop)
 C6c the snapshot keeps every 2.4.0 field

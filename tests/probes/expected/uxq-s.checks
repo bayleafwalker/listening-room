@@ -8,6 +8,12 @@
 # Author-set limits: 2 s for a state to show, 3 s for a failed start to be reported, 12 s for a dead service to be told
 # and 15 s for it to stand, 25 s for the news to clear, music level 50 +/- 1. How the surface is read: the probe's
 # docstring. Not exercised: real key events (Esc), real audio, a real listening-session.service.
+# Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md, "Existing tests and oracles that D4
+# changes"): the sheet is Sound and the place is Music in the names of P11, 03a, 03b, P13b, 03c, 06b and P14; the probe
+# opens the sheet by "Sound" (the implementer's binding proposal 6e54033, accepted). P15: the Presenter row's three
+# controls are its off/on switch (was the "Mute" toggle), Less talking and Music only; it failed on feat/amb 6e54033
+# with "enabled: ['Less talking', 'Music only']" because the probe looked for a button named Mute. What each check
+# protects is unchanged.
 P1 the fixture room connects slowly: the window says it is connecting to it and offers Back to rooms (probe premise)
 P2 Back to rooms shows Rooms while the start is still pending (probe premise)
 01a Rooms shows the start in progress: standing text says a room is connecting
@@ -40,19 +46,19 @@ P10 Timer > Cancel ends every timer (probe premise)
 05b a timer that ends because another one starts is said to end: after Dim then Wind down the dim still runs, or a message says it stopped
 05c Break does not end the other timers unannounced: they are still listed, or a message says they were cancelled
 C s_timer_order ran its checks without crashing
-P11 the room has no ambience and the Mix offers "Room score" (probe premise)
+P11 the room has no ambience and the Sound sheet offers "Room score" (probe premise)
 P12 the Room score did not start: the session holds the fixture's error (probe premise)
-03a the Mix names the ambience that failed: its row says the room score couldn't start, not "None"
+03a the Sound sheet names the ambience that failed: its row says the room score couldn't start, not "None"
 P13 the failure offers "Try again" (probe premise)
-03b with the cause gone, Try again starts the ambience that failed: the session plays it and the Mix shows it
-P13b a Room score that does start is named in the Mix's Ambience row as playing (probe premise)
+03b with the cause gone, Try again starts the ambience that failed: the session plays it and the Sound sheet shows it
+P13b a Room score that does start is named in the Sound sheet's Ambience row as playing (probe premise)
 C s_ambience_retry ran its checks without crashing
-03c with the cause still there, Try again leaves the failure told: the Mix does not fall back to "No ambience"
+03c with the cause still there, Try again leaves the failure told: the Sound sheet does not fall back to "No ambience"
 C s_ambience_retry_fails ran its checks without crashing
 06a in a built-in room no enabled Presenter control answers "Choose a saved station first"
-06b where the Presenter controls cannot work, the Mix says before any press that the presenter needs a saved station
+06b where the Presenter controls cannot work, the Sound sheet says before any press that the presenter needs a saved station
 C s_presenter_room ran its checks without crashing
-P14 Tune in on Listen's first radio row plays a radio that is not a saved station (probe premise)
+P14 Tune in on Music's first radio row plays a radio that is not a saved station (probe premise)
 06c on a tuned radio no enabled Presenter control answers "Choose a saved station first"
 C s_presenter_radio ran its checks without crashing
 P15 on a saved station the three Presenter controls are enabled and none is refused (probe premise)

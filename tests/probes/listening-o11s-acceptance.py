@@ -652,7 +652,7 @@ with env:
         check('C2 every application accelerator (each window action with a key) is listed', bool(rows) and not missing,
               missing or 'no rows')
         missing = sorted(t for t in controllers if t not in shown and t not in TOOLKIT_KEYS)
-        check('C3 every key of the window\'s shortcut controllers (Listen: Ctrl+F, Ctrl+L, Ctrl+V) is listed',
+        check('C3 every key of the window\'s shortcut controllers (Music: Ctrl+F, Ctrl+L, Ctrl+V) is listed',
               bool(rows) and not missing, missing or 'no rows')
         missing = sorted(t for t in KEY_CONTROLLER_KEYS if t not in shown)
         check('C4 the keys handled by key controllers are listed (Space, Esc, Up, Down)', bool(rows) and not missing,
@@ -662,7 +662,7 @@ with env:
               sorted(shown))
         known = set(controllers) | {t for ts in actions.values() for t in ts} | HANDLED_KEYS
         stale = sorted({t for t in shown if t not in known and t not in RESERVED_MIX})
-        check('C6 the dialog lists no key that nothing installs (the reserved Mix keys aside)', bool(rows) and not stale,
+        check('C6 the dialog lists no key that nothing installs (the reserved Sound keys aside)', bool(rows) and not stale,
               stale or ('no rows' if not rows else
                         {'Mix keys shown but not found installed': sorted(t for t in shown if t in RESERVED_MIX and t not in known)}))
         untitled = [r for r in rows if not r[1].strip()]
@@ -670,9 +670,11 @@ with env:
         sections = sorted({s for s, _t, _k in rows})
         listen = {s for s, _t, ks in rows if set(ks) & {'ctrl+f', 'ctrl+l', 'ctrl+v'}}
         now = {s for s, _t, ks in rows if set(ks) & {'up', 'down'}}
-        check('C8 rows are grouped by page: more than one titled section, the Listen keys under a Listen section '
+        # Revision 2026-12-15 (AMB, decision D4; listening-room-amb.md criterion 16): the page is Music. The original
+        # ("the Listen keys under a Listen section") failed on feat/amb 6e54033: the section is named Music.
+        check('C8 rows are grouped by page: more than one titled section, the Music keys under a Music section '
               'and the volume keys under a Now section',
-              len([s for s in sections if s]) >= 2 and listen and all('listen' in s.casefold() for s in listen)
+              len([s for s in sections if s]) >= 2 and listen and all('music' in s.casefold() for s in listen)
               and now and all('now' in s.casefold() for s in now), (sections, listen, now))
         # Adversarial: a table appended to on every open, or per window, shows duplicates or drifts.
         if dialog is not None:
@@ -749,12 +751,14 @@ with env:
                    'Shift+Up/Down) (source text)', bool(reserved), [b[:200] for b in reserved[:2]])
         # C11-R2: the Mix keys have their home in the one table. The open dialog shows them under a Mix section, and that
         # section comes from a Mix page of next_window.SHORTCUT_PAGES (read from the running module, not the source text).
-        mix_shown = {t for section, _title, triggers in rows if 'mix' in section.casefold() for t in triggers}
+        # Revision 2026-12-15 (AMB, decision D4; criterion 16): the sheet is Sound, so the section and the page of the
+        # table are named Sound. The original ("a Mix section ... a Mix page") failed on feat/amb 6e54033 for the name only.
+        mix_shown = {t for section, _title, triggers in rows if 'sound' in section.casefold() for t in triggers}
         table = getattr(env.next_window, 'SHORTCUT_PAGES', ())
-        mix_table = {t for page, items in table if 'mix' in str(page).casefold()
+        mix_table = {t for page, items in table if 'sound' in str(page).casefold()
                      for item in items for t in parse_accelerators(item[0])}
         missing = sorted(set(RESERVED_MIX) - (mix_shown & mix_table))
-        check('C11-R2 the dialog has a Mix section listing M, A and Shift+Up/Down, taken from a Mix page of SHORTCUT_PAGES',
+        check('C11-R2 the dialog has a Sound section listing M, A and Shift+Up/Down, taken from a Sound page of SHORTCUT_PAGES',
               not missing, {'missing': missing, 'dialog': sorted(mix_shown), 'table': sorted(mix_table)})
 
     # =========================================================================== D: scene choice (criterion 4)
@@ -1205,12 +1209,15 @@ with env:
             env.shot(window, 'o11s-g-listen-%d' % width)
             page = window.listen
             chip_cut = []
-            for group in (page.scopes, getattr(page, 'more_scopes', None)):
+            # Revision 2026-12-15 (AMB; criterion 11): the row is the four scopes and "More sources".
+            more = getattr(page, 'more_sources', None)
+            for group in (page.scopes, more):
                 for w in widgets(group):
                     if isinstance(w, Gtk.Label) and ellipsized(w):
                         chip_cut.append(w.get_text())
-            check('G1 at %d px no Listen scope chip is ellipsized' % width, not chip_cut and page.scopes.get_mapped(),
-                  (chip_cut, page.scopes.get_mapped()))
+            check('G1 at %d px no Music scope chip, nor More sources, is ellipsized' % width,
+                  not chip_cut and page.scopes.get_mapped() and more is not None and more.get_mapped(),
+                  (chip_cut, page.scopes.get_mapped(), more is not None and more.get_mapped()))
             cards = [w for w in widgets(window) if w.has_css_class('station-card') and w.get_mapped()]
             cut, fragments = [], []
             for card in cards:

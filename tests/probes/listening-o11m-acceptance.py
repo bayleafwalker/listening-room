@@ -134,12 +134,12 @@ WRAPPERS_PER_PREVIEW = .1  # author: finding 9 (1.2 per preview without video, +
                            # leave at most 2 more live Python GObject wrappers
 # Finding 8 (author, from the assessment's old build 0750cc4, the cost O9 doubled): median GTK-thread CPU per
 # switch at most old's median plus 25%. Listen 11.5, Now 19.2, Mix 8.8 ms on old.
-PAGE_CPU_MS = {'Listen': 14.4, 'Now': 24.0, 'Mix': 11.0}   # [ORIGINAL, superseded by F8r]
+PAGE_CPU_MS = {'Music': 14.4, 'Now': 24.0, 'Sound': 11.0}   # [ORIGINAL, superseded by F8r]
 # Revision F8r (coordinator ruling, phase 1, O11-DECISIONS.md): the assessment's harness differs and Listen flakes
 # around its old-build limit on main, so F8r records each page's median and guards against regression: no worse than
 # 2.5.0's measured median plus 25%. Baseline: the worse of the two phase-1 main runs (70db15e, load 16-27):
 # Listen 14.5 / 12.9, Now 16.9 / 14.1, Mix 12.4 / 12.9 ms -> Listen 14.5, Now 16.9, Mix 12.9 ms.
-PAGE_CPU_BASE_MS = {'Listen': 14.5, 'Now': 16.9, 'Mix': 12.9}
+PAGE_CPU_BASE_MS = {'Music': 14.5, 'Now': 16.9, 'Sound': 12.9}
 PAGE_CPU_R_MS = {page: round(value * 1.25, 1) for page, value in PAGE_CPU_BASE_MS.items()}   # 18.1, 21.1, 16.1
 
 DMABUF_WATCHER = re.compile(r'^video-dmabuf')   # GstVideoDmabufPool's watcher: it belongs to the still's buffer
@@ -615,11 +615,11 @@ def pages(env, step, check, info):
     for _ in range(10):
         measure(window.show_rooms, browse('rooms'))
         env.pump(.3)
-        cost['Listen'].append(measure(window.show_listen, browse('listen')))
+        cost['Music'].append(measure(window.show_listen, browse('listen')))
         env.pump(.3)
         cost['Now'].append(measure(window.show_now, lambda: window.current_page() == 'now'))
         env.pump(.3)
-        cost['Mix'].append(measure(window.open_mix, lambda: window.sheet.get_open()))
+        cost['Sound'].append(measure(window.open_mix, lambda: window.sheet.get_open()))
         env.pump(.3)
         window.sheet.set_open(False)
         env.pump(.2)
@@ -627,9 +627,9 @@ def pages(env, step, check, info):
     medians = {page: (statistics.median(v) if v and None not in v else None) for page, v in cost.items()}
     info('page switch GTK-thread CPU (ms, to the next frame), load 1m %.1f: %s; medians %s' % (
         load, dict(cost), medians))
-    for page in ('Listen', 'Now', 'Mix'):
+    for page in ('Music', 'Now', 'Sound'):
         median = medians.get(page)
-        action = 'opening' if page == 'Mix' else 'switching to'
+        action = 'opening' if page == 'Sound' else 'switching to'
         check('F8r %s %s: median GTK-thread CPU recorded and no worse than 2.5.0\'s %.1f ms + 25%% = %.1f ms '
               '(median of 10, @@ ms)' % (action, page, PAGE_CPU_BASE_MS[page], PAGE_CPU_R_MS[page]),
               median is not None and median <= PAGE_CPU_R_MS[page], cost[page], measured=float(median or -1))

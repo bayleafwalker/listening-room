@@ -714,6 +714,14 @@ def media_keys():
 # =====================================================================================================
 # Criterion 3 (E, layer level): own pause/resume and Stop on each Mix row; exact restore.
 
+def operate(widget):
+    """Press a candidate as a listener does: a switch is flipped, a button clicked."""
+    if isinstance(widget, env.Gtk.Switch):
+        widget.activate()
+    else:
+        widget.emit('clicked')
+
+
 NAVIGATION = re.compile(r'change|choose|open scene|save|close mix|close scene|scene', re.I)
 
 
@@ -721,7 +729,8 @@ def mix_candidates(window):
     mix = getattr(window, 'mix', None) or window
     found = []
     for widget in env.widgets(mix):
-        if not isinstance(widget, env.Gtk.Button) or isinstance(widget, env.Gtk.ToggleButton):
+        # Revision 2026-12-15 (AMB): a row's off/on control is a switch; it is a candidate like a button.
+        if not isinstance(widget, (env.Gtk.Button, env.Gtk.Switch)) or isinstance(widget, env.Gtk.ToggleButton):
             continue
         if not widget.get_mapped() or in_popover(widget) or not widget.get_sensitive():
             continue
@@ -760,7 +769,7 @@ def discover(prepare, wanted):
             continue
         widget, descriptor = candidates[index]
         before = status()
-        widget.emit('clicked')
+        operate(widget)
         env.settle(1.0)
         after = status()
         seen.append((descriptor, after))
@@ -779,7 +788,7 @@ def click_descriptor(descriptor):
     env.pump(.8)
     widget = next((w for w, d in mix_candidates(window) if d == descriptor), None)
     if widget is not None:
-        widget.emit('clicked')
+        operate(widget)
         env.settle(1.0)
     window.close()
     env.pump(.2)
@@ -793,20 +802,66 @@ def mix_rows():
     found = {}
     rules = {
         'music pause': (nothing, lambda b, a: a['music'] == 'Paused' and a['atmosphere'] == 'Playing'),
-        'music stop': (nothing, lambda b, a: a['music'] == 'Stopped' and a['atmosphere'] == 'Playing'),
         'ambience pause': (nothing, lambda b, a: a['atmosphere'] == 'Paused' and a['music'] == 'Playing'),
-        'ambience stop': (nothing, lambda b, a: a['atmosphere'] == 'Stopped' and a['music'] == 'Playing'),
         'music resume': (lambda: layer('music', 'pause'), lambda b, a: a['music'] == 'Playing' and a['atmosphere'] == 'Playing'),
         'ambience resume': (lambda: layer('atmosphere', 'pause'), lambda b, a: a['atmosphere'] == 'Playing' and a['music'] == 'Playing'),
     }
-    letters = {'music pause': 'L1', 'music resume': 'L2', 'music stop': 'L3',
-               'ambience pause': 'L4', 'ambience resume': 'L5', 'ambience stop': 'L6'}
-    for name in ('music pause', 'music resume', 'music stop', 'ambience pause', 'ambience resume', 'ambience stop'):
+    letters = {'music pause': 'L1', 'music resume': 'L2', 'ambience pause': 'L4', 'ambience resume': 'L5'}
+    for name in ('music pause', 'music resume', 'ambience pause', 'ambience resume'):
         prepare, wanted = rules[name]
         descriptor, seen = discover(prepare, wanted)
         found[name] = descriptor
-        check('%s the Mix has a visible control (not in a menu) for %s that touches only that layer'
+        check('%s Sound has a visible control (not in a menu) for %s that touches only that layer'
               % (letters[name], name), descriptor is not None, seen)
+        reset()
+    # Revision 2026-12-15 (AMB, decision D4; listening-room-amb.md criterion 13). L3 and L6 asked for a visible
+    # control that *stops* one layer ("Stopped", the other still playing). A row now has one off/on control and no
+    # Stop: off silences that layer alone, on brings it back as it was. For library music "as it was" is the same
+    # track, never stopped in between (a stop would lose its place). The originals are kept in o10c.checks.
+    for key, row, name, other, library in (('L3-R1', 'music', 'music', 'atmosphere', False),
+                                           ('L3-R1b', 'music', 'music', 'atmosphere', True),
+                                           ('L6-R1', 'ambience', 'atmosphere', 'music', False)):
+        if library:
+            start_library_room()
+            wait(lambda: env.controller.active and status()['music'] == 'Playing' and not env.controller.transition, 8)
+            env.settle(.6)
+        else:
+            enter_room('northern-quiet', ambience=True)
+        window = open_window()
+        window.show_now()
+        env.pump(.4)
+        window.open_mix()
+        env.pump(.8)
+        descriptor = found.get(row + ' pause')
+        before, item = status(), dict((snap().get('layers') or {}).get('music') or {})
+        log = len(env.log)
+        states = []
+
+        def press_it():
+            widget = next((w for w, d in mix_candidates(window) if d == descriptor), None)
+            if widget is None:      # the control may be named for what it will do next (off, then on)
+                switches = [w for w, d in mix_candidates(window) if isinstance(w, env.Gtk.Switch)
+                            and descriptor and d[1] == descriptor[1]]
+                widget = switches[0] if switches else None
+            if widget is not None:
+                operate(widget)
+                env.settle(1.0)
+            states.append(status())
+            return widget is not None
+        pressed = descriptor is not None and press_it() and press_it()
+        after = dict((snap().get('layers') or {}).get('music') or {})
+        sent = [(a, args) for a, args in env.commands(log) if a in ('layer', 'music', 'atmosphere', 'stop', 'quiet', 'enter')]
+        window.close()
+        env.pump(.2)
+        off = pressed and states[0][name] != 'Playing' and (states[0][other] == before[other])
+        on = pressed and states[1] == before
+        same = (not library) or (states[0][name] == 'Paused' and after.get('item') == item.get('item')
+                                 and after.get('queue_index') == item.get('queue_index')
+                                 and not any(a == 'layer' and args.get('action') in ('stop', 'retry') for a, args in sent))
+        words = {'L3-R1': 'L3-R1 Sound\'s visible off/on control for music turns the music off alone, and on again restores exactly what played',
+                 'L3-R1b': 'L3-R1b ... and library music turned off and on is the same track, paused and never stopped in between',
+                 'L6-R1': 'L6-R1 Sound\'s visible off/on control for ambience turns the ambience off alone, and on again restores exactly what played'}
+        check(words[key], off and on and same, (descriptor, before, states, sent, item.get('item'), after.get('item')))
         reset()
     # Room Pause -> Resume restores exactly what played, with a layer paused on its own (by its row when there is
     # one, else by the controller's layer action that row would send).
@@ -1025,7 +1080,7 @@ def no_single_item_menus():
     env.settle(.6)
     scan('library')
     for label, found in states:
-        check('N10 (%s) no menu on Now or in the Mix holds a single item' % label, not found, found)
+        check('N10 (%s) no menu on Now or in Sound holds a single item' % label, not found, found)
 
 
 # =====================================================================================================

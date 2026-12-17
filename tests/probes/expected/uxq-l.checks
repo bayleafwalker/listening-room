@@ -9,6 +9,13 @@
 # Author-set limits: 3 s for the app to say something (5 s after a Play here launch), 6 s for a link's sheet, 6 s for
 # a start, 6.5 s for a toast to be gone. How the surface is read: the probe's docstring. Not exercised: the plan's
 # "Not encoded" section.
+# Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md, "Existing tests and oracles that D4
+# changes"): the place is Music and the one page of plays is Played
+# (criteria 11, 15, 16). Replaced names: P-L5b and L5a "... returns to Listen"; P-L7b "Listen offers a control called
+# History ..."; L7 "every control called History on Listen shows the plays ..."; P-L9b "History shows the station's run".
+# On feat/amb 6e54033 they failed because the probe looked for the "World radio" chip, "‹ Listen" and "History".
+# YouTube, Live channels and World radio are reached through "More sources". L7 now protects the same thing under
+# the new name: every control called Played leads to the plays.
 P-LC1 whenever the fixture service was asked, it was with the desktop token (probe premise)
 LC-1a a Play here link the service resolves asks "Play NAME?" and names what it would play
 LC-1b nothing plays before the listener answers
@@ -77,8 +84,8 @@ L4b with a search typed it still says to connect Jellyfin, and not "Nothing matc
 C library ran its checks without crashing
 P-L5 a Tune in that fails shows a card with Try again and Back (probe premise)
 L5b while the card says the start failed, nothing in the window still reads "Connecting…"
-P-L5b Back on the failed card returns to Listen (probe premise)
-L5a after Try again fails too, Back still returns to Listen, where the Tune in was pressed
+P-L5b Back on the failed card returns to Music (probe premise)
+L5a after Try again fails too, Back still returns to Music, where the Tune in was pressed
 C failed_tune_in ran its checks without crashing
 P-L6 a slow YouTube search shows Stop (probe premise)
 L6a stopping a YouTube search does not say "Nothing matched"
@@ -86,8 +93,8 @@ P-L6b without yt-dlp the YouTube scope says to install it (probe premise)
 L6b a search that cannot run for want of yt-dlp does not say "Nothing matched"
 C stopped_search ran its checks without crashing
 P-L7 the session lists the radio station that was tuned in as a play (probe premise)
-P-L7b Listen offers a control called History after something played (probe premise)
-L7 every control called History on Listen shows the plays (the station that played, marked "You chose")
+P-L7b Music offers a control called Played after something played (probe premise)
+L7 every control called Played on Music shows the plays (the station that played, marked "You chose")
 C history_chip ran its checks without crashing
 P-L8 New station > Search > Radio lists the built-in SomaFM stations for "soma" (probe premise)
 L8a searching Library with no Jellyfin says to connect Jellyfin, not "Nothing found."
@@ -95,6 +102,6 @@ L8b searching Live channels with no Twitch says to connect Twitch, not "Nothing 
 L8c with the radio directory unreachable, Radio still lists the built-in stations that match "soma"
 C new_station_search ran its checks without crashing
 P-L9 the station played, then was deleted; its play is in the history (probe premise)
-P-L9b History shows the station's run (probe premise)
+P-L9b Played shows the station's run (probe premise)
 L9 a run of a deleted station offers no Tune in, or its failure says the station was deleted
 C deleted_station ran its checks without crashing

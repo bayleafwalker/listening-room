@@ -1,4 +1,11 @@
-"""Independent acceptance checks for Listening Room outcome O3 (Listen, Station detail, History, link sheet).
+"""Independent acceptance checks for Listening Room outcome O3 (Music, Station detail, Played, link sheet).
+
+Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md criteria 11, 12, 15, 16): Listen is
+Music, the scope and shelf "Your stations" are "Stations", History is Played, Live channels and World radio are chosen
+under "More sources" (set_scope presses it, then the source), the All index's shelf of live channels is "Live now"
+(coordinator ruling), and the station page's mood rows, Hold, the end choice, the Instrumental hint and the fallback
+list are read after pressing "Fine-tune…" (fine_tune). What each check protects is unchanged; 4c and 4d also ask for
+Feel at the top level. The replaced names and how they failed on feat/amb 6e54033 are in expected/o3.checks.
 
 Owned by the acceptance author, not the implementer. The oracles are behavioural: the controller
 command log, FakeBackend effects, the controller's persisted stations, visible widget-tree text,
@@ -357,13 +364,39 @@ def shortcut(window, accel_text):
 
 
 def set_scope(window, label):
+    """Choose a scope as a listener does: its chip, or (AMB) "More sources" and then the source of that name."""
     group = page(window).scopes
     for i in range(group.get_n_toggles()):
         if group.get_toggle(i).get_label() == label:
             group.set_active(i)
             pump(.3)
             return
-    raise AssertionError('no scope ' + label)
+    more = buttons_labelled(window, 'More sources')
+    assert more, 'no scope %s and no "More sources"' % label
+    more[0].emit('clicked')
+    pump(.4)
+    for w in walk(window):
+        if isinstance(w, Gtk.Popover) and w.get_mapped():
+            for item in walk(w):
+                if isinstance(item, Gtk.Button) and ' '.join(texts(item)) == label:
+                    item.emit('clicked')
+                    pump(.4)
+                    return
+    raise AssertionError('no scope ' + label + ' (not a chip, not under More sources)')
+
+
+def fine_tune(window, required=True):
+    """Press "Fine-tune…" on the station page showing (AMB criterion 12): the mood rows, Hold, the end choice, the
+    presenter's budget, the fallback list and "up next" are behind it. True when it is open afterwards."""
+    found = [w for w in walk(window) if isinstance(w, Gtk.Button) and shown(w) and ' '.join(texts(w)) == 'Fine-tune…']
+    if not found:
+        assert not required, 'no "Fine-tune…" on the station page'
+        return False
+    button = found[0]
+    if not (isinstance(button, Gtk.ToggleButton) and button.get_active()):
+        button.emit('clicked')
+    pump(.6)
+    return True
 
 
 def submit(window, text, settle_for=.3):
@@ -423,6 +456,7 @@ def pick(button, text):
 def open_station(window, station):
     page(window).show_station(station)
     pump(.6)
+    fine_tune(window)
 
 
 def save_commands(mark):
@@ -466,14 +500,14 @@ def s1_inert_browsing():
     seed()
     window = listen_window()
     p = page(window)
-    check('1a Listen is the page shown after Ctrl+2', p.on_listen(), '')
+    check('1a Music is the page shown after Ctrl+2', p.on_listen(), '')
     mark, em = len(COMMANDS), len(backend.calls)
     type_text(window, 'amb')
     check('1b typing without focus lands in the search entry', p.search.get_text() == 'amb', repr(p.search.get_text()))
     SEARCH_DELAY['amb'] = 0
     pump(1.2)
     clear_query(window)
-    for scope in ('Your stations', 'Radio', 'Library', 'Live channels', 'World radio', 'All'):
+    for scope in ('Stations', 'Radio', 'Library', 'Live channels', 'World radio', 'All'):
         set_scope(window, scope)
         p.search.set_text('a')
         pump(.9)
@@ -499,9 +533,10 @@ def s1_inert_browsing():
     # every row menu on the shelves: open and dismiss
     for m in menu_buttons(window):
         m.popup(); pump(.25); m.popdown(); pump(.15)
-    # station pages and History
+    # station pages (with Fine-tune… opened) and Played
     for station in (STATIONS['lib'], STATIONS['radio']):
         p.show_station(station); pump(.5)
+        fine_tune(window, required=False)
         p.show_index(); pump(.3)
     p.show_history(); pump(.5)
     for m in menu_buttons(window):
@@ -531,7 +566,7 @@ def s1_inert_browsing():
             close_dialogs(w2)
         finally:
             sys.argv = old
-    inert('1g typing, every scope chip, search results, station pages, History, row menus, link results, '
+    inert('1g typing, every scope chip and source, search results, station pages, Fine-tune, Played, row menus, link results, '
           'sheets opened and cancelled, paste/drop and launch URIs started or changed nothing', mark, em)
     check('1h no real network request was attempted by fixtures-only browsing', not NET, repr(NET[:5]))
     close_windows()
@@ -542,7 +577,7 @@ def explicit_starts(window):
     set_scope(window, 'All')
     clear_query(window)
     pump(.5)
-    # Your stations card Tune in
+    # Stations card Tune in
     lib = STATIONS['lib']
     cards = [b for b in buttons_labelled(window, 'Tune in')]
     check('2a Tune in buttons exist on shelves', len(cards) >= 2, str(len(cards)))
@@ -565,9 +600,9 @@ def s2_explicit_starts_only():
     # Play as ambience from the station menu
     mark = len(COMMANDS)
     menu = row_menu(window, 'Morning lift')
-    set_scope(window, 'Your stations')
+    set_scope(window, 'Stations')
     menu = row_menu(window, 'Morning lift')
-    check('2b Your stations scope lists rows with a menu', menu is not None, repr([acc_name(m) for m in menu_buttons(window)]))
+    check('2b Stations scope lists rows with a menu', menu is not None, repr([acc_name(m) for m in menu_buttons(window)]))
     if menu is not None:
         items = menu_items(menu)
         check('2c station row menu offers Play as ambience, never a global send-audio mode',
@@ -613,7 +648,7 @@ def s6_history_replay():
         summary.append((ts[0] if ts else '', action))
     expect = {0: 'Replay', 1: 'Tune in', 2: 'Tune in', 3: 'Replay', 4: 'Replay', 5: 'Tune in'}
     got = {i: (s_[1][0] if s_[1] else None) for i, s_ in enumerate(summary)}
-    check('6a History lists all six entries, Replay only with track references (garbage tracks do not count)',
+    check('6a Played lists all six entries, Replay only with track references (garbage tracks do not count)',
           len(summary) == 6 and got == expect, repr(summary))
     mark = len(COMMANDS)
     replay = [b for b in walk(rows[0]) if isinstance(b, Gtk.Button) and ' '.join(texts(b)) == 'Replay']
@@ -643,9 +678,10 @@ def s2b_menus_and_rows():
     clear_query(window)
     pump(.8)
     heading = [t for t in texts(window)]
-    check('2e shelves present: Your stations, Recently played, Radio, Library, Live channels, Open elsewhere',
-          all(h in heading for h in ('Your stations', 'Recently played', 'Radio', 'Library', 'Live channels', 'Open elsewhere')), repr(heading)[:400])
-    check('2f New station affordance is on the Your stations shelf', 'New station' in heading, '')
+    # Revision 2026-12-15 (AMB): the shelves are Stations and (coordinator ruling) Live now; the six shelves are the same.
+    check('2e shelves present: Stations, Recently played, Radio, Library, Live now, Open elsewhere',
+          all(h in heading for h in ('Stations', 'Recently played', 'Radio', 'Library', 'Live now', 'Open elsewhere')), repr(heading)[:400])
+    check('2f New station affordance is on the Stations shelf', 'New station' in heading, '')
     # each row: name + one detail line + Tune in + menu
     rows = [w for w in walk(window) if isinstance(w, Gtk.Box) and 'listen-row' in w.get_css_classes() and shown(w)]
     bad = []
@@ -795,9 +831,9 @@ def s3_search_threading():
     SEARCH_DELAY['leaky'] = 1.2
     submit(window, 'leaky')
     pump(.3)
-    set_scope(window, 'Your stations')
+    set_scope(window, 'Stations')
     pump(1.8)
-    check('2f a late World answer does not appear after switching to Your stations', 'World leaky' not in texts(window), repr(texts(window))[:300])
+    check('2f a late World answer does not appear after switching to Stations', 'World leaky' not in texts(window), repr(texts(window))[:300])
     set_scope(window, 'World radio')
     pump(.5)
     check('2g returning to World radio with the old query does not resurrect the cancelled answer as fresh results',
@@ -834,10 +870,13 @@ def s3_search_threading():
     close_windows()
 
 
-def tune_station_page(window, name='Late reading'):
+def tune_station_page(window, name='Late reading', fine=True):
+    """The station's page, with Fine-tune… pressed unless ``fine`` is False (the page at rest)."""
     st = stored(name)
     page(window).show_station(st)
     pump(.6)
+    if fine:
+        fine_tune(window)
     return st
 
 
@@ -845,14 +884,24 @@ def s4_mood_autosave():
     seed(reviewed=2)
     window = listen_window()
     p = page(window)
-    st = tune_station_page(window)
+    st = tune_station_page(window, fine=False)
     base = stored('Late reading')
     check('4a no Save button on the station page', not buttons_labelled(window, 'Save') and 'Save' not in texts(window), '')
     check('4b station page headline wording: Tune in and Play as ambience present',
           buttons_labelled(window, 'Tune in') and buttons_labelled(window, 'Play as ambience'), '')
+    # Revision 2026-12-15 (AMB criterion 12): at rest the page shows Feel (Calm, Steady, Lively); the rows the plan names
+    # are behind "Fine-tune…", named and labelled as before. Originals: '4c mood rows named as the plan says' and
+    # '4d segmented choice labels match the plan' (4c failed on feat/amb 6e54033: the rows are not shown at rest).
+    ROWS = ('Energy', 'Familiarity', 'Voices', 'Over time', 'When it runs out', 'Hold this mood')
+    rest = texts(window)
+    feel = [g for g in walk(window) if isinstance(g, Adw.ToggleGroup) and shown(g) and toggle_labels(g) == ['Calm', 'Steady', 'Lively']]
+    fine_tune(window)
     titles = texts(window)
-    check('4c mood rows named as the plan says', all(t in titles for t in ('Energy', 'Familiarity', 'Voices', 'Over time', 'When it runs out', 'Hold this mood')), repr(titles)[:400])
-    check('4d segmented choice labels match the plan',
+    check('4c Feel is at the top level, and the mood rows are named as the plan says under Fine-tune…',
+          'Feel' in rest and not [t for t in ROWS if t in rest] and all(t in titles for t in ROWS),
+          repr((rest, titles))[:600])
+    check('4d Feel offers Calm, Steady, Lively, and the segmented choice labels under Fine-tune… match the plan',
+          len(feel) == 1 and
           toggle_labels(p.mood_groups['energy']) == ['Calm', 'Any', 'Lively'] and
           toggle_labels(p.mood_groups['familiarity']) == ['Familiar', 'A mix', 'Discover'] and
           toggle_labels(p.mood_groups['speech']) == ['Any', 'Fewer', 'Instrumental only'] and
@@ -1030,6 +1079,7 @@ def s4b_hold_and_hints():
     window = listen_window()
     p = page(window)
     p.show_station(stored('Morning lift')); pump(.6)
+    fine_tune(window, required=False)
     check('4z a radio station page hides Mood (not applicable) and still offers Tune in / Play as ambience',
           not p.moods_card.get_visible() and buttons_labelled(window, 'Tune in') and buttons_labelled(window, 'Play as ambience'), '')
     close_windows()
@@ -1586,11 +1636,16 @@ def s8_language_and_names():
             m.popup(); pump(.3); sweep('menu'); m.popdown(); pump(.2)
         p.search.set_text(YT); pump(.9); sweep('link result'); clear_query(window)
         p.search.set_text('amb'); pump(1.4); sweep('search results'); clear_query(window)
-        for scope in ('World radio', 'Radio', 'Library', 'Live channels', 'Your stations'):
+        for scope in ('World radio', 'Radio', 'Library', 'Live channels', 'Stations'):
             set_scope(window, scope); pump(.4); sweep('scope ' + scope)
         set_scope(window, 'All')
         p.show_history(); pump(.6); sweep('history'); p.show_index(); pump(.3)
         p.show_station(stored('Late reading')); pump(.6)
+        sweep('station at rest')
+        for g in walk(window):      # Feel (AMB) is a segmented choice too
+            if isinstance(g, Adw.ToggleGroup) and shown(g) and toggle_labels(g) == ['Calm', 'Steady', 'Lively'] and not acc_name(g):
+                groups_unnamed.append(toggle_labels(g))
+        fine_tune(window)
         p.mood_groups['speech'].set_active(2); settle(.8)
         sweep('station')
         for g in list(p.mood_groups.values()) + [p.arc_group, p.end_group]:
@@ -1600,9 +1655,9 @@ def s8_language_and_names():
         p.pasted(YT); pump(.7); sweep('link sheet'); close_dialogs(window)
         shortcut(window, '<Control>l'); pump(.6); sweep('add link'); close_dialogs(window)
         p.forget_dialog() if p.station else None
-    check('B no internal vocabulary on Listen, Station, History, link sheet or menus (at 1200 and 800)', not bad, repr(bad)[:500])
-    check('C every control on every Listen surface has an accessible name (not tooltip only)', not unnamed, repr(unnamed[:8]))
-    check('C each segmented mood choice group is named for assistive tech (e.g. Energy), not just its segments', not groups_unnamed, repr(groups_unnamed[:5]))
+    check('B no internal vocabulary on Music, Station, Fine-tune, Played, link sheet or menus (at 1200 and 800)', not bad, repr(bad)[:500])
+    check('C every control on every Music surface has an accessible name (not tooltip only)', not unnamed, repr(unnamed[:8]))
+    check('C each segmented mood choice group (Feel, and those under Fine-tune…) is named for assistive tech (e.g. Energy), not just its segments', not groups_unnamed, repr(groups_unnamed[:5]))
     close_windows()
 
 
@@ -1652,33 +1707,33 @@ def s9_keyboard_flows():
     # [ORIGINAL, superseded by C-R1] read the dialog's text for "Ctrl+F" and "Ctrl+L". O11-SHELL made the dialog the
     # native Adw.ShortcutsDialog the brief asks for, which draws keycaps ("Ctrl" and "F" as separate caps), so the text
     # never contains "Ctrl+F". Same intent, read from what the dialog draws (revision C-R1, O11-SHELL phase 2).
-    check('C the keyboard-shortcuts dialog lists the Listen shortcuts (Ctrl+F search, Ctrl+L add a link)', 'Ctrl+F' in text and 'Ctrl+L' in text, repr(text)[:200])
-    check('C-R1 the keyboard-shortcuts dialog draws the Listen shortcuts (Ctrl+F search, Ctrl+L add a link) as keycaps',
+    check('C the keyboard-shortcuts dialog lists the Music shortcuts (Ctrl+F search, Ctrl+L add a link)', 'Ctrl+F' in text and 'Ctrl+L' in text, repr(text)[:200])
+    check('C-R1 the keyboard-shortcuts dialog draws the Music shortcuts (Ctrl+F search, Ctrl+L add a link) as keycaps',
           d is not None and drawn(d, '<Control>f') and drawn(d, '<Control>l'), repr(sorted(drawn_shortcuts(d)) if d is not None else None)[:300])
     close_dialogs(window)
     # Ctrl+F from the station page returns to Listen search
     p.show_station(stored('Late reading')); pump(.5)
     shortcut(window, '<Control>f'); pump(.5)
-    check('C Ctrl+F from a station page returns to the Listen index with search focused', p.stack.get_visible_child_name() == 'index' and window.get_focus() is not None and any(a is p.search or a is window.get_focus() for a in [window.get_focus()] + list(ancestors(window.get_focus()))), p.stack.get_visible_child_name())
+    check('C Ctrl+F from a station page returns to the Music index with search focused', p.stack.get_visible_child_name() == 'index' and window.get_focus() is not None and any(a is p.search or a is window.get_focus() for a in [window.get_focus()] + list(ancestors(window.get_focus()))), p.stack.get_visible_child_name())
     # Ctrl+F while on Rooms: takes the listener to Listen search or does nothing visible
     goto(window, 'rooms'); pump(.5)
     shortcut(window, '<Control>f'); pump(.6)
     f = window.get_focus()
-    check('F8 Ctrl+F from Rooms goes to Listen with the search entry focused', window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen' and f is not None and (f is p.search or p.search in list(ancestors(f))),
+    check('F8 Ctrl+F from Rooms goes to Music with the search entry focused', window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen' and f is not None and (f is p.search or p.search in list(ancestors(f))),
           'page=%s browse=%s focus=%s' % (window.current_page(), window.browse.get_visible_child_name(), type(f).__name__))
     enter_room('midnight-library'); pump(.5)
     window.show_now(); pump(.7)
     check('F8 setup: Now is showing', on_now(window), '')
     shortcut(window, '<Control>f'); pump(.7)
     f = window.get_focus()
-    check('F8 Ctrl+F from Now goes to Listen with the search entry focused', window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen' and f is not None and (f is p.search or p.search in list(ancestors(f))),
+    check('F8 Ctrl+F from Now goes to Music with the search entry focused', window.current_page() == 'browse' and window.browse.get_visible_child_name() == 'listen' and f is not None and (f is p.search or p.search in list(ancestors(f))),
           'page=%s browse=%s focus=%s' % (window.current_page(), window.browse.get_visible_child_name(), type(f).__name__))
     leave_all()
     window = listen_window(); p = page(window)
     # Ctrl+L from Rooms goes to Listen and opens the dialog
     goto(window, 'rooms'); pump(.5)
     shortcut(window, '<Control>l'); pump(.7)
-    check('C Ctrl+L from Rooms opens the Add a link dialog over Listen', dialog_of(window) is not None, '')
+    check('C Ctrl+L from Rooms opens the Add a link dialog over Music', dialog_of(window) is not None, '')
     d = dialog_of(window)
     entry = [w for w in walk(d) if isinstance(w, Gtk.Entry)]
     check('C the Add a link entry takes focus immediately', entry and (window.get_focus() is entry[0] or (window.get_focus() is not None and entry[0] in list(ancestors(window.get_focus())) + [window.get_focus()])), repr(window.get_focus()))
@@ -1697,7 +1752,7 @@ def s9_keyboard_flows():
         if isinstance(c, Gtk.EventControllerKey) and c.get_propagation_phase() == Gtk.PropagationPhase.CAPTURE:
             c.emit('key-pressed', Gdk.KEY_Escape, 0, 0)
     pump(.5)
-    check('C Escape on a station page goes back to Listen', p.stack.get_visible_child_name() == 'index', p.stack.get_visible_child_name())
+    check('C Escape on a station page goes back to Music', p.stack.get_visible_child_name() == 'index', p.stack.get_visible_child_name())
     # Tune in is reachable through the focus chain from the search entry
     p.search.grab_focus()
     order = []
@@ -1753,18 +1808,21 @@ def s10_layout_motion():
                         problems.append((w, tag, 'horizontal scroll', '%.0f > %.0f' % (adj.get_upper(), adj.get_page_size())))
         pump(.8); check_view('shelves'); screenshot(window, 'o3-listen-%d' % w)
         p.search.set_text('amb'); pump(1.4); check_view('search'); clear_query(window)
-        for scope in ('World radio', 'Library', 'Live channels', 'Your stations', 'Radio'):
+        for scope in ('World radio', 'Library', 'Live channels', 'Stations', 'Radio'):
             set_scope(window, scope); check_view('scope ' + scope)
         set_scope(window, 'All')
         p.show_history(); check_view('history'); p.show_index()
         st = stored('Late reading')
         p.show_station(st); pump(.6)
+        check_view('station at rest')
+        fine_tune(window)
         p.mood_groups['speech'].set_active(2); settle(.8)
         check_view('station'); screenshot(window, 'o3-station-%d' % w)
         p.show_index(); pump(.3)
         long_name = 'A very long station name that keeps going well past any reasonable width to test ellipsizing'
         service.execute('station.save', {'station': dict(stored('Morning lift'), name=long_name)}); settle(.6); pump(.6)
-        check_view('long name shelf'); p.show_station(stored(long_name)); pump(.6); check_view('long name station'); p.show_index(); pump(.3)
+        check_view('long name shelf'); p.show_station(stored(long_name)); pump(.6); check_view('long name station')
+        fine_tune(window, required=False); check_view('long name station, fine-tune'); p.show_index(); pump(.3)
         service.execute('station.delete', {'id': stored(long_name)['id']}); settle(.4)
         p.pasted(YT); pump(.7)
         d = dialog_of(window)
@@ -1777,7 +1835,7 @@ def s10_layout_motion():
             screenshot(window, 'o3-sheet-%d' % w)
         close_dialogs(window)
         seed(reviewed=2)
-    check('D layout at 1200x800 and 800x700: no control clipped or off-window, no horizontal scroll (shelves, search, scopes, History, Station, long names, link sheet)', not problems, repr(problems[:6]))
+    check('D layout at 1200x800 and 800x700: no control clipped or off-window, no horizontal scroll (shelves, search, scopes, sources, Played, Station, Fine-tune, long names, link sheet)', not problems, repr(problems[:6]))
     # reduced motion
     def running_transitions(win, p):
         seen = []
@@ -1800,8 +1858,8 @@ def s10_layout_motion():
         p = page(window)
         pump(.8)
         running = running_transitions(window, p)
-        check('D reduced motion: moving between Listen, a station page and History runs no animated stack transition', not running, repr(running))
-        check('D reduced motion: no spinner is spinning on Listen', not [w for w in walk(window) if isinstance(w, Gtk.Spinner) and w.get_spinning() and shown(w)], '')
+        check('D reduced motion: moving between Music, a station page and Played runs no animated stack transition', not running, repr(running))
+        check('D reduced motion: no spinner is spinning on Music', not [w for w in walk(window) if isinstance(w, Gtk.Spinner) and w.get_spinning() and shown(w)], '')
     finally:
         service.execute('settings', {'values': {'reduced_motion': False}})
     close_windows()
@@ -1814,7 +1872,7 @@ def s11_bar_pinned():
     p = page(window)
     pump(.8)
     ok, rect = p.bar.compute_bounds(window)
-    check('6-bar the now-playing bar is visible and pinned to the bottom of Listen while a room is active', p.bar.get_visible() and ok and abs((rect.get_y() + rect.get_height()) - window.get_height()) < 4, repr((p.bar.get_visible(), ok and (rect.get_y(), rect.get_height()), window.get_height())))
+    check('6-bar the now-playing bar is visible and pinned to the bottom of Music while a room is active', p.bar.get_visible() and ok and abs((rect.get_y() + rect.get_height()) - window.get_height()) < 4, repr((p.bar.get_visible(), ok and (rect.get_y(), rect.get_height()), window.get_height())))
     for action in (lambda: p.show_station(stored('Late reading')), lambda: p.show_history(), lambda: p.show_index()):
         action(); pump(.5)
         ok, rect = p.bar.compute_bounds(window)
@@ -1881,7 +1939,7 @@ def s13_evidence_and_integration_static():
         enter_room(room_id)
         pump(2.0)
         seen.append((window.listen.bar_title.get_text(), window.listen.bar.get_visible(), playing_cards()))
-    check('integration-R1a a room change reaches Listen: the now-playing bar names each room as it is entered',
+    check('integration-R1a a room change reaches Music: the now-playing bar names each room as it is entered',
           [s[:2] for s in seen] == [(rooms['midnight-library'], True), (rooms['night-drive'], True)], repr(seen))
     check('integration-R1b a room change reaches Rooms: the Playing tag follows the entered room',
           [s[2] for s in seen] == [[rooms['midnight-library']], [rooms['night-drive']]], repr(seen))

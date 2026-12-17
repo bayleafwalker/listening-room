@@ -470,10 +470,16 @@ def s_bad_arguments(s):
 
 # ---- Listen
 
+MORE_SOURCES = ('YouTube', 'Live channels', 'World radio')
+
+
 def listen(s, chip=None):
     start(s)
     s.window_action('win.show-listen')
     if chip:
+        if chip in MORE_SOURCES:        # AMB (2026-12-15): these three are under "More sources", beside the four scopes
+            s.press('More sources')
+            s.pump(.6)
         s.press(chip)
         s.pump(1.2)
 
@@ -521,7 +527,7 @@ def s_same_name(s):
     kept = first[0].get('preferences') if first else None
     s.window_action('win.show-listen')
     if not s.buttons('New station'):
-        back = [w for w in s.walk() if isinstance(w, s.Gtk.Button) and w.get_mapped() and (s.caption(w) or w.get_tooltip_text() or '').endswith('Listen')]
+        back = [w for w in s.walk() if isinstance(w, s.Gtk.Button) and w.get_mapped() and (s.caption(w) or w.get_tooltip_text() or '').endswith('Music') and not isinstance(w, s.Gtk.ToggleButton)]
         if back:
             s.click(back[0])
             s.pump(.6)
@@ -685,7 +691,7 @@ def s_library(s):
 
 
 def on_listen(s):
-    return bool([w for w in s.walk() if isinstance(w, s.Gtk.ToggleButton) and w.get_mapped() and s.caption(w) == 'World radio'])
+    return bool([w for w in s.walk() if isinstance(w, s.Gtk.ToggleButton) and w.get_mapped() and s.caption(w) == 'Stations'])
 
 
 def s_failed_tune_in(s):
@@ -709,11 +715,11 @@ def s_failed_tune_in(s):
         s.press('Back')
         s.env.settle(1.)
         if not retry:
-            check('P-L5b Back on the failed card returns to Listen (probe premise)', on_listen(s), s.offered()[:20])
+            check('P-L5b Back on the failed card returns to Music (probe premise)', on_listen(s), s.offered()[:20])
             if not on_listen(s):
                 s.window_action('win.show-listen')
         else:
-            check('L5a after Try again fails too, Back still returns to Listen, where the Tune in was pressed', on_listen(s),
+            check('L5a after Try again fails too, Back still returns to Music, where the Tune in was pressed', on_listen(s),
                   'visible controls %r' % s.offered()[:20])
 
 
@@ -759,26 +765,26 @@ def s_history_chip(s):
     s.window_action('win.show-listen')
     s.press('All')
     s.pump(1.2)
-    count = len(s.buttons('History'))
-    check('P-L7b Listen offers a control called History after something played (probe premise)', count >= 1, s.offered()[:40])
+    count = len(s.buttons('Played'))
+    check('P-L7b Music offers a control called Played after something played (probe premise)', count >= 1, s.offered()[:40])
     results = []
     for index in range(count):
         s.window_action('win.show-listen')
         if not on_listen(s):
-            back = [w for w in s.walk() if isinstance(w, s.Gtk.Button) and w.get_mapped() and (s.caption(w) or '').endswith('Listen')]
+            back = [w for w in s.walk() if isinstance(w, s.Gtk.Button) and w.get_mapped() and (s.caption(w) or '').endswith('Music') and not isinstance(w, s.Gtk.ToggleButton)]
             if back:
                 s.click(back[0])
         s.press('All')
         s.pump(1.)
-        found = s.buttons('History')
+        found = s.buttons('Played')
         if index >= len(found):
             break
         kind = 'chip' if isinstance(found[index], s.Gtk.ToggleButton) else 'link'
         s.click(found[index])
         shown = s.until(lambda: plays_shown(s, played), 2.5)
         results.append((kind, shown))
-    check('L7 every control called History on Listen shows the plays (the station that played, marked "You chose")',
-          count >= 1 and results and all(shown for _kind, shown in results), 'History controls: %r' % results)
+    check('L7 every control called Played on Music shows the plays (the station that played, marked "You chose")',
+          count >= 1 and results and all(shown for _kind, shown in results), 'Played controls: %r' % results)
 
 
 def s_new_station_search(s):
@@ -841,12 +847,12 @@ def s_deleted_station(s):
     s.window_action('win.show-listen')
     s.press('All')
     s.pump(1.2)
-    links = [w for w in s.buttons('History') if not isinstance(w, s.Gtk.ToggleButton)] or s.buttons('History')
+    links = [w for w in s.buttons('Played') if not isinstance(w, s.Gtk.ToggleButton)] or s.buttons('Played')
     if not links:
-        raise Missing('Listen offers no History after a play')
+        raise Missing('Music offers no Played after a play')
     s.click(links[-1])
     s.pump(1.5)
-    check('P-L9b History shows the station\'s run (probe premise)', words(s.texts(), 'Groove Salad'), sorted(words(s.texts(), 'Groove|Station')))
+    check('P-L9b Played shows the station\'s run (probe premise)', words(s.texts(), 'Groove Salad'), sorted(words(s.texts(), 'Groove|Station')))
     offered = s.buttons('Tune in')
     if not offered:
         check('L9 a run of a deleted station offers no Tune in, or its failure says the station was deleted', True, 'no Tune in offered')

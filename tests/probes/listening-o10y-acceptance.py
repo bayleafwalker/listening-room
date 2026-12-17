@@ -358,8 +358,19 @@ def toast_titles(window):
 
 
 def scope_to(page, key):
+    """Choose a scope as the listener does. Revision 2026-12-15 (AMB, decision D4; listening-room-amb.md criterion
+    11): YouTube is no longer a chip; it is under "More sources" beside the chips, so that is pressed first. Ambience
+    mode keeps YouTube as a chip."""
     keys = [k for k, _t in page.scope_list]
-    page.scopes.set_active(keys.index(key))
+    if key in keys:
+        page.scopes.set_active(keys.index(key))
+    else:
+        more = [b for b in walk(page.widget) if isinstance(b, Gtk.Button) and b.get_mapped()
+                and (b.get_label() or '') == 'More sources']
+        assert more, 'no chip for %r and no "More sources" beside the chips %r' % (key, keys)
+        more[0].emit('clicked')
+        pump(.15)
+        page.source_items[key].emit('clicked')
     pump(.5)
 
 

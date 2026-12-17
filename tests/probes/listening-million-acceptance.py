@@ -185,7 +185,7 @@ def run(env):
     window.open_mix()
     env.pump(1.0)
     found = env.buttons(window.mix, 'Room score')
-    check('S12a the Mix\'s Ambience row offers "Room score" when no ambience plays', bool(found))
+    check('S12a the Sound sheet\'s Ambience row offers "Room score" when no ambience plays', bool(found))
     env.shot(window, '06-mix-room-score')
     mark = len(env.log)
     if found:
@@ -207,7 +207,7 @@ def run(env):
         listen.refresh()
         env.pump(1.0)
     seen = [t for t in env.texts(window) if t.startswith('Room score · ')]
-    check('S12c Listen\'s offline sounds list the room scores', len(set(seen)) >= 9, sorted(set(seen)))
+    check('S12c Music\'s offline sounds list the room scores', len(set(seen)) >= 9, sorted(set(seen)))
     env.shot(window, '07-listen-room-scores')
 
     # Offline or a station down: the failure card offers the room's score.

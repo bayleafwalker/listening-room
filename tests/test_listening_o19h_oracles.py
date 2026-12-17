@@ -681,7 +681,7 @@ class LinkOnly(LinkCase):
                                  'a local-only play leaves without its name')
         taste = self.ask_ok('taste', {})
         self.assertEqual([e.get('name') for e in taste.get('from_chosen') or []], [CHOSEN[0]['name']],
-                         'From what I chose, as the link sends it, leaves the stream out')
+                         'From what you chose, as the link sends it, leaves the stream out')
         self.ask_ok('history.correct', {'id': local[1]['id'], 'mark': 'someone_else', 'client': 'fixture-agent'})
         self.ask('status', {})
         time.sleep(1)
@@ -748,7 +748,7 @@ class Taste(DeskCase):
         self.desk.choose(SHARED)
         self.assertEqual(self.desk.liked(), {'Chosen Quartet': 2, 'Shared Duo': 1})
         self.assertEqual(self.desk.from_chosen().count(SHARED['name']), 1, 'one entry for one item')
-        self.assertEqual(self.desk.from_chosen()[0], SHARED['name'], 'From what I chose is newest first')
+        self.assertEqual(self.desk.from_chosen()[0], SHARED['name'], 'From what you chose is newest first')
 
     def test_many_station_plays_never_outweigh_one_choice(self):
         self.desk.choose(OTHER)
@@ -1627,7 +1627,10 @@ class Documentation(unittest.TestCase):
     def test_readme(self):
         text = (ROOT / 'README.md').read_text()
         self.assertRegex(text, r'(?i)someone else', NOT_YET + 'README does not explain the three marks')
-        self.assertRegex(text, r'(?i)from what I chose')
+        # Revision 2026-12-15 (AMB, decision D4; listening-room-amb.md criterion 15): the shelf speaks to "you". The
+        # original asked for "From what I chose" and failed on feat/amb 6e54033, whose README names the shelf as the
+        # window does.
+        self.assertRegex(text, r'(?i)from what you chose')
         for name in NEW_TOOLS:
             self.assertIn(name, text, 'README names the MCP tool ' + name)
         self.assertRegex(text, r'(?i)configure', 'README says which grant corrects')

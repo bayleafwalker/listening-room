@@ -6,14 +6,16 @@
 # helpers for at most its first 60 s, up to load 16 (coordinator ruling). Evidence and readings: the O11m acceptance phase-1 report.
 # Author-set limits P1 <= 24, P2 <= 7, P3 <= 10 MB, F9 <= 0.1 and the 15 s let-go wait were accepted by the coordinator (phase 1).
 # Entries with @@ declare the measured part of the name; everything else must match exactly.
+# Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md): names only. F8r "switching to Listen" and "opening Mix" are
+# "switching to Music" and "opening Sound". The budgets and what is measured are unchanged.
 S1 the dev shell provides GStreamer playbin3 to the window (scene loops can play)
 # F8 [ORIGINAL, superseded by F8r] (old build 0750cc4's median + 25%: Listen 14.4, Now 24.0, Mix 11.0 ms) still runs and
 # prints as a SUPERSEDED line, not counted: Listen lands either side of its limit on main. Coordinator ruling, phase 1:
 # record each median and guard against regression, no worse than 2.5.0's measured median + 25% (baseline: the worse of
 # the two phase-1 main runs, Listen 14.5, Now 16.9, Mix 12.9 ms).
-F8r switching to Listen: median GTK-thread CPU recorded and no worse than 2.5.0's 14.5 ms + 25% = 18.1 ms (median of 10, @@ ms)
+F8r switching to Music: median GTK-thread CPU recorded and no worse than 2.5.0's 14.5 ms + 25% = 18.1 ms (median of 10, @@ ms)
 F8r switching to Now: median GTK-thread CPU recorded and no worse than 2.5.0's 16.9 ms + 25% = 21.1 ms (median of 10, @@ ms)
-F8r opening Mix: median GTK-thread CPU recorded and no worse than 2.5.0's 12.9 ms + 25% = 16.1 ms (median of 10, @@ ms)
+F8r opening Sound: median GTK-thread CPU recorded and no worse than 2.5.0's 12.9 ms + 25% = 16.1 ms (median of 10, @@ ms)
 pages: the child finished without a crash or hang
 pages: the child reported all its oracles and exited 0
 M0 fixture: 9 catalogue loop rooms with 9 distinct loop files, as the room catalogue lists

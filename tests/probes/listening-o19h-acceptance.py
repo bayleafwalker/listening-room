@@ -1,4 +1,4 @@
-"""O19H acceptance in the real window: the History page's marks and corrections, taste, "From what I chose".
+"""O19H acceptance in the real window: the History page's marks and corrections, taste, "From what you chose".
 
 Written by the independent acceptance author from docs/plans/listening-room-history.md (criteria 16 and 17, and the
 room rule of criterion 2), before the implementation. It reuses the harness of the first window probe (everything above
@@ -13,7 +13,7 @@ Reads by meaning where the plan leaves the layout open:
     (the app's "More actions for ..." menus), read by their label.
   * An artist's row in the taste section is the largest ancestor of a button labelled "Not my taste" or "Restore" that
     holds exactly one such button; it belongs to the artist whose name is among its words.
-  * The "From what I chose" section is the smallest ancestor of the mapped label with exactly that text that holds a
+  * The "From what you chose" section is the smallest ancestor of the mapped label with exactly that text that holds a
     fixture name; with no such ancestor the section is empty.
   * "Sent" is the session test double's command log (what `session_client.request` was asked).
 Limits are author-set: 2 s for a correction to show, 1.5 s for a page to settle.
@@ -33,7 +33,7 @@ exec(compile(_TEXT[:_TEXT.index('# ---------------------------------------------
 
 MARK_WORDS = {'chosen': 'You chose', 'station': 'Station', 'someone_else': 'Someone else'}
 CORRECTIONS = {'chosen': 'I chose this', 'station': 'A station played this', 'someone_else': 'Someone else chose this'}
-TASTE_TITLE, CHOSEN_TITLE = 'Inferred from what you chose', 'From what I chose'
+TASTE_TITLE, CHOSEN_TITLE = 'Inferred from what you chose', 'From what you chose'
 SHOWN_S, SETTLE_S = 2., 1.5
 
 
@@ -114,8 +114,8 @@ def page_of(widget):
 
 
 def history_page(window):
-    """The pushed History page: the page that holds the mapped "Back to Listen" control."""
-    back = [w for w in named(window, 'Back to Listen') if w.get_mapped()]
+    """The pushed History page: the page that holds the mapped "Back to Music" control."""
+    back = [w for w in named(window, 'Back to Music') if w.get_mapped()]
     return page_of(back[0]) if back else None
 
 
@@ -181,7 +181,7 @@ def taste_button(window, artist):
 
 
 def chosen_section(window):
-    """The fixture names listed under "From what I chose" on the page showing, or None when the title is not shown."""
+    """The fixture names listed under "From what you chose" on the page showing, or None when the title is not shown."""
     titles = mapped_labels(window, CHOSEN_TITLE)
     if not titles:
         return None
@@ -197,7 +197,7 @@ def chosen_section(window):
 def open_listen(window):
     goto(window, 'listen')
     pump(SETTLE_S)
-    back = one(window, 'Back to Listen')
+    back = one(window, 'Back to Music')
     if back is not None and back.get_mapped():
         click(back)
         pump(SETTLE_S)
@@ -206,7 +206,7 @@ def open_listen(window):
 def history_links(window):
     """Buttons labelled History that are not a scope chip (the Listen scopes are a toggle group)."""
     return [w for w in walk(window) if isinstance(w, Gtk.Button) and not isinstance(w, (Gtk.ToggleButton, Gtk.MenuButton))
-            and shown(w) and ' '.join(texts(w)) == 'History'
+            and shown(w) and ' '.join(texts(w)) == 'Played'
             and not any(isinstance(a, getattr(Adw, 'ToggleGroup', ())) for a in ancestors(w))]
 
 
@@ -264,10 +264,10 @@ def s_only_a_choice():
     window = launch()
     open_listen(window)
     section = chosen_section(window)
-    check('F1 Listen shows a "From what I chose" section that lists the chosen piece', section == [FIRST['name']], repr(section))
+    check('F1 Music shows a "From what you chose" section that lists the chosen piece', section == [FIRST['name']], repr(section))
     opened = open_history(window)
     row = play_row(window, FIRST['name'])
-    check('H1 with only a chosen play, a History link on Listen opens the History page and the play is on it',
+    check('H1 with only a chosen play, a Played link on Music opens the Played page and the play is on it',
           opened and row is not None and MARK_WORDS['chosen'] in words(row), repr((opened, row is not None and words(row)[:120])))
 
 
@@ -293,7 +293,7 @@ def s_history_and_taste():
     on_history = open_history(window)
     rows = {name: play_row(window, name) for name, _ in expected}
     tops = [top_of(rows[name], window) if rows[name] is not None else None for name, _ in expected]
-    check('H2 History lists every play by name, newest at the top',
+    check('H2 Played lists every play by name, newest at the top',
           on_history and all(top is not None for top in tops) and tops == sorted(tops) and len(set(tops)) == len(tops), repr(tops))
     wrong = [(name, mark, words(rows[name])[:120] if rows[name] is not None else None) for name, mark in expected
              if rows[name] is None or MARK_WORDS[mark] not in words(rows[name])
@@ -310,7 +310,7 @@ def s_history_and_taste():
     # ---- taste
     heading = mapped_labels(window, TASTE_TITLE)
     artists = taste_rows(window)
-    check('T1 History has a section "%s" listing Probe Quartet and Probe Singer, each with "Not my taste", and no station artist' % TASTE_TITLE,
+    check('T1 Played has a section "%s" listing Probe Quartet and Probe Singer, each with "Not my taste", and no station artist' % TASTE_TITLE,
           bool(heading) and sorted(label for _, b in artists for label in [b.get_label() or ' '.join(texts(b))]) == ['Not my taste'] * 2
           and taste_button(window, 'Probe Quartet') is not None and taste_button(window, 'Probe Singer') is not None
           and not any('Probe Ensemble' in text for text, _ in artists), repr([text[:80] for text, _ in artists]))
@@ -326,7 +326,7 @@ def s_history_and_taste():
     check('T3 the removed artist stays listed, now with "Restore"', restore, repr([text[:80] for text, _ in taste_rows(window)]))
     open_listen(window)
     section = chosen_section(window)
-    check('F2 "From what I chose" drops the removed artist\'s piece and keeps the other, with no station piece',
+    check('F2 "From what you chose" drops the removed artist\'s piece and keeps the other, with no station piece',
           section == [FIRST['name']], repr(section))
     on_history = open_history(window)
     button = taste_button(window, 'Probe Singer')
@@ -362,7 +362,7 @@ def s_history_and_taste():
             session('history.correct', {'id': play['id'], 'mark': 'station'})
     open_listen(window)
     section = chosen_section(window)
-    check('F3 with no chosen play left, "From what I chose" lists nothing (or is not shown)',
+    check('F3 with no chosen play left, "From what you chose" lists nothing (or is not shown)',
           feature and changed and not section, repr(section))
 
 
@@ -379,7 +379,7 @@ def s_room():
           started and before is not None and len(new) == 1 and new[0].get('mark') == 'station' and new[0].get('by') is None,
           repr(new or LAST_ERROR))
     names = [entry.get('name') for entry in taste().get('from_chosen') or []]
-    check('R2 it adds nothing to "From what I chose"', started and after is not None and (new[0].get('name') if new else '') not in names, repr(names))
+    check('R2 it adds nothing to "From what you chose"', started and after is not None and (new[0].get('name') if new else '') not in names, repr(names))
 
 
 def main():

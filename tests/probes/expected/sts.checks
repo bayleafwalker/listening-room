@@ -12,6 +12,8 @@
 # Revision 2026-12-11 (coordinator decisions 1-4, see the plan): Y1, Y2, P4, P5, L3-L5 added; A1 (AudioMuse off) requires
 # the mixes to be offered.
 # Revision 2026-12-11 (implementer escalation, see the plan): S2d names only AudioMuse mixes; S2e added.
+# Revision 2026-12-15 (AMB, roadmap decision D4; docs/plans/listening-room-amb.md): names only. L1, L3, L5 and V1 say
+# Music for Listen and Stations for "Your stations". The probe already found the stations list as "(your )?stations".
 P1 the fixture: Jellyfin and AudioMuse are connected and the history has the three library plays (probe premise)
 B1 New station opens on shelves: "Your playlists" is shown without typing or pressing anything
 B1 New station opens on shelves: "AudioMuse mixes" is shown without typing or pressing anything
@@ -49,11 +51,11 @@ B4 search is still there as a fallback: Library search finds a track and a stati
 W1 every Jellyfin request carried the MediaBrowser Authorization header and no token in the URL
 W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and asked to change nothing
 C shelves ran its checks without crashing
-L1 Listen > Library shows "Start a station" for an album without opening a menu
+L1 Music > Library shows "Start a station" for an album without opening a menu
 L2 it starts a station from that album within 6 s
-L3 it is an unsaved run: it is not in Your stations while it plays, on Now and on Listen
+L3 it is an unsaved run: it is not in Stations while it plays, on Now and on Music
 L4 changing a setting of the run saves nothing, or says it saved it and offers Undo, which removes it again
-L5 the listener can save the run (Save as station), and only then is it in Your stations, once
+L5 the listener can save the run (Save as station), and only then is it in Stations, once
 C library_start ran its checks without crashing
 F1-a a station is made from "Your playlists", with the mood chosen in the dialog
 F1-b it plays within 6 s
@@ -62,7 +64,7 @@ F1-d it is a running station: more than one track to play
 F1-e the station is named as the listener saw the choice (no ids, no technical endings)
 F1-f Now shows the station by that name
 F1-h Create station also starts it
-V1 a saved station never offers "Save as station" (Now, Listen, its card's menu)
+V1 a saved station never offers "Save as station" (Now, Music, its card's menu)
 W1 every Jellyfin request carried the MediaBrowser Authorization header and no token in the URL
 W2 AudioMuse was never sent the Jellyfin token, asked only routes 0.8.8 has, and asked to change nothing
 C start_playlist ran its checks without crashing

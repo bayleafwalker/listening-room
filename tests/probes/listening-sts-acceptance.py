@@ -816,7 +816,7 @@ def start_from(s, shelf, name, label, expect, mix=False):
             st.check(names[7], len(s.fx.jellyfin.mixes()) > mixes_before, s.fx.jellyfin.paths()[-8:])
         if label == 'F1':
             offers = save_as_offered(s, new.get('name', ''))
-            check('V1 a saved station never offers "Save as station" (Now, Listen, its card\'s menu)', not offers, offers)
+            check('V1 a saved station never offers "Save as station" (Now, Music, its card\'s menu)', not offers, offers)
     wire(s)
 
 
@@ -950,11 +950,11 @@ def refused_in_words(s, shelf, name, label, what):
 
 def s_library_start(s):
     """Criterion 17 (UX review O-SS A2, A5): Listen > Library offers "Start a station" on its pages; playing saves nothing."""
-    names = ['L1 Listen > Library shows "Start a station" for an album without opening a menu',
+    names = ['L1 Music > Library shows "Start a station" for an album without opening a menu',
              'L2 it starts a station from that album within %g s' % START_S,
-             'L3 it is an unsaved run: it is not in Your stations while it plays, on Now and on Listen',
+             'L3 it is an unsaved run: it is not in Stations while it plays, on Now and on Music',
              'L4 changing a setting of the run saves nothing, or says it saved it and offers Undo, which removes it again',
-             'L5 the listener can save the run (Save as station), and only then is it in Your stations, once']
+             'L5 the listener can save the run (Save as station), and only then is it in Stations, once']
     with Steps(*names) as st:
         start(s)
         back_to_listen(s)
