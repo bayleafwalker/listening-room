@@ -27,6 +27,7 @@ import accessibility
 import living_light
 import mpv_ipc
 import room_catalogue
+import next_model     # plain data, no GTK: the one room-name rule
 import station_engine
 import metadata_store
 import play_history
@@ -596,38 +597,26 @@ def _suggested_atmosphere(identity):
     return {'kind': 'none', 'volume': 20, 'muted': False, 'window_open': 35}
 
 
-GENERIC_ROOM_NAMES = frozenset({'', 'your listening room', 'listening room', 'untitled'})
-
-
-def generic_room_name(name):
-    """True for a name that says nothing about a room (empty, or the placeholder earlier versions saved)."""
-    return (name if isinstance(name, str) else '').strip().lower() in GENERIC_ROOM_NAMES
+def catalogue_rooms():
+    """The catalogue's rooms, or none when it cannot be read (a name or a start then falls back, never a raw error)."""
+    try:
+        return room_catalogue.rooms()
+    except (OSError, ValueError):
+        return []
 
 
 def room_name(recipe, rooms=None):
-    """A room's name, which is its own (AMB criterion 5): never what plays in it. One saved without a name, or
-    under the placeholder of an earlier version, is named after the room it was made from, else after the room
-    its scene belongs to, else "The quiet room"."""
-    name = hub.clean((recipe or {}).get('name'))
-    if not generic_room_name(name):
-        return name
-    try:
-        rooms = room_catalogue.rooms() if rooms is None else rooms
-    except (OSError, ValueError):
-        rooms = []
-    scene = ((recipe or {}).get('picture') or {}).get('preset_id')
-    for room in rooms:
-        if room.get('id') and room['id'] == (recipe or {}).get('room_id'):
-            return room['name']
-    for room in rooms:
-        if scene and room.get('view_id') == scene:
-            return room['name']
-    return 'The quiet room'
+    """A room's name, which is its own (AMB criterion 5): never what plays in it. The rule is next_model.real_name,
+    the one the window uses; the session names every room it hands out with it."""
+    recipe = dict(recipe or {}, name=hub.clean((recipe or {}).get('name')))
+    if not next_model.generic_name(recipe['name']):
+        return recipe['name']
+    return next_model.real_name(recipe, catalogue_rooms() if rooms is None else rooms)
 
 
 def _config_generation():
-    """Changes when a library connection or a radio favourite is saved, or when the date changes the seasonal
-    rooms (which are offered, what each plays, which is featured), so windows reload them.
+    """Changes when a library connection or a radio favourite is saved, or when the clock changes the seasonal
+    rooms (which are offered, what each plays, which is featured, a subtitle for the hour), so windows reload them.
 
     Only stats the two files (mtime, size, inode); it never reads them. The seasonal part reads only the recipes
     and the clock (room_catalogue.seasonal_state)."""
@@ -1252,8 +1241,8 @@ class Controller:
         found = [v for v in values if isinstance(v, dict) and isinstance(v.get('id'), str)
                  and isinstance(v.get('name'), str) and isinstance(v.get('music'), dict)]
         for value in found:
-            if generic_room_name(value['name']):    # saved under an earlier version's placeholder: shown under a real name
-                rooms = room_catalogue.rooms() if rooms is None else rooms
+            if next_model.generic_name(value['name']):    # saved under an earlier version's placeholder: shown under a real name
+                rooms = catalogue_rooms() if rooms is None else rooms
                 value['name'] = room_name(value, rooms)
         return found
 
@@ -1515,14 +1504,14 @@ class Controller:
         real one, with its scene and ambience as they were left; else the room for this hour, with its own name
         and scene and no ambience that was not asked for. Never a nameless room, and never one without a scene."""
         last = self.last_session if isinstance(self.last_session, dict) else None
-        if last and not generic_room_name(last.get('name')) and (last.get('picture') or {}).get('preset_id') \
+        if last and not next_model.generic_name(last.get('name')) and (last.get('picture') or {}).get('preset_id') \
                 and (last.get('picture') or {}).get('enabled'):
             return last
-        rooms = room_catalogue.rooms()
+        rooms = catalogue_rooms()
         wanted = room_arrival.propose()['room']
         room = next((r for r in rooms if r['id'] == wanted), None) or next((r for r in rooms if r.get('view_id')), None)
         if room is None:
-            raise SessionError('Choose a room first')
+            raise SessionError('The rooms could not be read: choose a room first')
         return {'id': room['id'], 'room_id': room['id'], 'name': room['name'],
                 'poster_path': room.get('poster_path'), 'accent': room.get('accent'),
                 'atmosphere': {'kind': 'none', 'volume': 20, 'muted': False, 'window_open': 35},
@@ -2722,6 +2711,7 @@ class Controller:
                     # What failed last, when that was a new choice: the room's stored ambience is still the one
                     # before it (or none), and retrying that would retry nothing (UXQ-03).
                     selection = _copy(self.atmosphere_attempt or self.active['atmosphere'])
+                    selection['muted'] = False      # turned on is audible: a stored mute does not survive it
                 elif self.active:
                     for field in ('volume', 'muted'):
                         selection.setdefault(field, self.active['atmosphere'].get(field, 20 if field == 'volume' else False))
@@ -2754,7 +2744,10 @@ class Controller:
             else:
                 if not self.active:
                     raise SessionError('Choose a room first')
-                return self.enter({'recipe': self._capture(), '_play': None})
+                recipe = self._capture()
+                if action == 'retry':
+                    recipe['music']['muted'] = False    # turned on is audible: a stored mute does not survive it
+                return self.enter({'recipe': recipe, '_play': None})
         elif name == 'picture' and action in ('still', 'motion'):
             if not self.active:
                 raise SessionError('Enter a room first')
@@ -2767,6 +2760,8 @@ class Controller:
             operation = {'music': self.backend.music_control, 'atmosphere': self.backend.atmosphere_control,
                          'picture': self.backend.picture_control}[name]
             operation(action, self._effective(level(value)) if action == 'volume' and self.room_volume < 100 else value)
+            if action == 'play' and name in ('music', 'atmosphere'):
+                self._unmute(name)
             if action in ('pause', 'play', 'toggle', 'play-pause', 'stop'):
                 self._layer_leaves_offer(name)
             if self.active:
@@ -2795,6 +2790,16 @@ class Controller:
         if name == 'atmosphere' and action in ('select', 'retry'):
             self._route_preferred()
         return {'message': name.capitalize() + ' updated'}
+
+    def _unmute(self, name):
+        """Turning a layer on makes it audible: a mute stored by an earlier version (or set with the control tool's
+        mute) is cleared, so the Sound row's switch, which shows audibility, always has a way back."""
+        live = self.live.get(name) or {}
+        if not (live.get('muted') or (self.active or {}).get(name, {}).get('muted')):
+            return
+        (self.backend.music_control if name == 'music' else self.backend.atmosphere_control)('muted', False)
+        if self.active:
+            self.active[name]['muted'] = False
 
     def _start_picture(self, picture, cancel):
         if 'cancel' in inspect.signature(self.backend.start_picture).parameters:

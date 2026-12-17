@@ -1573,7 +1573,7 @@ class NextWindow(Adw.ApplicationWindow):
         if self.ambient:
             return
         self.ambient = True
-        self.add_css_class('ambient')       # the room's name as a whisper, and a lighter scrim (CSS; a look only)
+        self.add_css_class('ambient')       # a hook for the look only; the scene, its scrims and the name stay as they are (o14l)
 
         def step(value):
             for widget in widgets:

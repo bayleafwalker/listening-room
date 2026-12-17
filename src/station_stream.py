@@ -443,6 +443,11 @@ class Stream:
         self.program = station_engine.Program(dict(self.station, end_policy='stop') if self.generated else self.station,
                                               tracks, seed=seed)
         self.end_reason = None
+        # Picks that never aired (not fetched, or decoded to nothing): id -> the programme's pick count then. A
+        # continuation leaves each out for the next REPEAT_WINDOW picks, as if it had aired, and may offer it again
+        # after that. `undecoded` hands the play loop's failures to the thread that picks (`_take_back`).
+        self.unplayable = {}
+        self.undecoded = []
         self.directory = Path(tempfile.mkdtemp(prefix='listening-station-'))
         self.voice = Voice(self.directory)
         self.variants = {name: Variant(name) for name in VARIANTS}
@@ -496,11 +501,12 @@ class Stream:
             if track is None and self.generated and not continued:
                 # A handoff of a station that already ended (its last track at or past its end) resumes after it.
                 continued = True
-                track = self.program.next() if self._continue(deadline) else None
+                track = self.program.next() if self._go_on(deadline) else None
             if track is None:
                 break
             entry = self._fetched(track, lambda: time.monotonic() > deadline, max(1., left))
             if entry is None:
+                self._not_aired(track)
                 continue
             if handed is not None and track.get('id') == handed['id']:
                 handed = None
@@ -682,6 +688,30 @@ class Stream:
         if problem not in self.problems:
             self.problems.append(problem)
 
+    def _not_aired(self, track):
+        """A pick that could not be fetched or decoded never aired: the programme takes it back, so the continuation
+        starts from the latest track that did play and the repeat window counts aired tracks only. Only the thread
+        that picks calls this (the start, then `_prepare`); the play loop hands its failures over in `undecoded`."""
+        self.program.not_aired(track)
+        self.unplayable[track.get('id')] = self.program.picked
+
+    def _take_back(self):
+        """Take back the tracks the play loop found it could not decode. True when there were any."""
+        with self.lock:
+            failed, self.undecoded = self.undecoded, []
+        for track in failed:
+            self._not_aired(track)
+        return bool(failed)
+
+    def _go_on(self, deadline=None):
+        """`_continue`, from the tracks that aired: what the play loop could not decode is taken back first, and
+        asked again when the track that was starting as the request went out turns out not to decode either."""
+        self._take_back()
+        found = self._continue(deadline)
+        while not self.stopped.is_set() and self._take_back():
+            found = self._continue(deadline)
+        return found
+
     def _continue(self, deadline=None):
         """Add similar music after the station's last track: AudioMuse's suggestions of the latest track, confirmed
         by the library, or else Jellyfin's Instant Mix of it, leaving out what aired in the last REPEAT_WINDOW
@@ -692,7 +722,11 @@ class Stream:
         if not recent:
             self.end_reason = 'similar music could not be found: no track has aired yet to start from'
             return False
-        seed, aired, why, found = recent[-1], set(recent), [], []
+        # `aired` is what the continuation leaves out: the window of tracks that played, and the picks that failed
+        # within the last REPEAT_WINDOW picks (they are not aired and never the seed).
+        self.unplayable = {identity: at for identity, at in self.unplayable.items()
+                           if self.program.picked - at < REPEAT_WINDOW}
+        seed, aired, why, found = recent[-1], set(recent) | set(self.unplayable), [], []
         if self.similar.configured():
             done, answer = self._bounded(lambda: self.similar.similar(seed, left(SIMILAR_SECONDS)), left(SIMILAR_SECONDS))
             if self.stopped.is_set():
@@ -791,22 +825,25 @@ class Stream:
         """Keep the next track on disk with its decoder started, and its presenter slot in the making, while the
         current one plays. The queue holds one entry: the look-ahead is one track."""
         while not self.stopped.is_set():
+            self._take_back()
             if self.ready.full():
                 self.stopped.wait(.1)
                 continue
             track = self.program.next()
-            if track is None and self.generated and self._continue():
+            if track is None and self.generated and self._go_on():
                 continue
             if track is None:
                 self.ready.put(None)                    # the station's last track is already queued or playing
                 return
             entry = self._fetched(track)
             if entry is None:
+                self._not_aired(track)
                 self.stopped.wait(RETRY_SECONDS)
                 continue
             try:
                 self._decoder(entry)
             except (OSError, StreamError):
+                self._not_aired(track)
                 self._discard(entry)
                 continue
             every = self.station['presenter']['budget']['every_tracks']
@@ -909,9 +946,11 @@ class Stream:
                     'artist': str(item.get('artist') or ''), 'album': str(item.get('album') or ''),
                     'seek': entry['seek']}
         output = entry['decoder'].stdout
+        skipped = False
         while not self.stopped.is_set():
             if self.skip_track.is_set():                # cleared only here, where the skip is carried out
                 self.skip_track.clear()
+                skipped = True
                 break
             chunk = output.read(TICK_BYTES)
             chunk = chunk[:len(chunk) - len(chunk) % FRAME]
@@ -919,8 +958,10 @@ class Stream:
                 break
             self._emit(chunk, chunk)
             self.track_bytes += len(chunk)
-        if not self.track_bytes and not self.stopped.is_set():
+        if not self.track_bytes and not skipped and not self.stopped.is_set():
             self.problems.append('could not decode %s' % self._title(item))
+            with self.lock:
+                self.undecoded.append(item)             # it did not air: the picking thread takes it back
 
     @staticmethod
     def _title(item):

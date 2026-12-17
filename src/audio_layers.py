@@ -557,7 +557,7 @@ def control(action, value=None):
                 failed = True
         if failed:
             raise LayerError('The audio layer could not be stopped')
-    elif action in ('volume', 'mute'):
+    elif action in ('volume', 'mute', 'muted'):
         with _commit():
             current = state()
             settings = ({'volume': _volume(current['volume']), 'muted': bool(current['muted'])}
@@ -565,8 +565,8 @@ def control(action, value=None):
             if action == 'volume':
                 settings['volume'] = _volume(value)
                 command = ['set_property', 'volume', settings['volume'] * _window_gain(_source())]
-            else:
-                settings['muted'] = not settings['muted']
+            else:   # mute toggles; muted sets
+                settings['muted'] = bool(value) if action == 'muted' else not settings['muted']
                 command = ['set_property', 'mute', settings['muted']]
             if current is not None:
                 _ipc(command)

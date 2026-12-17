@@ -22,6 +22,7 @@ gi.require_version('Gdk', '4.0')
 gi.require_version('Graphene', '1.0')
 from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk
 
+from next_async import call_on_main
 import room_hours
 import room_weather
 
@@ -142,7 +143,7 @@ class HoursLayer(Gtk.Widget):
             except Exception:   # noqa: BLE001 - weather is decoration; never fail the window for it
                 print('listening-room: weather for %s failed\n%s' % (view_id, traceback.format_exc()), file=sys.stderr)
                 kinds = None
-            GLib.idle_add(HoursLayer._built, self, view_id, kinds)
+            call_on_main(lambda kinds: HoursLayer._built(self, view_id, kinds), kinds)
         threading.Thread(target=work, name='weather-%s' % view_id, daemon=True).start()
 
     @staticmethod

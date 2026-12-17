@@ -247,7 +247,63 @@ class ControlWindow(unittest.TestCase):
             env.pump(.1)
         import re
         self.assertFalse([text for text in words if re.search(r'(?i)\b(stop|mute|unmute)\b', text)], words)
-        self.assertIn('Remove ambience', words)         # the room without an ambience is still one press away, in "more"
+        self.assertIn('Remove ambience', words)         # the room without an ambience is still one press away, on the row or in "more"
+
+
+    def test_a_row_menu_never_holds_a_single_item(self):
+        # o10c N10, o11c R1/R2: an action that is the only one of its row is a button on the row, not a menu.
+        env = self.env
+        env.start_station_room()
+        env.service.execute('layer', {'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': 'rain-glass',
+                                      'name': 'Rain on glass'})
+        env.settle(1.0)
+        window = env.launch(page=None)
+        window.open_mix()
+        env.pump(.8)
+        import next_model
+        rows = {row['layer']: row for row in next_model.mix_rows(window.snapshot)}
+        music, ambience = window.mix.rows['music'], window.mix.rows['atmosphere']
+
+        def direct(row):
+            return [b.get_label() for _item, b in row.extras if b.get_visible()]
+        for can_next in (False, True):
+            music.update(dict(rows['music'], can_next=can_next))
+            self.assertFalse(music.menu.get_visible(), 'Music has no "more"')
+            self.assertEqual(direct(music), ['Next track'] if can_next else [])
+            ambience.update(dict(rows['atmosphere'], can_next=can_next))
+            self.assertEqual(ambience.menu.get_visible(), can_next, 'Ambience has a "more" only for two actions')
+            self.assertEqual(direct(ambience), [] if can_next else ['Remove ambience'])
+        mark = len(env.log)
+        ambience.update(dict(rows['atmosphere'], can_next=False))
+        next(b for _item, b in ambience.extras if b.get_visible()).emit('clicked')
+        env.settle(.8)
+        self.assertEqual(env.commands(mark), [('layer', {'layer': 'atmosphere', 'action': 'stop'})])
+
+    def test_a_layer_stored_muted_shows_off_and_on_makes_it_audible(self):
+        # A mute stored by an earlier version (or the control tool's) is not a dead end: the switch shows what is heard.
+        env = self.env
+        env.start_station_room()
+        env.service.execute('layer', {'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': 'rain-glass',
+                                      'name': 'Rain on glass', 'muted': True})
+        env.service.execute('layer', {'layer': 'music', 'action': 'muted', 'value': True})
+        env.settle(1.0)
+        window = env.launch(page=None)
+        window.open_mix()
+        env.pump(.8)
+        for layer in ('music', 'atmosphere'):
+            row = window.mix.rows[layer]
+            self.assertTrue(env.backend.state[layer]['muted'], layer)
+            self.assertFalse(row.switch.get_active(), '%s plays muted: its switch shows off' % layer)
+            self.assertIn('muted', row.subtitle.get_text())
+            mark = len(env.log)
+            row.switch.activate()
+            env.settle(.8)
+            self.assertEqual(env.commands(mark), [('layer', {'layer': layer, 'action': 'play'})])
+            self.assertFalse(env.backend.state[layer]['muted'], '%s is audible after on' % layer)
+            self.assertEqual(env.backend.state[layer]['status'], 'Playing')
+            env.pump(1.0)
+            self.assertTrue(row.switch.get_active(), layer)
+            self.assertFalse(env.controller.active[layer]['muted'], 'the room no longer stores the mute')
 
 
 if __name__ == '__main__':
