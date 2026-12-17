@@ -32,8 +32,8 @@ All notable changes are recorded here. The format follows
   "Your stations" is "Stations", and the All page's shelf of live channels is "Live now".
 - Mix is **Sound** (the sheet on Now; "mix" stays for music collections such as Instant Mix). Each row has one
   off/on switch, a level, Change… and a "more" menu: Next track, Remove ambience, and for the Scene its placement
-  and Moving picture. Off silences that layer alone and on brings it back, where it was when it can resume. The
-  Pause, Mute and Stop buttons are gone; Try again takes the switch's place on a failed row. The Presenter row has
+  and Moving picture; a row with only one of these shows it as a button instead. Off silences that layer alone and on brings it back, where it was when it can resume. The
+  Pause, Mute and Stop buttons are gone (a layer stored muted by an earlier version shows off, and on makes it heard); Try again takes the switch's place on a failed row. The Presenter row has
   a switch in place of Mute. M and A turn Music and Ambience off or on, and the shortcut groups are Music and
   Sound.
 - Preferences > **Advanced** replaces Recordings, with the same groups (AcoustID, Enrich in bulk, Jobs, Export and
