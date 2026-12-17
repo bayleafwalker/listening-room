@@ -314,8 +314,13 @@ class Link:
             if left <= 0:
                 return False
             time.sleep(min(left, FOLLOW_SECONDS) if self.follow else left)
-            if self.follow and time.monotonic() < end and self.follow() != (self.parts, self.token):
-                return True
+            if self.follow and time.monotonic() < end:
+                try:
+                    current = self.follow()
+                except OSError:        # read while Preferences rewrote it: looked at again in a moment
+                    continue
+                if current != (self.parts, self.token):
+                    return True
 
     def connect(self):
         """The upgraded socket and any bytes that came after the HTTP head."""
