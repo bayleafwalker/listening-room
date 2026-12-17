@@ -40,3 +40,4 @@ L1a with a station that may not leave this machine: the window says why in words
 # and fails once PHC lands; PHC's probe check R2 replaces it. L1c (the service is told nothing) stays.
 !L1b with a station that may not leave this machine: no link and no QR code are shown
 L1c the service was told nothing about the local-only source
+KDE1 nothing in this run was shared to a phone: the refusing kdeconnect-cli was asked for no share (harness guard)

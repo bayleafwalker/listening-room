@@ -118,6 +118,15 @@ The oracles call only what this section names. Everything else is the implemente
     everyone listening and answers its status.
   - All four routes act on `handoff-<session>` of the desktop token's own session only, with the token in the
     `Authorization` header; listener, client and query-string tokens are refused.
+  - Since PH (`listening-room-ph.md`) the body may carry `"room": {"name"}` (at most 100 characters), and the
+    answer gains `"page"`: `BASE/stream/ID/?token=…`, a player page for a phone, with the same listener token.
+    `GET` of the page, of `state.json` beside it (`{"station", "room", "title", "artist", "listeners",
+    "playing"}`) and of the room's still (the page's `<img>`) pass the stream routes' checks: reach, then a
+    listener token (401), then its station (403), then 404 when the station is not on air. The token reads them
+    and changes nothing. `PUT /desktop/handoff/still` (a JPEG or PNG of at most 1 MiB, the session's own desktop
+    token) sets the still of that session's handoff; the room and the still are gone when the handoff ends.
+  - The desktop token itself comes from pairing: `POST /desktop/pair`, `POST /desktop/pair/claim`,
+    `DELETE /desktop/pair` and the commands `pair list` and `pair approve CODE` (the MCP plan's token rules).
 - **On the desktop.** While a station plays, the Now page has a button whose label or tooltip is "Continue on phone".
   - Pressing it sends the handoff and shows the link as text and a QR code of the same link, dark on a light
     ground so that phone cameras read it.
