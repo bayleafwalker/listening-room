@@ -469,6 +469,9 @@ def run(env):
     check('L1c the service was told nothing about the local-only source', button(env) is not None and b'somafm' not in sent and b'groove' not in sent,
           'no "%s" button, so nothing was tried' % LABEL if button(env) is None else sent[:300])
     service.stop()
+    shares = o6_env.kdeconnect_asked(env.output, share_only=True)
+    check('KDE1 nothing in this run was shared to a phone: the refusing kdeconnect-cli was asked for no share (harness guard)',
+          not shares and os.environ.get('PATH', '').split(os.pathsep)[0] == str(o6_env.KDE_REFUSE), shares[:3])
 
 
 def main():
