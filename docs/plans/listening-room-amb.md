@@ -360,3 +360,8 @@ not theirs.
   mood rows (also on main). o6 1l now times every selection it names, the mood choice included. Not revised, as
   implementation findings: o10c N10 and o11c R1/R2 (review2 B1), o14l (B2). Each revision is recorded in place in the
   expected list or probe, with the original quoted.
+- 2026-12-17 (acceptance author, on the implementer's case `amb-2026-12/impl/o14l-case.md`): o14l Z becomes Z-R1 for
+  the lit rooms. Criterion 7 fades Now's chips and music line too, and they cover midnight-library's and
+  blue-hour-snow's light zones, so each capture mixed two looks. Z-R1 keeps Z's oracle and limits over frames with
+  every faded part of Now at rest (as L2c-R1 did for the controls), with at least 20 such frames per capture; the
+  original's numbers are still logged.

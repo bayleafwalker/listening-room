@@ -45,7 +45,10 @@
 #   4f Mix row menu 'Ambience options': no forbidden vocabulary
 #   4f Mix row menu 'Change… Northern lake Moonlit lake Current Midnight Library Night Drive Northern Quiet Velvet Circuit After Hours Atomic Lounge Finnish Discoveries Wizarding Valley Long chant ritual': no forbidden vocabulary
 #   4f Mix row menu 'Scene options': no forbidden vocabulary
-4f Sound row menu 'More for ambience': no forbidden vocabulary
+# Revision 2026-12-17 (AMB, D4 criterion 13; feat/amb cf98c38, review2 B1 repair): the Ambience row's one seldom action
+# is now a button on the row and its "more" is gone (no menu may hold a single item), so this instance has no menu to
+# read; the row's words are still read by 4c. Replaced:
+#   4f Sound row menu 'More for ambience': no forbidden vocabulary
 4f Sound row menu 'Change… Northern lake Moonlit lake Current Midnight Library Night Drive Northern Quiet Velvet Circuit After Hours Atomic Lounge Finnish Discoveries Wizarding Valley Advent Window Jouluaatto Blue Hour Long chant ritual': no forbidden vocabulary
 4f Sound row menu 'More for scene': no forbidden vocabulary
 # O11-SHELL phase 2 (acceptance author): the 4f instance for the Scene Change… popover embeds the popover's text in its name;

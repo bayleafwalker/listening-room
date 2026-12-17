@@ -37,11 +37,22 @@ O4b shown again on Now, Living light is active again
 O5 with no music: no sampling, no modulation, inspect idle or off (no level)
 L3b full-scale clicks at 10-20 Hz hold the bounds: gain <= 25 %, <= 3 rises/s, no single-frame jump
 L3c the click train does modulate the lights (the worst case was really exercised)
-Z atomic-lounge: its light zones brighten with the music, and inspect counts its zones
-Z midnight-library: its light zones brighten with the music, and inspect counts its zones
-Z night-drive: its light zones brighten with the music, and inspect counts its zones
-Z northern-quiet: its light zones brighten with the music, and inspect counts its zones
-Z wizard-valley: its light zones brighten with the music, and inspect counts its zones
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 7; implementer's case
+# amb-2026-12/impl/o14l-case.md, accepted by the acceptance author): in ambient mode Now's chips and music line fade with
+# the controls and header, and they lie over some rooms' light zones, so Z's captures mixed two looks of the scene and
+# midnight-library or blue-hour-snow failed by turns (main passed both). Z-R1 keeps the oracle and its limits and takes
+# only frames with every faded part of Now at rest (as L2c-R1 did for the controls), at least 20 in every capture. The
+# ORIGINAL passes in some runs, so it cannot be a known failure; the probe logs its numbers. Replaced:
+#   Z atomic-lounge: its light zones brighten with the music, and inspect counts its zones
+Z-R1 atomic-lounge: its light zones brighten with the music (Now at rest in every frame compared), and inspect counts its zones
+#   Z midnight-library: its light zones brighten with the music, and inspect counts its zones
+Z-R1 midnight-library: its light zones brighten with the music (Now at rest in every frame compared), and inspect counts its zones
+#   Z night-drive: its light zones brighten with the music, and inspect counts its zones
+Z-R1 night-drive: its light zones brighten with the music (Now at rest in every frame compared), and inspect counts its zones
+#   Z northern-quiet: its light zones brighten with the music, and inspect counts its zones
+Z-R1 northern-quiet: its light zones brighten with the music (Now at rest in every frame compared), and inspect counts its zones
+#   Z wizard-valley: its light zones brighten with the music, and inspect counts its zones
+Z-R1 wizard-valley: its light zones brighten with the music (Now at rest in every frame compared), and inspect counts its zones
 Z long-chant (no tuning): derived zones respond and cover at most 15 % of the frame (measured @@ %)
 Z finnish-discoveries (no light zones in its tuning) does not modulate, and inspect says so (no zones or 0 zones)
 C light the light child ran its checks and exited without crashing (exit 0)
@@ -55,7 +66,16 @@ X4 when the new stream fails the old music keeps playing at its level and the ro
 D3 with reduced motion the room change is immediate (no dissolve, no blank frame)
 C change the change child ran its checks and exited without crashing (exit 0)
 S0 the season child runs in season: every seasonal room is offered at the pin (probe premise)
-Z advent-window: its light zones brighten with the music, and inspect counts its zones
-Z jouluaatto: its light zones brighten with the music, and inspect counts its zones
-Z blue-hour-snow: its light zones brighten with the music, and inspect counts its zones
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 7; implementer's case
+# amb-2026-12/impl/o14l-case.md, accepted by the acceptance author): in ambient mode Now's chips and music line fade with
+# the controls and header, and they lie over some rooms' light zones, so Z's captures mixed two looks of the scene and
+# midnight-library or blue-hour-snow failed by turns (main passed both). Z-R1 keeps the oracle and its limits and takes
+# only frames with every faded part of Now at rest (as L2c-R1 did for the controls), at least 20 in every capture. The
+# ORIGINAL passes in some runs, so it cannot be a known failure; the probe logs its numbers. Replaced:
+#   Z advent-window: its light zones brighten with the music, and inspect counts its zones
+Z-R1 advent-window: its light zones brighten with the music (Now at rest in every frame compared), and inspect counts its zones
+#   Z jouluaatto: its light zones brighten with the music, and inspect counts its zones
+Z-R1 jouluaatto: its light zones brighten with the music (Now at rest in every frame compared), and inspect counts its zones
+#   Z blue-hour-snow: its light zones brighten with the music, and inspect counts its zones
+Z-R1 blue-hour-snow: its light zones brighten with the music (Now at rest in every frame compared), and inspect counts its zones
 C season the season child ran its checks and exited without crashing (exit 0)

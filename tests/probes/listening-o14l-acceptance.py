@@ -631,6 +631,7 @@ class Scene:
         count, last_refresh, last_poll = 0, 0., 0.
         calm_total = calm_squares = None
         kept, was_quiet = 0, False
+        zone_quiet = []     # the zone means of the frames counted in 'kept' (Z-R1, revision 2026-12-17)
         start = time.monotonic()
         while time.monotonic() - start < seconds:
             while context.pending():
@@ -654,6 +655,7 @@ class Scene:
                         square = frame.astype(np.float64) ** 2
                         calm_squares = square if calm_squares is None else calm_squares + square
                         kept += 1
+                        zone_quiet.append(zone[-1])
                     was_quiet = now_quiet
             if small:
                 from PIL import Image
@@ -671,7 +673,7 @@ class Scene:
         quiet_mean = calm_total / kept if kept else None
         quiet_std = np.sqrt(np.maximum(calm_squares / kept - quiet_mean ** 2, 0)) if kept else None
         return {'times': times, 'zone': zone, 'mean': mean, 'std': std, 'ptimes': ptimes, 'small': smalls,
-                'polls': polls, 'quiet_mean': quiet_mean, 'quiet_std': quiet_std, 'kept': kept}
+                'polls': polls, 'quiet_mean': quiet_mean, 'quiet_std': quiet_std, 'kept': kept, 'zone_quiet': zone_quiet}
 
 
 def playback_at(ptimes, t):
@@ -1123,11 +1125,23 @@ def every_room(rig, check, info, rooms, lit):
         tuned = oracles.tuning(room_id) is not None
         box, outer, inner, layout = scene.geometry(room_id) if tuned else scene.geometry(room_id, zones_from='no-such-room')
         pairs, zone_on, zone_off, offs = [], [], [], []
+        quiet_on, quiet_off, kept = [], [], []
+
+        def at_rest():
+            # Revision 2026-12-17 (AMB, decision D4, docs/plans/listening-room-amb.md criterion 7): every play/pause
+            # wakes Now for 4 s, and in ambient mode the chips and the music line fade with the controls and header.
+            # Both sit over the bottom-left light zones of some rooms (midnight-library's fire, blue-hour-snow's
+            # candle), so each capture mixed two looks of the scene. "At rest" is every faded part at opacity 0.
+            parts = rig.window.ambient_widgets() if hasattr(rig.window, 'ambient_widgets') else [rig.window.controls, rig.window.header]
+            return all(w.get_opacity() == 0 for w in parts)
         for _ in range(3 if room_id == 'long-chant' else 2):
-            on = scene.capture(5., box, inner if inner.any() else None, keep=True)
+            on = scene.capture(5., box, inner if inner.any() else None, keep=True, quiet=at_rest)
             rig.transport('pause')
             env.pump(2.)
-            off = scene.capture(5., box, inner if inner.any() else None, keep=True)
+            off = scene.capture(5., box, inner if inner.any() else None, keep=True, quiet=at_rest)
+            quiet_on += on['zone_quiet']
+            quiet_off += off['zone_quiet']
+            kept += [on['kept'], off['kept']]
             rig.transport('play')
             env.pump(1.5)
             pairs.append((on['mean'], off['mean']))
@@ -1139,9 +1153,26 @@ def every_room(rig, check, info, rooms, lit):
             rest_r = float(np.mean(zone_off))
             noise_r = float(np.std(oracles.relative(zone_off, rest_r)))
             rise = float(np.mean(oracles.relative(zone_on, rest_r)))
-            check('Z %s: its light zones brighten with the music, and inspect counts its zones' % room_id,
-                  rise >= max(.02, 3 * noise_r / 2) and isinstance(zones, int) and zones >= 1,
-                  (round(rise, 4), round(noise_r, 4), state, reason, zones))
+            # ORIGINAL (2026-12-04), now logged only, over every frame of each capture:
+            #   check('Z %s: its light zones brighten with the music, and inspect counts its zones' % room_id,
+            #         rise >= max(.02, 3 * noise_r / 2) and isinstance(zones, int) and zones >= 1, ...)
+            # It passed on main 74ac876 and 7c62884 and failed on feat/amb by turns for midnight-library and
+            # blue-hour-snow (rise 0.028-0.030 against 1.5 x noise 0.036-0.045), because the fading text raised the
+            # off-capture noise (implementer's case: amb-2026-12/impl/o14l-case.md). It cannot run as a known failure:
+            # it passes in some runs. Z-R1 is the same oracle and limits (rest, noise, rise >= max(.02, 1.5 x noise)),
+            # taken only over frames with every faded part of Now at rest, as L2c-R1 (2026-12-05) did for the
+            # controls, with at least 20 such frames in every capture.
+            info('Z %s [ORIGINAL, superseded by Z-R1] all frames: rise %.4f, noise %.4f, passes %s'
+                 % (room_id, rise, noise_r, rise >= max(.02, 3 * noise_r / 2)))
+            if quiet_off and quiet_on:
+                rest_q = float(np.mean(quiet_off))
+                noise_q = float(np.std(oracles.relative(quiet_off, rest_q)))
+                rise_q = float(np.mean(oracles.relative(quiet_on, rest_q)))
+            else:
+                rest_q = noise_q = rise_q = float('nan')
+            check('Z-R1 %s: its light zones brighten with the music (Now at rest in every frame compared), and inspect counts its zones' % room_id,
+                  min(kept) >= 20 and rise_q >= max(.02, 3 * noise_q / 2) and isinstance(zones, int) and zones >= 1,
+                  (round(rise_q, 4), round(noise_q, 4), kept, state, reason, zones))
         elif room_id == 'long-chant':
             fraction, _ = oracles.changed_fraction(pairs)
             # Null control: the same measure between paused windows only (the 48 s loop's own lightning and sigils).
