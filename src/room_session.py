@@ -597,8 +597,8 @@ def _suggested_atmosphere(identity):
 
 
 def _config_generation():
-    """Changes when a library connection or a radio favourite is saved, or when the date changes the seasonal
-    rooms (which are offered, what each plays, which is featured), so windows reload them.
+    """Changes when a library connection or a radio favourite is saved, or when the clock changes the seasonal
+    rooms (which are offered, what each plays, which is featured, a subtitle for the hour), so windows reload them.
 
     Only stats the two files (mtime, size, inode); it never reads them. The seasonal part reads only the recipes
     and the clock (room_catalogue.seasonal_state)."""

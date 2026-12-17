@@ -164,8 +164,10 @@ class VideoWindow(Gtk.Window):
         box.append(self.controls)
         self.set_child(box)
         shortcuts = Gtk.ShortcutController(scope=Gtk.ShortcutScope.GLOBAL)
-        shortcuts.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string('<Control><Shift>p'),
-                                                Gtk.CallbackAction.new(lambda *_: watching.toggle_placement() or True)))
+        # Pop out's key comes from the window's one shortcut table, so the popped window answers the same key.
+        for accel in watching.window.shortcut_accels('win.')['video-pop']:
+            shortcuts.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(accel),
+                                                    Gtk.CallbackAction.new(lambda *_: watching.toggle_placement() or True)))
         shortcuts.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string('space'),
                                                 Gtk.CallbackAction.new(lambda *_: watching.toggle_pause() or True)))
         self.add_controller(shortcuts)

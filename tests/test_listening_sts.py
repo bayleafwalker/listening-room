@@ -1,5 +1,6 @@
 """STS implementation tests (the acceptance oracles are in test_listening_sts_oracles.py): how a station goes on
 after its seed, and the edges the independent review found. No player, account or network is used."""
+import copy
 import os
 from pathlib import Path
 import sys
@@ -292,6 +293,132 @@ class Library(unittest.TestCase):
                 mock.patch('online_services.jellyfin_playable', side_effect=playable):
             shelves = station_shelves.playlists(threading.Event())
         self.assertEqual(len(shelves['playlists']['choices']), 2, shelves['playlists'])
+
+
+class AiredWindow(unittest.TestCase):
+    """STS review minor 4: a pick that failed (the library did not give it, or it could not be decoded) has not
+    aired. It is not the track the continuation starts from and not part of the no-repeat window."""
+
+    def test_a_pick_taken_back_leaves_the_aired_tracks(self):
+        program = station_engine.Program(station(), [track(1), track(2), track(3)], seed=1)
+        picked = [program.next() for _ in range(3)]
+        program.not_aired(picked[1])
+        aired = [x['id'] for x in (picked[0], picked[2])]
+        self.assertEqual([x['id'] for x in program.recent], aired)
+        self.assertEqual([x['id'] for x in program.played], aired)
+        self.assertIn(station_engine.identity(picked[1]), program.consumed)   # not offered again in this pass
+        self.assertIsNone(program.next())
+
+    def test_the_window_still_holds_its_full_count_of_aired_tracks(self):
+        full = station_engine.MAX_RECENT
+        program = station_engine.Program(station(), [track(n) for n in range(full + 3)], seed=1)
+        picked = [program.next() for _ in range(full + 2)]
+        for failed in (picked[-1], picked[-2]):                 # the two latest picks never played
+            program.not_aired(failed)
+        aired = [x['id'] for x in picked[:full]]
+        self.assertEqual([x['id'] for x in program.recent], aired)
+        self.assertEqual([x['id'] for x in program.played], aired)
+        copied = copy.deepcopy(program)                         # the session steps a copy
+        latest = copied.next()
+        self.assertEqual([x['id'] for x in copied.recent], aired[1:] + [latest['id']])
+
+    def stream(self, directory, fetch, instant_mix, tracks):
+        import queue
+        import types
+        import station_stream
+        fake = types.SimpleNamespace(
+            problems=[], end_reason=None, stopped=threading.Event(), key='aired-test', unplayable={}, undecoded=[],
+            generated=True, speaks=False, attempts=0, fetched=0, directory=Path(directory), lock=threading.Lock(),
+            ready=queue.Queue(maxsize=64), station=station_engine.normalize(station()),
+            program=station_engine.Program(station(), tracks, seed=1),
+            similar=types.SimpleNamespace(configured=lambda: False),
+            library=types.SimpleNamespace(fetch=fetch, instant_mix=instant_mix),
+            skip_track=threading.Event(), track_bytes=0, now=None,
+            _decoder=lambda entry: None, _title=station_stream.Stream._title, _emit=lambda full, music: None)
+        for name in ('_bounded', '_note', '_continue', '_go_on', '_take_back', '_fetched', '_not_aired', '_discard',
+                     '_prepare', '_air'):
+            setattr(fake, name, types.MethodType(getattr(station_stream.Stream, name), fake))
+        fake.program.queue.sort(key=lambda x: int(x['id']))
+        return fake, station_stream
+
+    @staticmethod
+    def queued(fake):
+        found = []
+        while not fake.ready.empty():
+            entry = fake.ready.get()
+            found.append(entry and entry['item']['id'])
+        return found
+
+    def test_the_stream_continues_from_the_last_track_that_played_not_from_a_failed_pick(self):
+        seeds, missing = [], {'3', '5'}
+        mixes = {'2': [track(3), track(5), track(4)]}       # of track 2: two the library will not give, and one new
+
+        def instant_mix(seed, timeout):
+            seeds.append(seed)
+            return mixes.get(seed, [])
+        with tempfile.TemporaryDirectory() as directory:
+            fake, station_stream = self.stream(directory, lambda identity, *_: identity not in missing, instant_mix,
+                                               [track(1), track(2), track(3)])     # 3 is not given
+            with mock.patch.object(station_stream, 'RETRY_SECONDS', 0):
+                fake._prepare()
+        self.assertEqual(self.queued(fake), ['1', '2', '4', None])           # 3 and 5 never air, nor are retried
+        self.assertEqual(seeds[0], '2', 'the continuation starts from the last track that played')
+        self.assertEqual(seeds, ['2', '4'])
+        self.assertEqual([x['id'] for x in fake.program.recent], ['1', '2', '4'])
+        self.assertEqual(set(fake.unplayable), {'3', '5'})
+        self.assertIn('Instant Mix', fake.end_reason)
+
+    def test_a_track_that_decodes_to_nothing_is_taken_back_by_the_thread_that_picks(self):
+        """Review F1: the play loop finds it (the decoder gives no audio); it hands the track over and never
+        touches the programme itself."""
+        import io
+        import types
+        seeds = []
+
+        def instant_mix(seed, timeout):
+            seeds.append(seed)
+            return [track(2), track(9)] if seed == '1' else []
+        with tempfile.TemporaryDirectory() as directory:
+            fake, station_stream = self.stream(directory, lambda *_: True, instant_mix, [track(1), track(2)])
+            picked = [fake.program.next(), fake.program.next()]                      # 1 aired; 2 is on air now
+            entry = {'item': picked[1], 'seek': 0., 'slot': None, 'cancel': threading.Event(),
+                     'decoder': types.SimpleNamespace(stdout=io.BytesIO(b''))}
+            before = [x['id'] for x in fake.program.recent]
+            fake._air(entry)                                                         # the play loop: no audio came
+            self.assertEqual([x['id'] for x in fake.program.recent], before, 'the play loop leaves the programme alone')
+            self.assertEqual([x['id'] for x in fake.undecoded], ['2'])
+            self.assertTrue(any('could not decode' in problem for problem in fake.problems), fake.problems)
+            with mock.patch.object(station_stream, 'RETRY_SECONDS', 0):
+                fake._prepare()
+        self.assertEqual(seeds[0], '1', 'the continuation starts from the last track that played')
+        self.assertEqual(self.queued(fake), ['9', None], 'the track that did not decode is not offered again')
+        self.assertEqual([x['id'] for x in fake.program.recent], ['1', '9'])
+        self.assertEqual(fake.undecoded, [])
+
+    def test_a_skip_before_any_audio_is_not_a_failed_decode(self):
+        import io
+        import types
+        with tempfile.TemporaryDirectory() as directory:
+            fake, _ = self.stream(directory, lambda *_: True, lambda *_: [], [track(1)])
+            fake.skip_track.set()
+            fake._air({'item': fake.program.next(), 'seek': 0., 'slot': None, 'cancel': threading.Event(),
+                       'decoder': types.SimpleNamespace(stdout=io.BytesIO(bytes(8192)))})
+        self.assertEqual((fake.undecoded, fake.problems), ([], []))
+
+    def test_a_failed_track_is_left_out_for_the_window_only(self):
+        """Review F5: as if it had aired then; after REPEAT_WINDOW more picks it may be offered again."""
+        with tempfile.TemporaryDirectory() as directory:
+            fake, station_stream = self.stream(directory, lambda *_: True, lambda *_: [track(900), track(901)],
+                                               [track(1)])
+            fake.program.next()
+            fake.unplayable['900'] = fake.program.picked
+            fake.program.picked += station_stream.REPEAT_WINDOW - 1
+            self.assertTrue(fake._continue())
+            self.assertEqual([x['id'] for x in fake.program.candidates], ['901'])
+            fake.program.picked += 1
+            self.assertTrue(fake._continue())
+            self.assertEqual(sorted(x['id'] for x in fake.program.candidates), ['900', '901'])
+        self.assertEqual(fake.unplayable, {})
 
 
 if __name__ == '__main__':
