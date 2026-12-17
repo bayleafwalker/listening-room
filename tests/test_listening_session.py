@@ -690,6 +690,36 @@ class SessionTests(unittest.TestCase):
         self.addCleanup(reopened.close)
         self.assertEqual(reopened.snapshot()['last_session']['name'], 'Midnight library')
 
+    def test_a_catalogue_that_cannot_be_read_names_rooms_and_lists_variants_without_a_raw_error(self):
+        Path(self.tmp.name, 'room-variants.json').write_text(json.dumps(
+            [{'id': 'variant-old', 'room_id': 'north', 'name': 'Your listening room', 'music': {'source_id': 'ambient'}}]))
+        with mock.patch.object(sessions.room_catalogue, 'rooms', side_effect=OSError('unreadable')):
+            self.assertEqual([v['name'] for v in self.controller.variants()], ['The quiet room'])
+            self.assertEqual(sessions.room_name({'name': 'Your listening room', 'room_id': 'north'}), 'The quiet room')
+            with mock.patch.object(sessions.room_arrival, 'propose', return_value={'room': 'north'}):
+                with self.assertRaisesRegex(sessions.SessionError, 'rooms could not be read'):
+                    self.controller._room_for_music()
+
+    def test_turning_a_muted_layer_on_makes_it_audible(self):
+        # A mute stored by an earlier version (or the control tool's) does not survive on, play or Try again.
+        self.play_track()
+        self.controller.layer({'layer': 'music', 'action': 'muted', 'value': True})
+        self.controller.layer({'layer': 'music', 'action': 'pause'})
+        self.controller.layer({'layer': 'music', 'action': 'play'})
+        self.assertFalse(self.backend.state['music']['muted'])
+        self.assertFalse(self.controller.active['music']['muted'])
+        self.controller.layer({'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': 'rain', 'muted': True})
+        self.assertTrue(self.backend.state['atmosphere']['muted'])
+        self.controller.layer({'layer': 'atmosphere', 'action': 'retry'})
+        self.assertFalse(self.backend.state['atmosphere']['muted'])
+        self.assertFalse(self.controller.active['atmosphere']['muted'])
+        self.controller.layer({'layer': 'music', 'action': 'muted', 'value': True})
+        self.controller.refresh()
+        self.controller.layer({'layer': 'music', 'action': 'retry'})
+        self.settle()
+        self.assertFalse(self.controller.active['music']['muted'])
+        self.assertFalse(self.backend.state['music']['muted'])
+
     def test_keep_it_going_goes_on_with_related_music_after_the_end_and_saves_nothing(self):
         track = self.play_track()
         related = self.track('track9', 'Related track')

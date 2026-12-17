@@ -147,6 +147,10 @@ class LayerRow(Gtk.Box):
         self.retry = Gtk.Button(label='Try again', valign=Gtk.Align.CENTER, visible=False)
         self.retry.connect('clicked', lambda *_: self.send(*self.args('retry')))
         top.append(self.retry)
+        # A row's "more" never holds a single item: when only one of its actions applies, it is a button here.
+        self.direct = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
+        top.append(self.direct)
+        self.extras = []                    # (menu item, the same action as a button on the row)
         # The one off/on control. A switch always means what it shows: on is sounding (or the scene open).
         self.switch = Gtk.Switch(valign=Gtk.Align.CENTER)
         name_it(self.switch, word + ' on', word + ' off or on')
@@ -157,13 +161,11 @@ class LayerRow(Gtk.Box):
         self.popover = Gtk.Popover(child=self.menu_box)
         self.menu = Gtk.MenuButton(icon_name='view-more-symbolic', popover=self.popover)
         name_it(self.menu, 'More for ' + word.lower())
-        self.next_item = menu_item('Next track', lambda: self.send(*self.args('next')), self.popover)
-        self.menu_box.append(self.next_item)
+        self.next_item = self.extra('Next track', lambda: self.send(*self.args('next')))
         self.remove_item = None
         if layer == 'atmosphere':
             # The room without an ambience: the switch only turns this one off, and keeps it for later.
-            self.remove_item = menu_item('Remove ambience', lambda: self.send(*self.args('stop')), self.popover)
-            self.menu_box.append(self.remove_item)
+            self.remove_item = self.extra('Remove ambience', lambda: self.send(*self.args('stop')))
         top.append(self.menu)
         self.append(top)
         self.controls = Adw.WrapBox(child_spacing=16, line_spacing=8, margin_start=58)
@@ -206,6 +208,18 @@ class LayerRow(Gtk.Box):
             moving.append(self.moving)
             self.menu_box.append(moving)
             self.controls.set_visible(False)        # the Scene has no level: nothing sits beneath its row
+
+    def extra(self, text, action):
+        """An action of the row's "more", with its button for when it is the only one. The menu item's visibility
+        says whether the action applies; update() decides where it shows."""
+        item = menu_item(text, action, self.popover)
+        self.menu_box.append(item)
+        button = Gtk.Button(label=text, valign=Gtk.Align.CENTER, visible=False)
+        button.add_css_class('flat')
+        button.connect('clicked', lambda *_: action())
+        self.direct.append(button)
+        self.extras.append((item, button))
+        return item
 
     def fill_choices(self, popover):
         """Scene › Change…: a grid of the scenes' own pictures. Browsing is inert: still images only, and only
@@ -334,8 +348,10 @@ class LayerRow(Gtk.Box):
         self.updating = True
         state = row['state']
         empty = self.layer == 'atmosphere' and row['closed'] and not row['failed']
+        muted = bool(row.get('muted')) and self.layer != 'picture'
+        said = 'muted' if muted and state == 'playing' else state     # playing but not heard: the switch shows off
         self.subtitle.set_text('No ambience' if empty else
-                               ' · '.join(part for part in (row['source'], row['detail'], state) if part))
+                               ' · '.join(part for part in (row['source'], row['detail'], said) if part))
         self.subtitle.remove_css_class('error')
         if self.layer == 'atmosphere':
             # With nothing chosen there is nothing to level or turn off: only the way to choose one.
@@ -350,9 +366,11 @@ class LayerRow(Gtk.Box):
             self.subtitle.add_css_class('accent')   # "paused" in the accent colour
         # A failed layer offers Try again in place of the switch: there is nothing to turn off, and on is Try again.
         self.retry.set_visible(bool(row['failed']))
-        on = state == 'playing' and not row['closed'] if self.layer != 'picture' else not row['closed']
-        # On resumes a paused layer where it was; one that stopped (or a closed scene) starts again.
-        self.switch_action = 'play' if state == 'paused' else 'retry'
+        # On means audible: a layer that plays muted (a mute stored by an earlier version) shows off.
+        on = state == 'playing' and not row['closed'] and not muted if self.layer != 'picture' else not row['closed']
+        # On resumes a paused (or muted) layer where it was, and unmutes it; one that stopped (or a closed scene)
+        # starts again.
+        self.switch_action = 'play' if state == 'paused' or (state == 'playing' and muted) else 'retry'
         if self.wanted is not None and (self.wanted[0] == on or GLib.get_monotonic_time() > self.wanted[1]):
             self.wanted = None
         if self.wanted is None:
@@ -360,7 +378,11 @@ class LayerRow(Gtk.Box):
         self.switch.set_visible(not empty and not row['failed'])
         name_it(self.switch, row['title'] + (' on' if self.switch.get_active() else ' off'), row['title'] + ' off or on')
         self.next_item.set_visible(bool(row.get('can_next')) and not row['closed'])
-        self.menu.set_visible(not empty and (self.layer != 'music' or self.next_item.get_visible()))
+        applies = [item for item, _button in self.extras if item.get_visible()]
+        single = self.layer != 'picture' and len(applies) == 1 and not empty
+        for item, button in self.extras:
+            button.set_visible(single and item.get_visible())
+        self.menu.set_visible(not empty and (self.layer == 'picture' or len(applies) > 1))
         if self.scale is not None:
             if 'volume' not in self.timers:
                 self.scale.set_value(float(row['level']))
