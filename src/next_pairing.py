@@ -5,11 +5,14 @@ listening-room-ph.md, criteria 13-17). The listener types the service's address 
 answers a code, shown here; whoever looks after the service approves that code there; this group asks every
 CLAIM_SECONDS whether that happened and, once it has, keeps the token the service hands over (desktop_link.
 save_pairing: a file of mode 0600). Unpair asks the service to revoke the token and removes it from this machine.
+Cancel, or closing Preferences, gives the code up on the service too, and a token claimed in that very moment is
+revoked there and never kept. A set-up written by hand is used and shown as such, never undone here (PD6).
 
 Nothing here shows a token, the pairing's secret, a file, an option or a command: what to do on the service is in
 the README, for the person who runs it. This group installs nothing on a phone; the KDE Connect room commands are
 the group below it.
 """
+import threading
 import time
 
 import gi
@@ -23,6 +26,8 @@ from next_async import error_text, run_async
 CLAIM_SECONDS = 2             # how often the service is asked whether the code was approved (at most twice a second,
                               # at least every 5 s: PH criterion 13)
 NOT_PAIRED = 'Not connected yet. Enter the address of your Listening Room service, then pair.'
+BY_HAND = ('Connected to %s by a set-up made outside this app. Continue on phone uses it; it is changed where it was '
+           'made. Pairing here takes its place.')
 
 
 class PairingGroup:
@@ -77,17 +82,18 @@ class PairingGroup:
         a pairing is kept (the service no longer accepts it)."""
         paired = desktop_link.pairing()
         waiting = self.waiting is not None
-        entering = (paired is None or again) and not waiting
-        if paired and again and not self.address.get_text():
+        own = paired is not None and not paired['by_hand']
+        entering = (not own or again) and not waiting
+        if paired and (again or not own) and not self.address.get_text():
             self.address.set_text(paired['service'])
-        self.state.set_subtitle(words or ('Paired with %s. Continue on phone is ready.' % paired['host'] if paired
-                                          else NOT_PAIRED))
+        self.state.set_subtitle(words or ('Paired with %s. Continue on phone is ready.' % paired['host'] if own
+                                          else BY_HAND % paired['host'] if paired else NOT_PAIRED))
         self.address.set_visible(entering)
         self.pair_row.set_visible(entering)
         self.pair_row.button.set_sensitive(True)
         self.code_row.set_visible(waiting)
         self.cancel_row.set_visible(waiting)
-        self.unpair_row.set_visible(paired is not None and not waiting)
+        self.unpair_row.set_visible(own and not waiting)        # only what this app made is undone here
         self.unpair_row.button.set_sensitive(True)
 
     def verify(self):
@@ -121,8 +127,9 @@ class PairingGroup:
         def asked(answer):
             if generation != self.generation or self.dialog.closed:
                 return
-            self.waiting = {'service': service, 'pairing': answer['pairing'],
-                            'deadline': time.monotonic() + answer['expires_in']}
+            # `lock` orders the worker's save against Cancel: either the pairing is kept before Cancel, or never.
+            self.waiting = {'service': service, 'pairing': answer['pairing'], 'lock': threading.Lock(),
+                            'cancelled': False, 'saved': False, 'deadline': time.monotonic() + answer['expires_in']}
             self.code.set_text(answer['code'])
             self.show('Waiting for the code to be approved on the service…')
             self.schedule()
@@ -160,9 +167,20 @@ class PairingGroup:
             claimed = desktop_link.pair_claim(waiting['service'], waiting['pairing'])
             if claimed is None:
                 return None
-            # Kept before anything is shown: the token goes from the answer into its private file, nowhere else.
-            desktop_link.save_pairing(waiting['service'], claimed['token'], claimed['session'])
-            return True
+            failure = None
+            with waiting['lock']:          # never held over a request: Cancel waits at most for two small writes
+                if not waiting['cancelled']:
+                    try:
+                        # Kept before anything is shown: the token goes from the answer into its private file alone.
+                        desktop_link.save_pairing(waiting['service'], claimed['token'], claimed['session'])
+                        waiting['saved'] = True
+                        return True
+                    except OSError as error:
+                        failure = error
+            desktop_link.revoke(waiting['service'], claimed['token'])    # not kept (given up, or unwritable): revoked
+            if failure is not None:
+                raise failure
+            return None
 
         def answered(paired):
             self.asking = False
@@ -189,14 +207,34 @@ class PairingGroup:
         return False
 
     def over(self, words):
-        """The wait ended without a pairing: say why, and offer Pair again."""
+        """The wait ended: say why, and offer Pair again (no words: it ended paired after all)."""
         self.generation += 1
         self.waiting = None
         self.stop_timer()
-        self.show(words, again=True)
+        if words is None:
+            self.address.set_text('')
+        self.show(words, again=words is not None)
+
+    def give_up(self):
+        """End the wait for good: no claim in flight keeps a token after this, and the service forgets the code.
+        False when the claim had kept the pairing just before (it then stands, and Unpair undoes it)."""
+        waiting = self.waiting
+        if waiting is None:
+            return True
+        with waiting['lock']:
+            waiting['cancelled'] = True
+            saved = waiting['saved']
+        if not saved:
+            # Its own thread, not the dialog's pool: that one is shut down when Preferences closes.
+            threading.Thread(target=desktop_link.pair_withdraw, args=(waiting['service'], waiting['pairing']),
+                             name='pairing-withdraw', daemon=True).start()
+        return not saved
 
     def cancel(self):
-        self.over('Pairing was cancelled. The code no longer works.')
+        if self.give_up():
+            return self.over('Pairing was cancelled. The code no longer works.')
+        self.over(None)
+        self.dialog.toast('This desktop is paired')
 
     # -- Unpair
 
@@ -211,13 +249,16 @@ class PairingGroup:
         def done(confirmed):
             if generation != self.generation or self.dialog.closed:
                 return
+            if confirmed is None:           # not a pairing this app made (it changed meanwhile): nothing was undone
+                return self.show()
             self.show('Unpaired. The service no longer accepts this desktop.' if confirmed else
                       'Unpaired here. The service could not be told, so it lists this desktop until someone removes '
                       'it there.')
         run_async(desktop_link.unpair, done, lambda _error: done(False), self.dialog.executor)
 
     def close(self):
-        """Preferences closed: a code that waits is given up (its secret is not kept anywhere)."""
+        """Preferences closed: a code that waits is given up, here and on the service (its secret is kept nowhere)."""
+        self.give_up()
         self.generation += 1
         self.waiting = None
         self.stop_timer()

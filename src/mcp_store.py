@@ -322,6 +322,24 @@ class Store:
                             'created': int(time.time()), 'sha256': digest(token), 'revoked': None}
         return token, session
 
+    def withdraw_pairing(self, secret):
+        """Forget the pairing whose secret is `secret`, approved or not, unless it was claimed: the desktop gave it up,
+        so its code no longer approves anything. Returns whether one was waiting."""
+        if not isinstance(secret, str) or not secret:
+            return False
+        wanted = digest(secret)
+        if not any(hmac.compare_digest(str(entry.get('sha256', '')), wanted)
+                   for entry in self._load('pairings.json', {}).values() if isinstance(entry, dict)):
+            return False                # nothing to forget: written only when there is
+        with self._write('pairings.json', {}) as pairings:
+            self._current(pairings, time.time())
+            code = next((code for code, entry in pairings.items()
+                         if hmac.compare_digest(str(entry.get('sha256', '')), wanted)), None)
+            if code is None:
+                return False
+            del pairings[code]
+        return True
+
     # ------------------------------------------------------------------------------------------- identities
 
     def add_identity(self, name, resource, subject, grants=(), targets=()):

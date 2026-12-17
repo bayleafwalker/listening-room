@@ -41,8 +41,9 @@ with similar music when its tracks run out (station_stream.Similar: AUDIOMUSE_UR
 A desktop is paired without a token file written by hand (docs/plans/listening-room-ph.md): POST /desktop/pair
 (reach rules, no token) answers a code to read and a secret; `pair approve CODE`, run on the state directory,
 approves it, and no request does; POST /desktop/pair/claim with the secret then answers the desktop token, once.
-DELETE /desktop/pair revokes the desktop token that asks. Asking grants nothing, and neither the secret nor the
-token is kept (a digest of each is) or logged.
+POST /desktop/pair/cancel with the secret forgets a pairing the desktop gave up. DELETE /desktop/pair revokes the
+desktop token that asks. Asking grants nothing, and neither the secret nor the token is kept (a digest of each is)
+or logged.
 
 A phone opens a page, not a bare MP3 (phone_page.py): a handoff also answers `page`, GET /stream/<id>/?token=…,
 with state.json and, when the desktop sent one (PUT /desktop/handoff/still), the room's still beside it. They pass
@@ -813,11 +814,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path, started = self.path.split('?', 1)[0], time.monotonic()
         if not self.framed():
             return
-        if path in ('/desktop/pair', '/desktop/pair/claim'):
-            # No token: asking grants nothing, and a claim is answered to the pairing's secret alone.
+        if path in ('/desktop/pair', '/desktop/pair/claim', '/desktop/pair/cancel'):
+            # No token: asking grants nothing, and a claim or a cancel is answered to the pairing's secret alone.
             raw = self.posted() if self.reachable() else None
             if raw is not None:
-                (self.pair_ask if path == '/desktop/pair' else self.pair_claim)(raw)
+                {'/desktop/pair': self.pair_ask, '/desktop/pair/claim': self.pair_claim,
+                 '/desktop/pair/cancel': self.pair_cancel}[path](raw)
             return
         if path not in ('/mcp', '/desktop/handoff', '/desktop/handoff/next'):
             return self.refuse(404, 'not found')
@@ -983,6 +985,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         token, session = claimed
         log.info('desktop:%s was paired from %s', session, self.address_string())
         self.reply(200, {'state': 'approved', 'token': token, 'session': session})
+
+    def pair_cancel(self, raw):
+        """The desktop gave up a pairing (Cancel, or Preferences closed): its code no longer approves anything."""
+        secret = self.pair_body(raw, 'pairing', 200)
+        if secret is None:
+            return
+        try:
+            withdrawn = self.server.store.withdraw_pairing(secret)
+        except StoreError:
+            log.error('the state directory is unreadable')
+            return self.reply(500, {'error': 'the service cannot read its state'})
+        if not withdrawn:
+            return self.reply(404, {'error': 'no such pairing is waiting: it expired, or it was claimed already'})
+        log.info('a desktop withdrew its pairing from %s', self.address_string())
+        self.reply(200, {'withdrawn': True})
 
     def unpair(self, entry):
         """Revoke the desktop token that asks, and with it what it alone holds: its link and its handoff."""

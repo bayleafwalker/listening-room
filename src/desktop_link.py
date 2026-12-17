@@ -58,6 +58,7 @@ MAX_REQUESTS = 4         # requests answered at once; more are refused as busy
 SESSION_TIMEOUT = 5
 PAST_THE_END = 24 * 3600.   # seconds: past the end of any track, when its length is not known
 UNPAIRED_SECONDS = 5     # how often a link that waits for a pairing looks for one
+FOLLOW_SECONDS = 1       # how often a link that waits to retry looks whether the pairing changed
 PAIR_SECONDS = 8         # a pairing request or claim that takes longer has failed
 HANDOFF_SECONDS = 20     # the service bounds a station's start at 12 s (station_stream.START_SECONDS) and then answers
 ROOMS = {recipe['id'] for recipe in room_catalogue.RECIPES}
@@ -284,8 +285,8 @@ class Link:
                     self.waiting = True
                     time.sleep(UNPAIRED_SECONDS)
                     continue
-                if self.waiting:
-                    delay = FIRST_RETRY
+                if self.waiting or current != (self.parts, self.token):
+                    delay = FIRST_RETRY      # a new pairing (or one after none) is tried at once, not after a backoff
                 self.waiting = False
                 self.parts, self.token = current
             try:
@@ -299,8 +300,22 @@ class Link:
                 delay = FIRST_RETRY      # a link that was up is retried quickly again
             wait = max(FIRST_RETRY, delay * random.uniform(.8, 1.2))
             log.info('link down (%s); retrying in %.1f s', error, wait)
-            time.sleep(wait)
-            delay = min(delay * 2, LONGEST_RETRY)
+            if self.pause(wait):
+                delay = FIRST_RETRY
+            else:
+                delay = min(delay * 2, LONGEST_RETRY)
+
+    def pause(self, seconds):
+        """Wait `seconds` before the next attempt, or less when the pairing changes meanwhile (Preferences paired
+        again or unpaired): True then, so a new pairing is used within FOLLOW_SECONDS, not after the backoff."""
+        end = time.monotonic() + seconds
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                return False
+            time.sleep(min(left, FOLLOW_SECONDS) if self.follow else left)
+            if self.follow and time.monotonic() < end and self.follow() != (self.parts, self.token):
+                return True
 
     def connect(self):
         """The upgraded socket and any bytes that came after the HTTP head."""
@@ -875,14 +890,25 @@ def save_pairing(service, token, session=''):
     return base
 
 
+def _own_pairing():
+    """True when desktop-link.json is the one save_pairing wrote: marked paired and naming token_path(). A set-up
+    written by hand is the person's own, and Unpair leaves it alone (PD6)."""
+    try:
+        saved = json.loads(config_path().read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(saved, dict) and saved.get('paired') is True and saved.get('token_file') == str(token_path())
+
+
 def pairing():
-    """{'service', 'host'} when this desktop names a service and a token file, else None. Reads no token."""
+    """{'service', 'host', 'by_hand'} when this desktop names a service and a token file, else None. `by_hand` is
+    True for a set-up this app did not make: it is used, never undone here. Reads no token."""
     try:
         service, _ = configured()
         parts = protocol.service_url(service)
     except protocol.ConfigError:
         return None
-    return {'service': _http_base(parts), 'host': parts.hostname}
+    return {'service': _http_base(parts), 'host': parts.hostname, 'by_hand': not _own_pairing()}
 
 
 def pairing_accepted():
@@ -896,26 +922,45 @@ def pairing_accepted():
 
 
 def unpair():
-    """Ask the service to revoke this desktop's token (DELETE /desktop/pair, the token in the header), then
-    remove the token and the pairing from this machine, also when the service cannot be reached or refuses.
-    Returns whether the service confirmed."""
+    """Undo the pairing this app made: ask the service to revoke its token (DELETE /desktop/pair, the token in the
+    header), then remove the token and desktop-link.json from this machine, also when the service cannot be reached
+    or refuses. Returns whether the service confirmed. A set-up written by hand is not touched, here or on the
+    service (None); no file is removed but the two save_pairing writes."""
+    if not _own_pairing():
+        return None
     confirmed = False
     try:
-        status, _ = _desktop_request('DELETE', '/desktop/pair', None, PAIR_SECONDS)
+        status, _ = _desktop_request('DELETE', '/desktop/pair', None, PAIR_SECONDS, token_file=str(token_path()))
         confirmed = status == 200
     except ValueError:
         pass
-    try:
-        _, token_file = configured()
-    except protocol.ConfigError:
-        token_file = None
-    for path in (token_file, token_path(), config_path()):
-        if path:
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
+    for path in (token_path(), config_path()):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
     return confirmed
+
+
+def pair_withdraw(service, pairing):
+    """Tell the service a pairing is given up, so its code can no longer be approved. Best effort: False when the
+    service could not be told (the code then expires there by itself)."""
+    try:
+        status, _ = _pair_request(service, '/desktop/pair/cancel', {'pairing': pairing})
+    except ValueError:
+        return False
+    return status == 200
+
+
+def revoke(service, token):
+    """Revoke a token claimed for a pairing that was given up meanwhile; it was never kept. Best effort."""
+    base = pair_address(service)
+    try:
+        status, _ = _request(base, urllib.parse.urlsplit(base).hostname, 'DELETE', '/desktop/pair', None,
+                             PAIR_SECONDS, token)
+    except ValueError:
+        return False
+    return status == 200
 
 
 STATE_SECONDS = 4

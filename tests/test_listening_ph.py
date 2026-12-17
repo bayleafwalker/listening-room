@@ -134,6 +134,21 @@ class Pairings(unittest.TestCase):
         self.assertIn(other, waiting)
         self.assertEqual(waiting - {other}, set(mine[-mcp_store.PAIR_PER_ADDRESS:]))
 
+    def test_a_pairing_given_up_no_longer_approves_or_claims(self):
+        code, secret, _ = self.store.ask_pairing('Desk')
+        self.assertFalse(self.store.withdraw_pairing('another secret'))
+        self.assertTrue(self.store.withdraw_pairing(secret))
+        self.assertEqual(self.store.list_pairings(), [])
+        with self.assertRaises(mcp_store.StoreError):
+            self.store.approve_pairing(code)
+        self.assertIsNone(self.store.claim_pairing(secret))
+        code, secret, _ = self.store.ask_pairing('Desk')     # approved but not claimed yet: given up all the same
+        self.store.approve_pairing(code)
+        self.assertTrue(self.store.withdraw_pairing(secret))
+        self.assertIsNone(self.store.claim_pairing(secret))
+        self.assertFalse(self.store.withdraw_pairing(secret))
+        self.assertNotIn(secret.encode(), self.kept())
+
     def test_a_pairing_expires(self):
         code, secret, seconds = self.store.ask_pairing('Desk')
         with mock.patch.object(mcp_store.time, 'time', return_value=mcp_store.time.time() + seconds + 1):
@@ -332,6 +347,18 @@ class Still(unittest.TestCase):
         self.assertNotIn('<b>', text)
         self.rig.stop()
 
+    def test_a_pairing_given_up_is_forgotten_by_the_service(self):
+        status, _, raw = self.ask('POST', '/desktop/pair', json.dumps({'name': 'Given up'}).encode(), kind='application/json')
+        self.assertEqual(status, 200)
+        secret = json.loads(raw)['pairing']
+        claim = json.dumps({'pairing': secret}).encode()
+        self.assertEqual(json.loads(self.ask('POST', '/desktop/pair/claim', claim, kind='application/json')[2]),
+                         {'state': 'pending'})
+        self.assertEqual(self.ask('POST', '/desktop/pair/cancel', claim, kind='application/json')[0], 200)
+        self.assertEqual(self.ask('POST', '/desktop/pair/claim', claim, kind='application/json')[0], 404)
+        self.assertEqual(self.ask('POST', '/desktop/pair/cancel', claim, kind='application/json')[0], 404)
+        self.assertEqual(self.ask('POST', '/desktop/pair/cancel', b'{}', kind='application/json')[0], 400)
+
     def test_unpair_ends_the_handoff_and_its_page(self):
         token = self.rig.service.token('cellar-desktop', desktop='cellar')
         status, answer = self.rig.handoff(self.phc.body(seed=self.phc.SEED_LONG, generation='audiomuse'), token)
@@ -348,7 +375,7 @@ class FakeService:
 
     def __init__(self, old=False):
         owner = self
-        self.requests, self.approved, self.old, self.refuse = [], False, old, False
+        self.requests, self.approved, self.old, self.refuse, self.cancelled = [], False, old, False, None
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -375,6 +402,9 @@ class FakeService:
             return 404, {'error': 'not found'}
         if (method, path) == ('POST', '/desktop/pair'):
             return 200, {'code': 'ABCD-2345', 'pairing': 'secret-' + 'x' * 36, 'expires_in': 600}
+        if (method, path) == ('POST', '/desktop/pair/cancel'):
+            self.cancelled = body.get('pairing')
+            return 200, {'withdrawn': True}
         if (method, path) == ('POST', '/desktop/pair/claim'):
             if body.get('pairing') != 'secret-' + 'x' * 36:
                 return 404, {'error': 'no such pairing is waiting'}
@@ -448,7 +478,7 @@ class Desktop(unittest.TestCase):
             if path.is_file():
                 self.assertFalse(stat.S_IMODE(path.stat().st_mode) & 0o077, path)
         self.assertNotIn('issued-token-123', desktop_link.config_path().read_text())
-        self.assertEqual(desktop_link.pairing(), {'service': self.service.base, 'host': '127.0.0.1'})
+        self.assertEqual(desktop_link.pairing(), {'service': self.service.base, 'host': '127.0.0.1', 'by_hand': False})
         self.assertIs(desktop_link.pairing_accepted(), True)
         self.service.refuse = True
         self.assertIs(desktop_link.pairing_accepted(), False)
@@ -493,6 +523,39 @@ class Desktop(unittest.TestCase):
         self.assertFalse(desktop_link.unpair())
         self.assertEqual([path for path in (self.home / 'config').rglob('*') if path.is_file()], [])
 
+    def hand_written(self):
+        """A set-up written by hand, as before PH: its token file is the person's own, outside the app's folder."""
+        secrets_dir = self.home / 'secrets'
+        secrets_dir.mkdir()
+        token_file = secrets_dir / 'my-desktop.token'
+        token_file.write_text('issued-token-123\n')
+        os.chmod(token_file, 0o600)
+        desktop_link.config_path().parent.mkdir(parents=True)
+        desktop_link.config_path().write_text(json.dumps({'service': self.service.base, 'token_file': str(token_file)}))
+        return token_file
+
+    def test_a_set_up_written_by_hand_is_used_and_never_undone_here(self):
+        token_file = self.hand_written()
+        self.assertEqual(desktop_link.pairing(), {'service': self.service.base, 'host': '127.0.0.1', 'by_hand': True})
+        self.assertIs(desktop_link.pairing_accepted(), True)            # used, as before
+        before = len(self.service.requests)
+        self.assertIsNone(desktop_link.unpair())
+        self.assertEqual(self.service.requests[before:], [])            # not revoked on the service
+        self.assertEqual(token_file.read_text(), 'issued-token-123\n')  # nor removed here
+        self.assertTrue(desktop_link.config_path().exists())
+        # Marked paired by hand, but naming another file than the app's own: still not the app's to undo.
+        desktop_link.config_path().write_text(json.dumps({'service': self.service.base, 'token_file': str(token_file),
+                                                          'paired': True}))
+        self.assertTrue(desktop_link.pairing()['by_hand'])
+        self.assertIsNone(desktop_link.unpair())
+        self.assertTrue(token_file.exists())
+        # Pairing in the app takes its place; Unpair then removes only what the app wrote.
+        desktop_link.save_pairing(self.service.base, 'issued-token-123', 'desk')
+        self.assertFalse(desktop_link.pairing()['by_hand'])
+        self.assertTrue(desktop_link.unpair())
+        self.assertFalse(desktop_link.config_path().exists() or desktop_link.token_path().exists())
+        self.assertEqual(token_file.read_text(), 'issued-token-123\n')
+
     def test_the_room_goes_with_the_handoff_and_the_still_only_to_a_service_with_a_page(self):
         desktop_link.save_pairing(self.service.base, 'issued-token-123', 'desk')
         sent = []
@@ -517,6 +580,134 @@ class Desktop(unittest.TestCase):
             answer = desktop_link.handoff({'station': {'name': 'Evening'}}, still=lambda: 1 / 0)
             self.assertIn('page', answer)
             self.assertNotIn('room', sent[0][2])
+
+
+class Cancel(unittest.TestCase):
+    """Preferences' pairing group: Cancel (or closing Preferences) while a claim is on its way keeps nothing and
+    tells the service. The group runs without a window: its rows are stand-ins, its requests are run by hand."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix='ph-cancel-'))
+        self.addCleanup(shutil.rmtree, self.home, True)
+        environment = mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': str(self.home / 'config'), 'HOME': str(self.home)})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.service = FakeService()
+        self.addCleanup(self.service.stop)
+        import next_pairing
+        self.module = next_pairing
+        self.jobs = []
+        patcher = mock.patch.object(next_pairing, 'run_async', lambda fn, ok=None, err=None, pool=None:
+                                    self.jobs.append((fn, ok, err)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        group = next_pairing.PairingGroup.__new__(next_pairing.PairingGroup)
+        group.dialog = mock.Mock(closed=False)
+        group.state, group.address, group.code = mock.Mock(), mock.Mock(), mock.Mock()
+        group.pair_row = group.code_row = group.cancel_row = group.unpair_row = mock.Mock()
+        group.address.get_text.return_value = self.service.base
+        group.waiting, group.timer, group.asking, group.generation, group.verified = None, None, False, 0, False
+        group.schedule = lambda: None
+        self.group = group
+        group.pair()
+        fn, ok, _ = self.jobs.pop()
+        ok(fn())                                   # the code is shown
+        self.assertIsNotNone(group.waiting)
+        self.service.approved = True               # approved on the service while the claim is on its way
+
+    def run_claim(self):
+        self.group.waiting['deadline'] = float('inf')
+        self.group.claim()
+        return self.jobs.pop()
+
+    def withdrawn(self):
+        for _ in range(100):
+            if self.service.cancelled:
+                return self.service.cancelled
+            threading.Event().wait(.02)
+        return None
+
+    def files(self):
+        return [path for path in (self.home / 'config').rglob('*') if path.is_file()]
+
+    def check_given_up(self, give_up):
+        fn, ok, _ = self.run_claim()
+        give_up()                                  # before the claim's answer arrives
+        self.assertIsNone(fn())                    # the claimed token ...
+        ok(None)
+        self.assertEqual(self.files(), [])         # ... is kept nowhere,
+        revokes = [r for r in self.service.requests if r[:2] == ('DELETE', '/desktop/pair')]
+        self.assertEqual([r[3] for r in revokes], ['Bearer issued-token-123'])     # is revoked on the service,
+        self.assertEqual(self.withdrawn(), 'secret-' + 'x' * 36)                    # and the code is given up there
+        self.assertIsNone(desktop_link.pairing())
+
+    def test_cancel_while_the_claim_is_on_its_way_keeps_nothing(self):
+        self.check_given_up(self.group.cancel)
+        self.assertIn('cancelled', self.group.state.set_subtitle.call_args.args[0])
+
+    def test_closing_preferences_while_the_claim_is_on_its_way_keeps_nothing(self):
+        self.check_given_up(self.group.close)
+
+    def test_cancel_before_the_claim_asks_tells_the_service(self):
+        self.service.approved = False
+        self.group.cancel()
+        self.assertEqual(self.withdrawn(), 'secret-' + 'x' * 36)
+        self.assertEqual(self.files(), [])
+
+    def test_a_pairing_kept_just_before_cancel_is_said_as_paired(self):
+        fn, ok, _ = self.run_claim()
+        self.assertTrue(fn())                      # kept first
+        self.group.cancel()                        # then Cancel, before the answer reached the window
+        ok(True)
+        self.assertEqual(desktop_link.pairing()['by_hand'], False)
+        self.assertIn('Paired with', self.group.state.set_subtitle.call_args.args[0])
+        self.assertIsNone(self.service.cancelled)       # nothing to give up: it was claimed
+
+    def test_a_set_up_written_by_hand_is_shown_as_such_without_unpair(self):
+        desktop_link.config_path().parent.mkdir(parents=True, exist_ok=True)
+        desktop_link.config_path().write_text(json.dumps({'service': self.service.base, 'token_file': '/elsewhere'}))
+        self.group.waiting = None
+        rows = {name: mock.Mock() for name in ('pair_row', 'code_row', 'cancel_row', 'unpair_row', 'address')}
+        for name, row in rows.items():
+            setattr(self.group, name, row)
+        rows['address'].get_text.return_value = ''
+        self.group.show()
+        said = self.group.state.set_subtitle.call_args.args[0]
+        self.assertIn('outside this app', said)
+        self.assertIsNone(CLI_TEXT.search(said), said)
+        rows['unpair_row'].set_visible.assert_called_with(False)
+        rows['pair_row'].set_visible.assert_called_with(True)
+
+
+class Follow(unittest.TestCase):
+    """listening-desktop-link without options: a new pairing is used within a second or so, whatever the backoff."""
+
+    def test_a_new_pairing_is_used_at_once_after_a_refused_one(self):
+        clock = [0.]
+        fake_time = mock.Mock(monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+        old = (desktop_link.protocol.service_url('http://127.0.0.1:1'), 'old-token')
+        new = (old[0], 'new-token')
+        paired_again = 400.                        # by then the refused token's backoff is at its longest
+
+        class Used(BaseException):
+            pass
+
+        desktop = mock.Mock(first=threading.Event())
+        desktop.first.set()
+        link = desktop_link.Link(None, None, desktop, follow=lambda: new if clock[0] >= paired_again else old)
+        attempts = []
+
+        def session():
+            attempts.append(clock[0])
+            if link.token == 'new-token':
+                raise Used
+            raise desktop_link.Refused('a valid desktop token is required')
+        link.session = session
+        with mock.patch.object(desktop_link, 'time', fake_time), self.assertRaises(Used):
+            link.run()
+        self.assertGreater(len(attempts), 4)
+        self.assertGreaterEqual(attempts[-2] - attempts[-3], desktop_link.LONGEST_RETRY * .8 - 1e-9)
+        self.assertLessEqual(attempts[-1] - paired_again, desktop_link.FOLLOW_SECONDS + 1e-9)
 
 
 class Share(unittest.TestCase):
