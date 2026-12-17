@@ -121,6 +121,40 @@ class PhoneServiceTemplates(unittest.TestCase):
         context.store.create_room.assert_called_once()
 
 
+class ChristmasEveSubtitle(unittest.TestCase):
+    """XMAS criterion 37: on 24 December "Joulurauha at noon" before 12:00, and the default subtitle otherwise and
+    on every other day. (The Declaration line is not built.)"""
+    DEFAULT = 'Christmas Eve in a Finnish farmhouse'
+
+    def subtitle(self, moment):
+        with mock.patch.dict(os.environ, {'LISTENING_HOURS_AT': moment + '+02:00 Europe/Helsinki'}):
+            return room_catalogue.subtitle_at(room_catalogue.known('jouluaatto'), room_catalogue.room_hours.local_now())
+
+    def test_before_noon_on_christmas_eve(self):
+        for moment in ('2026-12-24T00:00:00', '2026-12-24T09:30:00', '2026-12-24T11:59:59'):
+            self.assertEqual(self.subtitle(moment), 'Joulurauha at noon', moment)
+
+    def test_the_default_otherwise_and_on_every_other_day(self):
+        for moment in ('2026-12-24T12:00:00', '2026-12-24T12:15:00', '2026-12-24T12:30:00', '2026-12-24T18:00:00',
+                       '2026-12-23T09:00:00', '2026-12-25T09:00:00', '2026-12-25T12:10:00', '2027-01-06T09:00:00'):
+            self.assertEqual(self.subtitle(moment), self.DEFAULT, moment)
+
+    def test_rooms_and_the_generation_follow_the_clock(self):
+        import room_session
+
+        def seen(moment):
+            with mock.patch.dict(os.environ, {'LISTENING_HOURS_AT': moment + '+02:00 Europe/Helsinki'}), \
+                    tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': folder}), \
+                    mock.patch.object(room_session.hub, 'STATE', Path(folder)):
+                room = next(r for r in room_catalogue.rooms() if r['id'] == 'jouluaatto')
+                self.assertNotIn('timed', room, 'a calendar field never reaches a room item')
+                return room['subtitle'], room_session._config_generation()
+        morning, noon, christmas = seen('2026-12-24T11:59:00'), seen('2026-12-24T12:00:00'), seen('2026-12-25T09:00:00')
+        self.assertEqual((morning[0], noon[0], christmas[0]), ('Joulurauha at noon', self.DEFAULT, self.DEFAULT))
+        self.assertNotEqual(morning[1], noon[1], 'an open window reloads Rooms at noon')
+        self.assertEqual(noon[1], christmas[1])
+
+
 class MalformedSeasons(unittest.TestCase):
     """Review minor 5: criterion 5's one line per call, however many rooms are malformed."""
 
