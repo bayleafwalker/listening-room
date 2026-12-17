@@ -37,6 +37,12 @@ Readings for coordinator ruling:
 * Ruling 19, the Mix: a listener reaches the Mix with Open the room, then the labelled Mix button.  The Presenter
   row is the smallest ancestor of its mapped title that holds a mapped level and a Mute control and neither of
   the other rows' titles.  A label match on the window object never counts.
+* Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 12, 13 and 16, plan table rows
+  o12pr P1, P2-R1, P2b-R3, and review2 finding O2 for P1b-R2 and P1c).  The Mix is the Sound sheet, reached by the
+  labelled Sound button; a row has one off/on control and no Mute; the station page shows the Presenter switch at
+  rest and its budget (Less talking, Music only) under "Fine-tune…".  Ruling 19's row is now the smallest ancestor
+  of the mapped title holding a mapped level and the row's off/on switch.  Replaced checks are quoted where they
+  are made; P1b-R2 and P1c change binding only (the probe presses Fine-tune… before reading them).
 * A segment is listed as ``played`` only once its slot has played (P1f).  P1e-R2 separately requires that tuning
   alone never sounds the speech layer.
 * P2b/P5b need the existing inspect music-layer identity and monotonic playback position as public observations.
@@ -311,6 +317,18 @@ def set_presenter(window, enabled=True):
     return True
 
 
+def fine_tune(window):
+    """Press "Fine-tune…" on the station page (AMB criterion 12): the presenter's budget is behind it."""
+    for button in labelled(window, 'Fine-tune', (env.Gtk.Button,)):
+        if isinstance(button, env.Gtk.ToggleButton):
+            button.set_active(True)
+        else:
+            button.emit('clicked')
+        env.settle(.5)
+        return True
+    return False
+
+
 class FakeEndpoints:
     """Loopback-only OpenAI-shaped fakes.  Modes are chosen per adversarial section."""
     def __init__(self):
@@ -516,7 +534,8 @@ def open_mix(window):
     """Open the Mix the way a listener does: Open the room from Listen, then the room's labelled Mix button."""
     def mix_buttons():
         return [b for b in widgets(window) if isinstance(b, env.Gtk.Button) and b.get_mapped()
-                and ((b.get_tooltip_text() or '') == 'Mix' or label_of(b).split(None, 1)[:1] == ['Mix'])]
+                and ((b.get_tooltip_text() or '') == 'Sound' or label_of(b).split(None, 1)[:1] == ['Sound'])]
+    # AMB 2026-12-17 (D4, criterion 16): ORIGINAL matched the tooltip or first word 'Mix'; the sheet is named Sound.
     if not mix_buttons():
         for button in labelled(window, 'Open the room', (env.Gtk.Button,)):
             button.emit('clicked')
@@ -541,15 +560,22 @@ def presenter_row(window):
             if 'Music' in texts or 'Ambience' in texts:
                 break
             scales = [w for w in widgets(node) if isinstance(w, Gtk.Scale) and w.get_mapped()]
-            mutes = [w for w in labelled(node, 'Mute', (Gtk.Button, Gtk.Switch)) if w is not node]
-            if scales and mutes:
+            # AMB 2026-12-17 (D4, criterion 13): ORIGINAL looked for a control labelled 'Mute'
+            #   mutes = [w for w in labelled(node, 'Mute', (Gtk.Button, Gtk.Switch)) if w is not node]
+            # a row now has one off/on switch and no Mute.
+            mutes = [w for w in widgets(node) if isinstance(w, Gtk.Switch) and w.get_mapped() and w is not node]
+            if scales and len(mutes) == 1:
                 return {'root': node, 'level': scales[0], 'mute': mutes[0]}
             node = node.get_parent()
     return None
 
 
 def set_muted(control, muted=True):
-    if isinstance(control, (env.Gtk.ToggleButton, env.Gtk.Switch)):
+    """Silence (or bring back) a row through its off/on switch: off is muted.  AMB 2026-12-17: ORIGINAL set a Mute
+    toggle active to mute (``control.set_active(muted)``); the off/on switch is active while the layer is on."""
+    if isinstance(control, env.Gtk.Switch):
+        control.set_active(not muted)
+    elif isinstance(control, env.Gtk.ToggleButton):
         control.set_active(muted)
     else:
         control.emit('clicked')
@@ -622,12 +648,12 @@ def run():
                 ('P9-R1 prerecorded clips use the slot scheduler, preserve source/placement, and honour expiry', 'P9-R2')):
                 superseded(original, revision, False, 'Presenter is absent from the station detail on this branch')
             for name in [
-                'P1 station detail exposes a Presenter switch and a visible adjustable budget',
+                'P1-R1 station detail shows a Presenter switch at rest and an adjustable budget under Fine-tune…',
                 'P1e-R1 tuning starts music at once but does not create an opening presenter slot',
                 'P1b-R2 Less talking leaves Presenter enabled and persists a strictly sparser saved-station budget',
                 'P1c Music only is station feedback: it turns Presenter off without changing station',
-                'P2-R1 the open Mix exposes a Presenter row with its own mapped level and Mute',
-                'P2b-R3 muting Presenter in the open Mix leaves the music state alone and the slot as long as its segment',
+                'P2-R2 open Sound shows a Presenter row with its own mapped level and one off/on control, and no Mute',
+                'P2b-R4 turning Presenter off in open Sound leaves the music state alone and the slot as long as its segment',
                 'P3 listening-roomctl inspect reports presenter enabled, budget, quiet status and recent sourced outcomes',
                 'P3b-R1 MPRIS remains music playback while an optional presenter layer is enabled on the private bus',
                 'P4-R3 LLM timeout drops quietly with no window error card',
@@ -651,8 +677,14 @@ def run():
         window = open_detail(item)
         enabled = set_presenter(window)
         labels = visible_labels(window)
-        check('P1 station detail exposes a Presenter switch and a visible adjustable budget',
-              enabled and 'Presenter' in labels and bool(labelled(window, 'talk') or labelled(window, 'budget')), labels)
+        # AMB 2026-12-17 (D4, criterion 12; plan table o12pr P1): the budget is under "Fine-tune…". Replaced:
+        #   check('P1 station detail exposes a Presenter switch and a visible adjustable budget',
+        #         enabled and 'Presenter' in labels and bool(labelled(window, 'talk') or labelled(window, 'budget')), labels)
+        # by P1-R1: the switch at rest, the budget once Fine-tune… is pressed.
+        tuned_open = fine_tune(window)
+        check('P1-R1 station detail shows a Presenter switch at rest and an adjustable budget under Fine-tune…',
+              enabled and 'Presenter' in labels and tuned_open
+              and bool(labelled(window, 'talk') or labelled(window, 'budget')), (tuned_open, sorted(visible_labels(window))))
         before_id = item['id']
         before_budget = ((station(item['name']) or {}).get('presenter') or {}).get('budget')
         less = labelled(window, 'Less talking', (env.Gtk.Button,))
@@ -660,6 +692,7 @@ def run():
         after_less = station(item['name']) or {}
         after_budget = (after_less.get('presenter') or {}).get('budget')
         after_less_enabled = bool((after_less.get('presenter') or {}).get('enabled'))
+        fine_tune(window)   # AMB: still under Fine-tune… after Less talking (idempotent: the toggle stays on)
         music_only = labelled(window, 'Music only', (env.Gtk.Button,))
         if music_only: music_only[0].emit('clicked'); env.settle(.6)
         after_music = station(item['name']) or {}
@@ -702,8 +735,12 @@ def run():
                    tuned and ('Presenter' in visible_labels(window) or bool(labelled(window, 'Presenter')))
                    and bool(labelled(window, 'Mute')) and any(isinstance(w, env.Gtk.Scale) and w.get_mapped() for w in widgets(window)),
                    visible_labels(window))
-        check('P2-R1 the open Mix exposes a Presenter row with its own mapped level and Mute',
-              tuned and mix_open and row is not None, (mix_open, sorted(visible_labels(window))))
+        # AMB 2026-12-17 (D4, criterion 13; plan table o12pr P2-R1): ORIGINAL
+        #   'P2-R1 the open Mix exposes a Presenter row with its own mapped level and Mute'
+        # A row has one off/on control and no Mute; the Presenter row's level and switch are required as before.
+        check('P2-R2 open Sound shows a Presenter row with its own mapped level and one off/on control, and no Mute',
+              tuned and mix_open and row is not None and not labelled(row['root'], 'Mute', (env.Gtk.Button, env.Gtk.Switch)),
+              (mix_open, sorted(visible_labels(window))))
         window.close()
 
         # A slot's speech is audible for the segment's duration whether or not it is muted (ruling 9), so muting
@@ -720,7 +757,8 @@ def run():
         if row is not None:
             set_muted(row['mute'], True)
         after_state, after_item, after_clock = music_marker()
-        toggle_held = row is not None and bool(getattr(row['mute'], 'get_active', lambda: False)())
+        toggle_held = row is not None and (not row['mute'].get_active() if isinstance(row['mute'], env.Gtk.Switch)
+                                           else bool(getattr(row['mute'], 'get_active', lambda: False)()))
         advanced = wait(lambda: music_marker()[1] not in (None, slot_item), 14.); advanced_at = time.monotonic()
         mute_segments = [s for s in segment_list()[before:] if s.get('outcome') == 'played']
         slot_seconds = next((s.get('duration') for s in mute_segments if isinstance(s.get('duration'), (int, float))), None)
@@ -730,7 +768,10 @@ def run():
                    and before_item == after_item and before_item is not None and isinstance(before_clock, (int, float))
                    and isinstance(after_clock, (int, float)) and .15 <= after_clock - before_clock <= 2.,
                    (before_state, after_state))
-        check('P2b-R3 muting Presenter in the open Mix leaves the music state alone and the slot as long as its segment',
+        # AMB 2026-12-17 (D4, criterion 13; plan table o12pr P2b-R3): ORIGINAL name
+        #   'P2b-R3 muting Presenter in the open Mix leaves the music state alone and the slot as long as its segment'
+        # Muting is now turning the Presenter off with its off/on switch; the expectation is unchanged.
+        check('P2b-R4 turning Presenter off in open Sound leaves the music state alone and the slot as long as its segment',
               row is not None and bool(playing) and toggle_held
               and before_state.get('status') == after_state.get('status') and before_item == after_item == slot_item
               and slot_seconds is not None and advanced and slot_seconds - 1.5 <= advanced_at - slot_end <= slot_seconds + 4.

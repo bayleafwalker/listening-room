@@ -57,6 +57,8 @@ R9 none of the repair scenarios sent a playback command
 3f Reduced motion applies immediately and turns Moving picture off/insensitive
 3g none of Sound/Scene changes touched playback (no room/layer commands)
 3h with keep_controls off, Now fades (fades() true)
+# Revision 2026-12-17 (AMB, D4, criterion 7; review2 finding O1): binding only. Ambient mode fades the controls over
+# 700 ms, so the probe reads the opacity after the fade; the expectation (opacity 0) and the name are unchanged.
 3h Now controls fade when keep_controls is off
 3i with keep_controls on, fades() is false
 3i with keep_controls on, controls are never dimmed after idle
@@ -80,7 +82,9 @@ R9 none of the repair scenarios sent a playback command
 5g bulk Enrich queues metadata jobs only (no playback command beyond setup)
 5h Enrich upcoming sends no playback command
 !5i [ORIGINAL, superseded by R1] the Recordings page offers Enrich for shown AND upcoming tracks (classic had both)
-5i-R1 Recordings offers bulk Enrich for upcoming tracks and for the prepared library queue
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 14; plan table o4 5i-R1, D): the Recordings page is now Advanced; bulk Enrich is on it, unchanged. Replaced:
+#   5i-R1 Recordings offers bulk Enrich for upcoming tracks and for the prepared library queue
+5i-R1 Advanced offers bulk Enrich for upcoming tracks and for the prepared library queue
 5i-R1 both bulk Enrich actions only queue metadata jobs and never start music
 5j export merges pages and import round-trips
 5k import rejects 'not json'
@@ -142,7 +146,9 @@ D 1200x800 Preferences page connections: no clipped control, no horizontal scrol
 D 1200x800 Preferences page sound: no clipped control, no horizontal scroll
 D 1200x800 Preferences page scene: no clipped control, no horizontal scroll
 D 1200x800 Preferences page phone: no clipped control, no horizontal scroll
-D 1200x800 Preferences page recordings: no clipped control, no horizontal scroll
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 14; plan table o4 5i-R1, D): the page recordings is advanced. Replaced:
+#   D 1200x800 Preferences page recordings: no clipped control, no horizontal scroll
+D 1200x800 Preferences page advanced: no clipped control, no horizontal scroll
 D 1200x800 Preferences page about: no clipped control, no horizontal scroll
 D 1200x800 connection status lines are not truncated by ellipsis
 D 800x700 connection page jellyfin: no clipped control, no horizontal scroll
@@ -155,7 +161,9 @@ D 800x700 Preferences page connections: no clipped control, no horizontal scroll
 D 800x700 Preferences page sound: no clipped control, no horizontal scroll
 D 800x700 Preferences page scene: no clipped control, no horizontal scroll
 D 800x700 Preferences page phone: no clipped control, no horizontal scroll
-D 800x700 Preferences page recordings: no clipped control, no horizontal scroll
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 14; plan table o4 5i-R1, D): the page recordings is advanced. Replaced:
+#   D 800x700 Preferences page recordings: no clipped control, no horizontal scroll
+D 800x700 Preferences page advanced: no clipped control, no horizontal scroll
 D 800x700 Preferences page about: no clipped control, no horizontal scroll
 D 800x700 connection status lines are not truncated by ellipsis
 C every interactive control in Preferences has an accessible name (label text or LABEL property)

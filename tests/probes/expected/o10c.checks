@@ -51,7 +51,7 @@ L2 Sound has a visible control (not in a menu) for music resume that touches onl
 # Revision 2026-12-15 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 13): a row of Sound has one off/on
 # control and no Stop. Replaced (on feat/amb 6e54033 no visible control leaves a layer "Stopped" with the other playing):
 #   L3 the Mix has a visible control (not in a menu) for music stop that touches only that layer
-#   L6-R1 Sound's visible off/on control for ambience turns the ambience off alone, and on again restores exactly what played
+#   L6 the Mix has a visible control (not in a menu) for ambience stop that touches only that layer
 # by L3-R1, L3-R1b and L6-R1: off silences that layer alone, on restores exactly what played, and library music is
 # paused, not stopped. L1, L2, L4, L5 and N10 keep their expectation; "the Mix" in their names reads "Sound".
 L3-R1 Sound's visible off/on control for music turns the music off alone, and on again restores exactly what played

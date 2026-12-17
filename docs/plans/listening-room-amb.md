@@ -229,6 +229,7 @@ The implementer updates the unit suites and evidence probes they own to the new 
 | `o6.checks` | 1l | The timed scopes are All, Stations, Library, Radio and the three under More sources. |
 | `o6.checks` | 4j, 4y (six) | "appears under Stations". |
 | `o12pr.checks` | P1 | Station detail shows a Presenter switch; the budget is under Fine-tune. |
+| `o12pr.checks` | P1b-R2, P1c (added 2026-12-17) | Less talking and Music only are read under Fine-tune; their expectations stay. |
 | `o12pr.checks` | P2-R1, P2b-R3 | The Presenter row has its level and one off/on control; turning it off leaves the music alone. |
 | `uxq-s.checks` | P15 | The Presenter controls on a saved station are enabled (off/on, Less talking, Music only). |
 | `o10h.checks` | F0-F6 | The Familiarity and Energy choices are read under Fine-tune; their expectations stay. |
@@ -242,6 +243,8 @@ The implementer updates the unit suites and evidence probes they own to the new 
 | `o3.checks` | 6a, 6c-R1, 1g, B, D (two) | "History" reads "Played". |
 | `o3.checks` | 2b, 2e, 2f, 2f (late World answer) | The scope and shelf are named Stations; World radio is under More sources. |
 | `o3.checks` | 4c, 4d, 4e-4s2, 5a-5q, 3a-3f, 5r2-5r5, C (mood groups) | The mood rows, Hold, the fallback list and the end choice are read under Fine-tune; their expectations stay. 4c and 4d add Feel at the top level. |
+| `o3.checks` | 4aa, 5-paging (added 2026-12-17) | The Instrumental only hint is read under Fine-tune; its expectations stay. |
+| `o4.checks` | 3h (added 2026-12-17) | Ambient mode fades the controls over 700 ms; the probe reads the opacity after the fade (opacity 0 stays). |
 | `o4.checks` | 5i-R1, D (two "page recordings" lines) | Bulk Enrich and the layout check are on Advanced. |
 | `o5.checks` | S17e-S17h | Speakers is reached under More sources; what it lists is unchanged. |
 | `o5.checks` | S17i, S17j, S17s, S17k | Bookmarks and ListenBrainz are read on Played. |
@@ -349,3 +352,11 @@ not theirs.
   that is on); A4 into 8 and 9 (an unanswered end); A5 into 10 (both kinds of room, measured against the still).
   O-CALM A1-A5 into 11-15, with the row limit of four controls and the rule for caveats; A6 into 17, kept a metric.
   Added 16 (vocabulary, from D4) and 18 (a guard). Oracles run on main `74ac876`: 23 of 69 pass.
+- 2026-12-17 (acceptance author, revising the shipped oracles on `test/amb` against feat/amb 6e54033): the table
+  above gains rows the independent review found missing (review2 O1, O2): o12pr P1b-R2 and P1c, o3 4aa and
+  5-paging (binding under Fine-tune), o4 3h (wait out the 700 ms fade). Strengthened (O3): next 6l-b requires a
+  layer stored muted to be audible once its off/on control is turned on; it fails until the implementation clears
+  a stored mute (review2 S1). o10h's fixture becomes a library station, since a radio station's page never shows the
+  mood rows (also on main). o6 1l now times every selection it names, the mood choice included. Not revised, as
+  implementation findings: o10c N10 and o11c R1/R2 (review2 B1), o14l (B2). Each revision is recorded in place in the
+  expected list or probe, with the original quoted.

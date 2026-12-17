@@ -1102,6 +1102,29 @@ def s6_mix():
           toggle is not None and off and back and bool(cmds)
           and all(c[0] == 'layer' and c[1].get('layer') == 'music' for c in cmds),
           'off=%s back=%s cmds=%r' % (off, back, cmds))
+    # AMB 2026-12-17 (criterion 13, "the off/on control ... brings it back"; review2 findings O3 and S1): added, not a
+    # replacement. Mute left the window, not the session: a layer stored muted (an earlier version's Mute, a saved room,
+    # or the control tool's `layer muted`) must still be brought back by the one control the row offers. 6l starts from
+    # an unmuted layer, so it cannot see this. The listener turns the switch on (off first when it already reads on).
+    controller.layer({'layer': 'music', 'action': 'muted', 'value': True})
+    settle(1.0)
+    stored_muted = bool(backend.state['music'].get('muted'))
+    toggle = (switches(row_of(window, 'Music')) or [None])[0]
+    shown_on = toggle.get_active() if toggle is not None else None
+    if toggle is not None:
+        if toggle.get_active():
+            toggle.set_active(False)
+            settle(1.0)
+            toggle = (switches(row_of(window, 'Music')) or [toggle])[0]
+        toggle.set_active(True)
+        settle(1.2)
+    audible = backend.state['music']['status'] == 'Playing' and not backend.state['music'].get('muted')
+    check('6l-b a Music layer stored muted is audible again once its off/on control is turned on (no control is left that cannot bring it back)',
+          toggle is not None and stored_muted and audible,
+          'stored_muted=%s switch_read_on=%s after=%r' % (stored_muted, shown_on, backend.state['music']))
+    if backend.state['music'].get('muted'):         # leave the room as the later checks expect it
+        controller.layer({'layer': 'music', 'action': 'muted', 'value': False})
+        settle(.8)
     # Indoor ambience: Window disappears.
     controller.layer({'layer': 'atmosphere', 'action': 'select', 'kind': 'local', 'source_id': indoor['id'],
                       'name': indoor['name'], 'outdoor': False, 'volume': 20})

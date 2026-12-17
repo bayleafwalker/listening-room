@@ -11,6 +11,12 @@ Run inside `scripts/listening-dev.sh shell` under private Xvfb and D-Bus:
     GDK_BACKEND=x11 GDK_DEBUG=no-portals GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1440x1000x24' \
     dbus-run-session python3 tests/probes/listening-o5-acceptance.py --repo WORKTREE --output OUTDIR [--only s3,s4]
 
+Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 11, 12, 15 and 16, plan table rows
+o5 S8/S9 and S17e-S17u): the Mix is Sound, Listen is Music (Ctrl+2), the scopes are All, Stations, Library and Radio
+(read by name, not index), Speakers is reached under "More sources", Bookmarks and ListenBrainz are on the Played
+page (the Played link on Music), and Range is under "Fine-tune…" on the station page. What each check protects is
+unchanged; the replaced lines are quoted where they are made.
+
 Checks named "PARITY" are the criterion 13 oracles. They fail while a capability of the personal-radio contract
 has no path in the window. Checks named "NOTE" print information and never fail.
 """
@@ -738,7 +744,8 @@ def s8_focus():
         goto(window, 'now')
         pump(1.5)
         wake(window)
-        targets = [('Pause the room', 'Pause'), ('Mix', 'Mix'), ('Room volume', 'Room volume'), ('Output', 'Output'), ('Timer', 'Timer'), ('Main menu', 'Menu')]
+        # AMB 2026-12-17 (D4, criterion 16): ORIGINAL target ('Mix', 'Mix'); the control on Now is named Sound.
+        targets = [('Pause the room', 'Pause'), ('Sound', 'Sound'), ('Room volume', 'Room volume'), ('Output', 'Output'), ('Timer', 'Timer'), ('Main menu', 'Menu')]
         for name, label_ in targets:
             widget = one(window, name)
             if widget is None:
@@ -811,7 +818,8 @@ def s9_keys():
     leave_all()
     enter_room('midnight-library')
     window = launch(1200, 800)
-    for accelerator, label_ in (('<Control>1', 'Rooms'), ('<Control>2', 'Listen'), ('<Control>3', 'Now'), ('<Control>f', 'Search'),
+    # AMB 2026-12-17 (D4, criterion 16): ORIGINAL ('<Control>2', 'Listen'); the page Ctrl+2 opens is Music.
+    for accelerator, label_ in (('<Control>1', 'Rooms'), ('<Control>2', 'Music'), ('<Control>3', 'Now'), ('<Control>f', 'Search'),
                                 ('<Control>l', 'Add a link'), ('<Control>v', 'Add a link from the clipboard'), ('<Control>m', 'Mini player'),
                                 ('<Control>comma', 'Preferences'), ('<Control>question', 'Shortcuts')):
         names = window.get_application().get_actions_for_accel(accelerator)
@@ -876,7 +884,8 @@ def s9_keys():
     pump(.5)
     assert_inert('S9h none of those keys started anything', mark, calls)
     # Tab reaches the primary controls on Now, Rooms and the mini layout
-    for page, wanted in (('now', ('Pause the room', 'Mix', 'Room volume')), ('rooms', ())):
+    # AMB 2026-12-17 (D4, criterion 16): ORIGINAL ('now', ('Pause the room', 'Mix', 'Room volume')); Mix is Sound.
+    for page, wanted in (('now', ('Pause the room', 'Sound', 'Room volume')), ('rooms', ())):
         goto(window, page)
         pump(1.0)
         wake(window)
@@ -1150,7 +1159,10 @@ def s17_parity_paths():
         page = window.listen
         mark, calls = len(COMMANDS), len(backend.calls)
         body = lambda: ' | '.join(texts(page.index_body))
-        page.scopes.set_active(3)
+        # AMB 2026-12-17 (D4, criterion 11): ORIGINAL page.scopes.set_active(3), the Library chip by index; the scopes
+        # are now All, Stations, Library, Radio, so Library is chosen by its key.
+        scope_keys = [k for k, _t in page.scope_list]
+        page.scopes.set_active(scope_keys.index('library'))
         pump(.8)
         del requested[:]
         for index, kind, wanted in ((1, 'playlists', 'Playlist Beta'), (2, 'recent', 'Fresh Delta'), (3, 'tracks', 'Track Gamma')):
@@ -1176,8 +1188,11 @@ def s17_parity_paths():
         dict(page.library_entries()[0]['menu'])['Show tracks']()
         pump(1.0)
         check('S17d Show tracks on an album lists its tracks (jellyfin_queue) inertly', 'Track Gamma' in body() and not mutating(mark), repr((body()[:120], mutating(mark))))
-        # Speakers
-        page.more_scopes.set_active(0)
+        # Speakers. AMB 2026-12-17 (D4, criterion 11): ORIGINAL page.more_scopes.set_active(0); Speakers is now chosen
+        # under "More sources" beside the scopes, the way a listener does (open it, then choose Speakers).
+        page.more_sources.emit('clicked')
+        pump(.3)
+        page.source_items['speakers'].emit('clicked')
         pump(1.4)
         record('ma_browse', 'S17e Speakers lists the players and Music Assistant music, and browsing sends nothing',
               'Kitchen' in body() and 'Lounge' in body() and 'Evening Epsilon' in body() and not mutating(mark) and not backend.calls[calls:], repr(body()[:200]))
@@ -1197,13 +1212,27 @@ def s17_parity_paths():
         dict(entry['menu'])["Move Lounge's queue here"]()
         settle(.8)
         check('S17h Move Lounge\'s queue here transfers through Music Assistant', moved == [('l', 'k')], repr(moved))
-        # Remembered: reads stay local until asked
-        page.more_scopes.set_active(1)
+        # Remembered: reads stay local until asked. AMB 2026-12-17 (D4, criterion 15): ORIGINAL
+        #   page.more_scopes.set_active(1)
+        #   check('S17i Remembered shows local bookmarks and has read nothing from ListenBrainz', 'Band — Zeta' in body() ...)
+        # The bookmarks and ListenBrainz are on the Played page, opened by the Played link on Music; S17i-R1 reads
+        # them there with the same expectation (the bookmark shows; nothing was read from ListenBrainz).
+        page.scopes.set_active(scope_keys.index('all'))
+        pump(.6)
+        played_link = [b for b in walk(page.widget) if isinstance(b, Gtk.Button) and not isinstance(b, Gtk.ToggleButton)
+                       and b.get_mapped() and ' '.join(texts(b)) == 'Played']
+        if played_link:
+            click(played_link[0])
         pump(1.2)
-        check('S17i Remembered shows local bookmarks and has read nothing from ListenBrainz', 'Band — Zeta' in body() and not history_calls, repr((body()[:160], history_calls)))
+        body = lambda: ' | '.join(texts(page.marks_body))
+        check('S17i-R1 Played shows the local bookmarks and has read nothing from ListenBrainz',
+              bool(played_link) and page.stack.get_visible_child_name() == 'history' and 'Band — Zeta' in body() and not history_calls,
+              repr((bool(played_link), page.stack.get_visible_child_name(), body()[:160], history_calls)))
         click(button_with_text(page.memory_box, 'ListenBrainz history'))
         pump(1.2)
-        record('lb_history', 'S17j the History button reads ListenBrainz once and shows it', history_calls == [1] and 'Eta — Theta' in body(), repr((history_calls, body()[:160])))
+        # AMB 2026-12-17 (D4, criteria 15 and 16): ORIGINAL name 'S17j the History button reads ListenBrainz once and shows
+        # it'; the button is "ListenBrainz history" on Played (History is Played). Same expectation.
+        record('lb_history', 'S17j-R1 the ListenBrainz history button on Played reads ListenBrainz once and shows it', history_calls == [1] and 'Eta — Theta' in body(), repr((history_calls, body()[:160])))
         # S17s (R-src1, supersedes the recommendations half of S13 "PARITY ListenBrainz"): Recommendations is a real route
         recommend = button_with_text(page.memory_box, 'Recommendations')
         if recommend is not None:
@@ -1227,7 +1256,8 @@ def s17_parity_paths():
         record('audiomuse', 'S17t a Tracks row makes an AudioMuse station: one station.save stores a station with generation kind audiomuse and nothing starts',
                make is not None and [c[0] for c in mutating(mark2)] == ['station.save'] and len(saved) == 1
                and (saved[0].get('generation') or {}).get('kind') == 'audiomuse', repr((sorted(menu), mutating(mark2), saved)))
-        page.scopes.set_active(0)
+        page.show_index()   # AMB: back from Played to Music (ORIGINAL page.scopes.set_active(0) left the Remembered scope)
+        page.scopes.set_active(scope_keys.index('all'))
         pump(.4)
         # station detail: Range and Rename as widgets
         stations = controller.stations()
@@ -1237,8 +1267,18 @@ def s17_parity_paths():
         if stations:
             page.show_station(stations[0])
             pump(.9)
-            check('S17m Station detail shows a Range choice and a Rename button', any('Range' in t for t in texts(page.station_main)) and button_with_text(page.station_main, 'Rename') is not None,
-                  repr(texts(page.station_main)[:20]))
+            # AMB 2026-12-17 (D4, criterion 12): ORIGINAL
+            #   check('S17m Station detail shows a Range choice and a Rename button', any('Range' in t for t in
+            #         texts(page.station_main)) and button_with_text(page.station_main, 'Rename') is not None, ...)
+            # Range is under "Fine-tune…" on the station page; S17m-R1 presses it and requires Range there and Rename.
+            fine = [w for w in walk(page.widget) if isinstance(w, Gtk.ToggleButton) and w.get_mapped()
+                    and ' '.join(texts(w)) == 'Fine-tune…']
+            if fine:
+                fine[0].set_active(True)
+                pump(.8)
+            check('S17m-R1 Station detail shows a Range choice under Fine-tune… and a Rename button',
+                  bool(fine) and any('Range' in t for t in texts(page.station_main)) and button_with_text(page.station_main, 'Rename') is not None,
+                  repr((bool(fine), texts(page.station_main)[:30])))
             # S17u (R-src1, supersedes S13 "PARITY Station range"): the Range control sets stay_close on the stored station
             ranges = [w for w in named(page.station_main, 'Range') if hasattr(w, 'set_active')]
             target, mark3 = stations[0].get('id'), len(COMMANDS)

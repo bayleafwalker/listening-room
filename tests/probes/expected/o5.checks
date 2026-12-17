@@ -128,7 +128,9 @@ S7 420 px mini layout long-chant: every text >= 4.5:1 (2 labels)
 S7 Waybar popover long-chant: every text >= 4.5:1 (@@ labels)
 S7 Rooms hero (last room long-chant): every text >= 4.5:1, the hour line among them (@@ labels)
 S8 Now midnight-library: focus ring on Pause is visible (>=3:1; changed px, perimeter, median)
-S8 Now midnight-library: focus ring on Mix is visible (>=3:1; changed px, perimeter, median)
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists" o5): word swap only (the Mix is Sound). Replaced:
+#   S8 Now midnight-library: focus ring on Mix is visible (>=3:1; changed px, perimeter, median)
+S8 Now midnight-library: focus ring on Sound is visible (>=3:1; changed px, perimeter, median)
 S8 Now midnight-library: focus ring on Room volume is visible (>=3:1; changed px, perimeter, median)
 S8 Now midnight-library: focus ring on Output is visible (>=3:1; changed px, perimeter, median)
 S8 Now midnight-library: focus ring on Timer is visible (>=3:1; changed px, perimeter, median)
@@ -139,7 +141,9 @@ S8 mini midnight-library: focus ring on Timer is visible
 S8 mini midnight-library: focus ring on Room volume is visible
 S8 Rooms midnight-library: focus ring on the Return button is visible
 S8 Now atomic-lounge: focus ring on Pause is visible (>=3:1; changed px, perimeter, median)
-S8 Now atomic-lounge: focus ring on Mix is visible (>=3:1; changed px, perimeter, median)
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists" o5): word swap only (the Mix is Sound). Replaced:
+#   S8 Now atomic-lounge: focus ring on Mix is visible (>=3:1; changed px, perimeter, median)
+S8 Now atomic-lounge: focus ring on Sound is visible (>=3:1; changed px, perimeter, median)
 S8 Now atomic-lounge: focus ring on Room volume is visible (>=3:1; changed px, perimeter, median)
 S8 Now atomic-lounge: focus ring on Output is visible (>=3:1; changed px, perimeter, median)
 S8 Now atomic-lounge: focus ring on Timer is visible (>=3:1; changed px, perimeter, median)
@@ -150,7 +154,9 @@ S8 mini atomic-lounge: focus ring on Timer is visible
 S8 mini atomic-lounge: focus ring on Room volume is visible
 S8 Rooms atomic-lounge: focus ring on the Return button is visible
 S8 Now velvet-circuit: focus ring on Pause is visible (>=3:1; changed px, perimeter, median)
-S8 Now velvet-circuit: focus ring on Mix is visible (>=3:1; changed px, perimeter, median)
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists" o5): word swap only (the Mix is Sound). Replaced:
+#   S8 Now velvet-circuit: focus ring on Mix is visible (>=3:1; changed px, perimeter, median)
+S8 Now velvet-circuit: focus ring on Sound is visible (>=3:1; changed px, perimeter, median)
 S8 Now velvet-circuit: focus ring on Room volume is visible (>=3:1; changed px, perimeter, median)
 S8 Now velvet-circuit: focus ring on Output is visible (>=3:1; changed px, perimeter, median)
 S8 Now velvet-circuit: focus ring on Timer is visible (>=3:1; changed px, perimeter, median)
@@ -161,7 +167,9 @@ S8 mini velvet-circuit: focus ring on Timer is visible
 S8 mini velvet-circuit: focus ring on Room volume is visible
 S8 Rooms velvet-circuit: focus ring on the Return button is visible
 S9a <Control>1 (Rooms) is bound to a window action or shortcut
-S9a <Control>2 (Listen) is bound to a window action or shortcut
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists" o5): word swap only (Ctrl+2 opens Music). Replaced:
+#   S9a <Control>2 (Listen) is bound to a window action or shortcut
+S9a <Control>2 (Music) is bound to a window action or shortcut
 S9a <Control>3 (Now) is bound to a window action or shortcut
 S9a <Control>f (Search) is bound to a window action or shortcut
 S9a <Control>l (Add a link) is bound to a window action or shortcut
@@ -202,7 +210,9 @@ S9e Ctrl+F puts focus in the search entry
 S9f Ctrl+L opens the Add a link dialog
 S9g Ctrl+V outside an entry with a link on the clipboard opens the link sheet
 S9h none of those keys started anything
-S9i Tab on now reaches its controls ('Pause the room', 'Mix', 'Room volume')
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists" o5): word swap only. Replaced:
+#   S9i Tab on now reaches its controls ('Pause the room', 'Mix', 'Room volume')
+S9i Tab on now reaches its controls ('Pause the room', 'Sound', 'Room volume')
 S9i Tab on rooms reaches its controls ()
 S10 1200x800 rooms: no clipped control and no sideways scroll
 S10 1200x800 rooms: minimum width 360 fits
@@ -249,6 +259,8 @@ S16d Other players uses none of the retired words
 S16e the narrow layout uses none of the retired words
 S16f Now on a plain library queue shows Next track but not More/Less like this (no generated station has played)
 S16g Next track is keyboard focusable
+# Revision 2026-12-17 (AMB, D4; criterion 11): S17a-S17d unchanged; the probe chooses the Library scope by name (was
+# index 3, now Radio). S17e-S17h unchanged; Speakers is chosen under "More sources" (was more_scopes index 0).
 S17a Library kind playlists: the toggle reaches browse_jellyfin with that kind and the rows show on screen
 S17a Library kind recent: the toggle reaches browse_jellyfin with that kind and the rows show on screen
 S17a Library kind tracks: the toggle reaches browse_jellyfin with that kind and the rows show on screen
@@ -259,13 +271,19 @@ S17e Speakers lists the players and Music Assistant music, and browsing sends no
 S17f a "Play on Kitchen" button is on screen
 S17g clicking it sends one online command naming the chosen speaker and the uri
 S17h Move Lounge's queue here transfers through Music Assistant
-S17i Remembered shows local bookmarks and has read nothing from ListenBrainz
-S17j the History button reads ListenBrainz once and shows it
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 15 and 16; plan table "Expected lists" o5): the bookmarks and ListenBrainz are read on the Played page, opened by the Played link on Music (was the
+# Remembered scope); S17s and S17k are read there too, unchanged. Same expectations. Replaced:
+#   S17i Remembered shows local bookmarks and has read nothing from ListenBrainz
+#   S17j the History button reads ListenBrainz once and shows it
+S17i-R1 Played shows the local bookmarks and has read nothing from ListenBrainz
+S17j-R1 the ListenBrainz history button on Played reads ListenBrainz once and shows it
 S17s the Recommendations button reads ListenBrainz recommendations once and lists them
 S17k Remember playing stores the note locally
 S17l none of this started playback
 S17t a Tracks row makes an AudioMuse station: one station.save stores a station with generation kind audiomuse and nothing starts
-S17m Station detail shows a Range choice and a Rename button
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 12; plan table "Expected lists" o5): Range is under "Fine-tune…" (pressed first); S17u unchanged. Replaced:
+#   S17m Station detail shows a Range choice and a Rename button
+S17m-R1 Station detail shows a Range choice under Fine-tune… and a Rename button
 S17u choosing Range: Explore in Station detail stores stay_close Explore on that station and starts nothing
 S17n the Twitch page has a Review my follows button
 S17o nothing was read from Twitch before the button was pressed

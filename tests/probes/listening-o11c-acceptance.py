@@ -1128,7 +1128,10 @@ def connecting_view(window):
     mix = mix_widget(window)
     progress = [w for w in env.widgets(mix) if w.get_mapped() and type(w).__name__ in PROGRESS]
     cancel = [w for w in mapped_buttons(mix, r'^cancel$')]
-    closing = re.compile(r'close mix|close', re.I)
+    # AMB 2026-12-17 (decision D4, docs/plans/listening-room-amb.md criterion 16): the sheet's close is named
+    # "Close Sound". ORIGINAL: closing = re.compile(r'close mix|close', re.I). Binding only; K3 still allows only the
+    # sheet's own close beside Cancel.
+    closing = re.compile(r'close sound|close mix|close', re.I)
     others = []
     for w in env.widgets(mix):
         if not w.get_mapped() or in_popover(w) or w in cancel:

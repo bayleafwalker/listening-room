@@ -1122,6 +1122,12 @@ def s2_sound_scene():
     check('3h with keep_controls off, Now fades (fades() true)', window.fades() is True)
     next_window.IDLE_MS = 800
     window.fade_out()
+    # Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 7, ambient mode): the controls
+    # now leave over next_window.AMBIENT_FADE_MS (700 ms) instead of at once. ORIGINAL read the opacity synchronously:
+    #   window.fade_out()
+    #   check('3h Now controls fade when keep_controls is off', window.controls.get_opacity() == 0)
+    # The expectation (fully faded, opacity 0) is unchanged; the probe waits out the fade first (review2 finding O1).
+    pump(next_window.AMBIENT_FADE_MS / 1000 + .5)
     check('3h Now controls fade when keep_controls is off', window.controls.get_opacity() == 0)
     wake(window); window.kick_idle(); pump(.2)
     controller.apply_settings({'keep_controls': True}); settle(.8)

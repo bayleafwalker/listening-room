@@ -14,7 +14,11 @@
 1i the room is really entered (controller active)
 1j double-click on the room you are already in sends no enter and shows Now
 1k Enter on a card enters exactly once
-1l every selection (scope chips, Mix, station, mood) updates within 100 ms: {'scope:all': @@, 'scope:stations': @@, 'scope:radio': @@, 'scope:library': @@, 'scope:channels': @@, 'scope:world': @@, 'scope:youtube': @@, 'open Mix': @@, 'open a station': @@}
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 11, 12 and 16; plan table o6): the timed scopes are All, Stations, Library, Radio and the three under More sources; "open Mix" is
+# "open Sound"; the mood choice is made under Fine-tune…. Stronger than before: every named selection must be timed
+# (ORIGINAL passed on len(measured) >= 8, and its mood lookup never matched a group, so the mood was never timed). Replaced:
+#   1l every selection (scope chips, Mix, station, mood) updates within 100 ms: {'scope:all': @@, 'scope:stations': @@, 'scope:radio': @@, 'scope:library': @@, 'scope:channels': @@, 'scope:world': @@, 'scope:youtube': @@, 'open Mix': @@, 'open a station': @@}
+1l every selection (scopes, More sources, Sound, station, mood) updates within 100 ms: {'scope:all': @@, 'scope:stations': @@, 'scope:library': @@, 'scope:radio': @@, 'scope:youtube': @@, 'scope:channels': @@, 'scope:world': @@, 'open Sound': @@, 'open a station': @@, 'mood choice': @@}
 1m the GTK thread was never held for more than 120 ms during those selections (worst @@ ms)
 1n no blocking file/network/decode call from application code on the GTK thread while selecting
 1o no controller request was made synchronously on the GTK thread during the whole scenario
@@ -27,22 +31,38 @@
 2g opening Twitch setup sent no command
 3a Ambience has a plain Change… button (like Music), not a menu
 3b Music and Ambience use the same kind of change control
-3c Change… opens Listen with an ambience-mode title naming the room
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   3c Change… opens Listen with an ambience-mode title naming the room
+3c Change… opens Music with an ambience-mode title naming the room
 3d the ambience scopes include sounds, radio, live channels, YouTube and the library
 3e Sounds is the first scope and lists offline sounds with Play as ambience as the primary action
 3f nothing was sent by opening ambience mode
 3g a sound: one ambience command, replacing only the ambience layer
-3h a sound: returns to the Mix over Now
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   3h a sound: returns to the Mix over Now
+3h a sound: returns to Sound over Now
 3g a radio: one ambience command, replacing only the ambience layer
-3h a radio: returns to the Mix over Now
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   3h a radio: returns to the Mix over Now
+3h a radio: returns to Sound over Now
 3g a library item: one ambience command, replacing only the ambience layer
-3h a library item: returns to the Mix over Now
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   3h a library item: returns to the Mix over Now
+3h a library item: returns to Sound over Now
 3g a YouTube result: one ambience command, replacing only the ambience layer
-3h a YouTube result: returns to the Mix over Now
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   3h a YouTube result: returns to the Mix over Now
+3h a YouTube result: returns to Sound over Now
 3g a live channel: one ambience command, replacing only the ambience layer
-3h a live channel: returns to the Mix over Now
-3i Cancel returns to the Mix and sends nothing
-3j the Music change path still opens Listen with Tune in (not ambience mode)
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   3h a live channel: returns to the Mix over Now
+3h a live channel: returns to Sound over Now
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   3i Cancel returns to the Mix and sends nothing
+3i Cancel returns to Sound and sends nothing
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   3j the Music change path still opens Listen with Tune in (not ambience mode)
+3j the Music change path still opens Music with Tune in (not ambience mode)
 3k a failing ambience choice keeps the old ambience and shows no raw error
 4a New station opens a form with a name, a start and moods
 4b Create is off before anything is chosen
@@ -53,7 +73,9 @@
 4g filling the form sent nothing
 4h Create sends one station.save with the name, the stream and the mood; it is stored
 4i saving did not start playback
-4j it appears under Your stations
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 11; plan table o6): "appears under Stations" (the scope is named Stations). Replaced:
+#   4j it appears under Your stations
+4j it appears under Stations
 4k the station page has a Tune in
 4l Tune in sends one station.start for it and the room is playing
 4m Rename saves through station.save and the old name is gone
@@ -67,34 +89,48 @@
 4v choosing a radio result fills the name and sends nothing
 4w a radio seed does not offer the AudioMuse mix
 4x the saved station from a radio result (Ambient Drift) has a usable source
-4y ... and the radio-seeded station appears under Your stations
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 11; plan table o6): "appears under Stations". Replaced:
+#   4y ... and the radio-seeded station appears under Your stations
+4y ... and the radio-seeded station appears under Stations
 4z ... and tunes in (one start; room active unless it needs the AudioMuse service)
 4v choosing a library result fills the name and sends nothing
 4w an album/playlist seed is created
 4x the saved station from a library result (Night collection) has a usable source
-4y ... and the library-seeded station appears under Your stations
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 11; plan table o6): "appears under Stations". Replaced:
+#   4y ... and the library-seeded station appears under Your stations
+4y ... and the library-seeded station appears under Stations
 4z ... and tunes in (one start; room active unless it needs the AudioMuse service)
 4v choosing a library result fills the name and sends nothing
 4w a library track offers the AudioMuse mix
 4x the saved station from a library result (Nocturne in C) has a usable source and the AudioMuse mix
-4y ... and the library-seeded station appears under Your stations
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 11; plan table o6): "appears under Stations". Replaced:
+#   4y ... and the library-seeded station appears under Your stations
+4y ... and the library-seeded station appears under Stations
 4z ... and tunes in (one start; room active unless it needs the AudioMuse service)
 4v choosing a library result fills the name and sends nothing
 4w an album/playlist seed is created
 4x the saved station from a library result (Evening wind-down) has a usable source
-4y ... and the library-seeded station appears under Your stations
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 11; plan table o6): "appears under Stations". Replaced:
+#   4y ... and the library-seeded station appears under Your stations
+4y ... and the library-seeded station appears under Stations
 4z ... and tunes in (one start; room active unless it needs the AudioMuse service)
 4v choosing a channels result fills the name and sends nothing
 4w a channels seed does not offer the AudioMuse mix
 4x the saved station from a channels result (lofigirl) has a usable source
-4y ... and the channels-seeded station appears under Your stations
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 11; plan table o6): "appears under Stations". Replaced:
+#   4y ... and the channels-seeded station appears under Your stations
+4y ... and the channels-seeded station appears under Stations
 4z ... and tunes in (one start; room active unless it needs the AudioMuse service)
 4v choosing a youtube result fills the name and sends nothing
 4w a youtube seed does not offer the AudioMuse mix
 4x the saved station from a youtube result (lofi result 0) has a usable source
-4y ... and the youtube-seeded station appears under Your stations
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 11; plan table o6): "appears under Stations". Replaced:
+#   4y ... and the youtube-seeded station appears under Your stations
+4y ... and the youtube-seeded station appears under Stations
 4z ... and tunes in (one start; room active unless it needs the AudioMuse service)
-5a with no account and no channels, Listen says "Set up Twitch to see live channels"
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   5a with no account and no channels, Listen says "Set up Twitch to see live channels"
+5a with no account and no channels, Music says "Set up Twitch to see live channels"
 5b the Live channels scope shows the setup entry and no false "No live channels" claim
 5c the entry opens Preferences on the Twitch connection
 5d ... and starts nothing
@@ -149,11 +185,21 @@
 8f choosing an ambience gives feedback: a toast naming it, with Undo
 8g the pressed control is off while its command runs, and exactly one command was sent
 8h the ambience layer now has a source
-8i Undo returns to no ambience and the Mix shows "No ambience" again
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table o6): word swap only (Listen is Music, the Mix is Sound); what the check protects is unchanged. Replaced:
+#   8i Undo returns to no ambience and the Mix shows "No ambience" again
+8i Undo returns to no ambience and Sound shows "No ambience" again
 8j Undo after replacing a local ambience restores the same source
 8j Undo after replacing a radio ambience restores the same source
-8k no healthy layer offers Try again; each offers Stop
-8l after the music layer fails only its menu offers Try again
-8l after the picture layer fails only its menu offers Try again
-8l after the atmosphere layer fails only its menu offers Try again
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13; plan table o6): no healthy layer offers Try again, and none offers Stop; each row has its off/on control instead. Replaced:
+#   8k no healthy layer offers Try again; each offers Stop
+8k no healthy layer offers Try again or Stop; each shows its off/on control
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13; plan table o6): a failed layer offers Try again where the row shows it (on the row or in its one "more"). Replaced:
+#   8l after the music layer fails only its menu offers Try again
+8l after the music layer fails only its row offers Try again
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13; plan table o6): a failed layer offers Try again where the row shows it (on the row or in its one "more"). Replaced:
+#   8l after the picture layer fails only its menu offers Try again
+8l after the picture layer fails only its row offers Try again
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13; plan table o6): a failed layer offers Try again where the row shows it (on the row or in its one "more"). Replaced:
+#   8l after the atmosphere layer fails only its menu offers Try again
+8l after the atmosphere layer fails only its row offers Try again
 8m once the layers recover, Try again is gone again

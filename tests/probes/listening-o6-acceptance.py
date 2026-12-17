@@ -661,9 +661,15 @@ def s1b_other_selection_speed():
         if fine:        # AMB: the moods are under Fine-tune…
             fine[0].set_active(True)
             pump(.8)
-        groups = [g for g in toggles(page.widget) if g.get_mapped() and g.get_n_toggles() >= 2 and 'Low' in toggle_names(g)]
+        # AMB 2026-12-17: the toggles carry labels, not names, so the ORIGINAL filter ('Low' in toggle_names(g)) never
+        # found a group and 'mood choice' was never timed (main passed on len(measured) >= 8). 1l now requires every
+        # selection, so the probe finds the Energy row (Calm / Any / Lively, under Fine-tune…) by its labels.
+        def toggle_labels(g):
+            return [g.get_toggle(i).get_label() for i in range(g.get_n_toggles())]
+        groups = [g for g in toggles(page.widget) if g.get_mapped() and toggle_labels(g) == ['Calm', 'Any', 'Lively']]
         if groups:
-            timed('mood choice', lambda: groups[0].set_active(toggle_names(groups[0]).index('Low')), lambda: groups[0].get_active() == toggle_names(groups[0]).index('Low'))
+            target = 2 if groups[0].get_active() == 0 else 0
+            timed('mood choice', lambda: groups[0].set_active(target), lambda: groups[0].get_active() == target)
             pump(.8)
     NUMBERS['selection_ms'] = measured
     slow = {k: v for k, v in measured.items() if v > 100}

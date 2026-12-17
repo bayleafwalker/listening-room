@@ -11,6 +11,13 @@ the station page under "Fine-tune…". The probe now presses the control named "
 reads a mood row only while it is mapped (before, it read the toggle groups whether or not they were on screen, so the
 unrevised probe passed 14 of 14 on feat/amb 6e54033 without the rows being shown). No expectation of F0-F6 changed.
 Added: P1 (the rows are shown after Fine-tune and not before) and F6b (Feel shows the stored Energy).
+
+Revision 2026-12-17 (same decision and criterion): the fixture station is a library station. ORIGINAL
+    base = copy.deepcopy(o6_env.RADIO_STATION)
+A radio station's page hides the mood card (next_station.programmable: moods need a library source; the same on main
+74ac876), so the rows the checks read were never shown to a listener on that fixture, and the 2026-12-15 premise P1
+failed on it with the revealer open and the window mapped. The station keeps the radio fixture's fields and takes a
+Jellyfin album as its source, where a listener does see the rows. No expectation changed.
 """
 import copy
 import json
@@ -54,7 +61,10 @@ def fine_tune(env, window):
                 else:
                     widget.emit('clicked')
                 break
-        env.pump(.8)
+        for _ in range(10):         # the rows slide in (a revealer): wait for them, up to 3 s
+            env.pump(.3)
+            if all(group.get_mapped() for group in groups):
+                break
     return all(group.get_mapped() for group in groups)
 
 
@@ -86,6 +96,8 @@ def station_named(env, name):
 
 def run(env):
     base = copy.deepcopy(o6_env.RADIO_STATION)
+    base['sources'] = [{'reference': {'provider': 'jellyfin', 'id': 'album-neoclassical', 'type': 'MusicAlbum',
+                                      'name': 'Neoclassical collection', 'genres': ['Neoclassical']}}]
     base['preferences'] = {}
     window = env.launch(page='listen')
     env.service.execute('station.save', {'station': dict(base, name='Premise station')})
@@ -94,7 +106,7 @@ def run(env):
     before = [key for key, group in window.listen.mood_groups.items() if group.get_mapped()]
     after = fine_tune(env, window)
     check('P1 the mood rows are on the station page after "Fine-tune…" is pressed, and not before (probe premise; AMB criterion 12)',
-          not before and after, (before, after))
+          not before and after, (before, after, window.listen.fine_tune.get_reveal_child()))
     check('F0 the Familiarity row offers Familiar, A mix and Discover (the labels are unchanged)',
           labels_of(window, 'familiarity') == ['Familiar', 'A mix', 'Discover'], labels_of(window, 'familiarity'))
 

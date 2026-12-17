@@ -8,16 +8,23 @@
 1f launch while a room is active opens Now
 1g launch into active room sends no mutating command
 1h Return hero starts exactly the existing return, then Now
-2a browsing, Mix, popovers, menu and collapsing Now send no playback command
-2b browsing with no active room (Rooms/Listen/Now shortcut, popovers) sends nothing
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   2a browsing, Mix, popovers, menu and collapsing Now send no playback command
+#   2b browsing with no active room (Rooms/Listen/Now shortcut, popovers) sends nothing
+2a browsing, Sound, popovers, menu and collapsing Now send no playback command
+2b browsing with no active room (Rooms/Music/Now shortcut, popovers) sends nothing
 2c browsing with no active room leaves it idle
 3a Now (live radio) offers exactly the allowed controls
 3b Next track is hidden (not merely disabled) on live radio
 3c source chip present (Live radio)
 3d room name shown in a serif face
-3e Mix control carries a layer summary
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   3e Mix control carries a layer summary
+3e Sound control carries a layer summary
 3f now-playing line visible
-3g Now is full-bleed art: nothing from Mix shown at rest
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   3g Now is full-bleed art: nothing from Mix shown at rest
+3g Now is full-bleed art: nothing from Sound shown at rest
 3h Now (library queue) offers the allowed controls including Next track
 3i Next track is sensitive on a skippable library queue
 3j source chip says Library
@@ -26,15 +33,23 @@
 4b Timer popover: no forbidden vocabulary
 4b Output popover: no forbidden vocabulary
 4b Main menu popover: no forbidden vocabulary
-4c Mix open: no forbidden vocabulary
-4d Mix and Now use Music / Ambience / Scene
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   4c Mix open: no forbidden vocabulary
+#   4d Mix and Now use Music / Ambience / Scene
+4c Sound open: no forbidden vocabulary
+4d Sound and Now use Music / Ambience / Scene
 4e "Workspace 9" appears only as a Scene placement value
-4f Mix row menu 'Music options': no forbidden vocabulary
-4f Mix row menu 'Ambience options': no forbidden vocabulary
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13 and 16; plan table "Expected lists"): a row has at most one "more", named "More for <layer>"; the Music row has none, so its instance is gone (its
+# controls are still read by 4c). The Change… instance also lists the three XMAS rooms added on main. Replaced:
+#   4f Mix row menu 'Music options': no forbidden vocabulary
+#   4f Mix row menu 'Ambience options': no forbidden vocabulary
+#   4f Mix row menu 'Change… Northern lake Moonlit lake Current Midnight Library Night Drive Northern Quiet Velvet Circuit After Hours Atomic Lounge Finnish Discoveries Wizarding Valley Long chant ritual': no forbidden vocabulary
+#   4f Mix row menu 'Scene options': no forbidden vocabulary
+4f Sound row menu 'More for ambience': no forbidden vocabulary
+4f Sound row menu 'Change… Northern lake Moonlit lake Current Midnight Library Night Drive Northern Quiet Velvet Circuit After Hours Atomic Lounge Finnish Discoveries Wizarding Valley Advent Window Jouluaatto Blue Hour Long chant ritual': no forbidden vocabulary
+4f Sound row menu 'More for scene': no forbidden vocabulary
 # O11-SHELL phase 2 (acceptance author): the 4f instance for the Scene Change… popover embeds the popover's text in its name;
 # the thumbnail grid shows scene names without "· offline room" and marks the current one, so the same check now has this name.
-4f Mix row menu 'Change… Northern lake Moonlit lake Current Midnight Library Night Drive Northern Quiet Velvet Circuit After Hours Atomic Lounge Finnish Discoveries Wizarding Valley Long chant ritual': no forbidden vocabulary
-4f Mix row menu 'Scene options': no forbidden vocabulary
 5a Pause sends the existing quiet (no minutes), nothing else
 5b Pause quiets the layers (music Paused, not stopped)
 5c the control becomes "Play the room"
@@ -43,21 +58,42 @@
 5f Main menu offers "Leave room"
 5g Leave room sends the existing leave (fade-and-stop), not a bare stop
 5h room is stopped after the leave fade and the window returns to browsing
-6a Mix has rows Music, Ambience, Scene
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   6a Mix has rows Music, Ambience, Scene
+6a Sound has rows Music, Ambience, Scene
 6b each row names its source and a state
-6c Music has level and mute
-6d Ambience (outdoor sound) has level, mute and Window, and a plain Change… that opens Listen in ambience mode
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13; plan table "Expected lists"): Music and Ambience have a level and one off/on control; no mute. Window and Change… are kept. Replaced:
+#   6c Music has level and mute
+#   6d Ambience (outdoor sound) has level, mute and Window, and a plain Change… that opens Listen in ambience mode
+6c Music has a level and one off/on control, and no mute
+6d Ambience (outdoor sound) has level, one off/on control, Window and no mute, and a plain Change… that opens Music in ambience mode
 6e Music row has no Window control
-6f Scene has placement (Workspace 9 / Here), Moving picture, a close control and no level/mute
-6j opening Mix and row menus sends no playback command
-6g Music row menu: Stop always; Try again only after a failure; no Next track on live radio
-6h Ambience row menu: Stop always; Try again only after a failure
-6i Scene row menu: Stop always; Try again only after a failure
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13; plan table "Expected lists"): Scene has one off/on control and no level; placement and Moving picture are behind "more". Replaced:
+#   6f Scene has placement (Workspace 9 / Here), Moving picture, a close control and no level/mute
+6f Scene has one off/on control and no level/mute; placement (Workspace 9 / Here) and Moving picture are behind its "more"
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13 and 16; plan table "Expected lists"): opening Sound and a row's "more" sends no playback command (unchanged intent). Replaced:
+#   6j opening Mix and row menus sends no playback command
+6j opening Sound and row menus sends no playback command
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13; plan table "Expected lists"): a row has at most one "more" and offers no Stop; Try again still shows only after a real failure. Replaced:
+#   6g Music row menu: Stop always; Try again only after a failure; no Next track on live radio
+#   6h Ambience row menu: Stop always; Try again only after a failure
+#   6i Scene row menu: Stop always; Try again only after a failure
+6g Music row and its one menu: no Stop; Try again only after a failure; no Next track on live radio
+6h Ambience row and its one menu: no Stop; Try again only after a failure
+6i Scene row and its one menu: no Stop; Try again only after a failure
 6k Music level slider sends a layer volume command that persists (35)
-6l Music mute sends a layer command and the layer is muted
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 13; plan table "Expected lists"): the off/on control replaces mute; it sends a layer command and only that layer changes. Replaced:
+#   6l Music mute sends a layer command and the layer is muted
+6l the Music off/on control sends layer commands for music only: the music alone goes silent, and comes back
+# Added 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criterion 13; review2 findings O3, S1): a layer
+# stored muted (earlier Mute, a saved room, the control tool) is brought back by the off/on control. Strengthens 6l;
+# expected to fail until the implementation clears a stored mute when the layer is turned on.
+6l-b a Music layer stored muted is audible again once its off/on control is turned on (no control is left that cannot bring it back)
 6m Ambience shows Window only for outdoor sounds (indoor sound hides it)
 6n Scene can be closed (one layer command, picture stops, others play)
-6o Mix offers "Save as my room…"
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   6o Mix offers "Save as my room…"
+6o Sound offers "Save as my room…"
 6p Save dialog opens with the room name prefilled
 6q Save goes through the existing save command and stores the room
 7a exactly one banner: one Try again and one Choose another
@@ -65,9 +101,13 @@
 7c banner vocabulary is clean
 7d other layers keep playing
 7e Try again re-runs only the failing layer (one picture/layer command; only start_picture runs)
-7f Mix button carries a marker only while a layer failed (widget tree differs failed vs healthy)
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   7f Mix button carries a marker only while a layer failed (widget tree differs failed vs healthy)
+7f Sound button carries a marker only while a layer failed (widget tree differs failed vs healthy)
 7g banner clears once the layer starts
-7h Choose another opens a chooser (popover, Mix or dialog) without changing playback
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   7h Choose another opens a chooser (popover, Mix or dialog) without changing playback
+7h Choose another opens a chooser (popover, Sound or dialog) without changing playback
 7i music failure banner names Music
 8a the window sets room volume through the controller (room_volume command, value 50)
 8b room volume scales Music and Ambience, keeping their ratio
@@ -101,17 +141,23 @@
 10b reduced motion: no playing video/media stream anywhere
 10c reduced motion: no video widget or media paintable in the tree
 10d reduced motion: still art is shown behind Now (non-flat pixels above the scrim; stdev 23.7 >= 8)
-10e reduced motion: switching Rooms/Listen/Now runs no animated Gtk.Stack transition
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   10e reduced motion: switching Rooms/Listen/Now runs no animated Gtk.Stack transition
+10e reduced motion: switching Rooms/Music/Now runs no animated Gtk.Stack transition
 11a Space pauses the room (quiet)
 11b Space again resumes the room
 11c Down lowers and Up raises room volume in Now
-11d Esc closes Mix and stays in Now
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   11d Esc closes Mix and stays in Now
+11d Esc closes Sound and stays in Now
 11f Esc from Now returns to browsing
 11g Ctrl+3 opens Now, Ctrl+2/Ctrl+1 leave it (accelerators registered)
 11h Ctrl+1/Ctrl+2 reach browsing pages
 11i each required control exists exactly once under its exact accessible name (Pause state)
 11j "Play the room" appears when paused
-11k every icon-only control has an explicit accessible name (Now, Mix, Rooms, Listen)
+# Revision 2026-12-17 (AMB, decision D4; docs/plans/listening-room-amb.md criteria 16; plan table "Expected lists"): word swap only (the Mix is Sound, Listen is Music); what the check protects is unchanged. Replaced:
+#   11k every icon-only control has an explicit accessible name (Now, Mix, Rooms, Listen)
+11k every icon-only control has an explicit accessible name (Now, Sound, Rooms, Music)
 11l keyboard focus ring is visible over art (>=40 clearly changed pixels around the focused control)
 12 layout at 1200x800: no control clipped or off-window, no horizontal scroll
 12 layout at 800x700: no control clipped or off-window, no horizontal scroll
