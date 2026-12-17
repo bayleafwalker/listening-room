@@ -25,7 +25,7 @@ from next_async import error_text, run_async
 
 CLAIM_SECONDS = 2             # how often the service is asked whether the code was approved (at most twice a second,
                               # at least every 5 s: PH criterion 13)
-NOT_PAIRED = 'Not connected yet. Enter the address of your Listening Room service, then pair.'
+NOT_PAIRED = 'Not connected yet. Enter the address of the Listening Room service, then pair.'
 BY_HAND = ('Connected to %s by a set-up made outside this app. Continue on phone uses it; it is changed where it was '
            'made. Pairing here takes its place.')
 
@@ -34,7 +34,7 @@ class PairingGroup:
     def __init__(self, dialog):
         self.dialog = dialog
         self.group = Adw.PreferencesGroup(title='Play on your phone', description=(
-            'Connect this desktop to your Listening Room service once. After that, Continue on phone sends what '
+            'Connect this desktop to the Listening Room service once. After that, Continue on phone sends what '
             'plays to a page on the phone, with the room\'s name and picture.'))
         self.state = Adw.ActionRow(title='This desktop', subtitle=NOT_PAIRED, activatable=False)
         self.state.set_subtitle_lines(0)

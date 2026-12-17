@@ -797,7 +797,7 @@ def pair_address(text):
     in words when a token could not safely travel there; nothing is sent."""
     value = (text or '').strip()
     if not value:
-        raise ValueError('Enter the address of your Listening Room service first.')
+        raise ValueError('Enter the address of the Listening Room service first.')
     if '://' not in value:
         value = 'https://' + value
     try:
