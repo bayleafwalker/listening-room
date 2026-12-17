@@ -316,7 +316,7 @@ request, and adding a name again replaces its token.
   taste on a desktop the token names).
 - A *desktop token* names one desktop session and only opens its desktop link
   (hands a station over for Continue on phone, and reads, skips and stops that
-  one handoff).
+  one handoff). The app gets one by pairing (below), with no file to write.
 - A *listener token* only plays station streams; see below.
 
 ```sh
@@ -347,18 +347,43 @@ relays each JSON-RPC line to the service with the token:
   "--token-file", "/home/me/.config/listening-room/claude-desktop.token"]}}}
 ```
 
+**Pair a desktop.** In the app, open *Preferences > Phone and desktop > Play on
+your phone*, enter the service's address (`https://listening.example.lan`) and
+press *Pair*. The app shows a code. On the service, list what waits and approve
+that code:
+
+```sh
+listening-mcp pair list --state DIR
+listening-mcp pair approve ABCD-2345 --state DIR      # add --session NAME to choose the session's name
+```
+
+Within a few seconds Preferences says the desktop is paired, and *Continue on
+phone*, Play here links and the desktop link work. Asking for a pairing grants
+nothing: only `pair approve`, run by whoever can write the state directory,
+does, and no request over the network can. The desktop then fetches its
+desktop token once and keeps it in a 0600 file next to `desktop-link.json`,
+which pairing writes for you. A code works for ten minutes, and at most 16 wait
+at once. By default the desktop gets a session of its own, named after the
+computer; give `--session NAME` when your clients already target
+`desktop:NAME`. *Unpair* in Preferences revokes the token (`DELETE
+/desktop/pair`) and removes it from the desktop; `token revoke` on the service
+does the first half. Until a desktop is paired, *Continue on phone* offers *Set
+up phone*, which opens that page.
+
 **The desktop link** lets `play` and `transport` reach your session. It is an
 outbound WebSocket from your desktop to the service, so nothing new listens on
 your machine; it answers only play, transport, status and the four history
 requests below, and sends a short status (room and layer states), never a
-YouTube or Twitch locator, a setting or a credential. Put the desktop token in a 0600 file and the service in
+YouTube or Twitch locator, a setting or a credential. Pairing sets it up. To
+set it up by hand instead, put the desktop token in a 0600 file and the service in
 `~/.config/listening-room/desktop-link.json`:
 
 ```json
 {"service": "https://listening.example.lan", "token_file": "~/.config/listening-room/desktop-link.token"}
 ```
 
-Then run `listening-desktop-link` as a user unit; the package ships
+Then run `listening-desktop-link` as a user unit (started before the desktop
+is paired, it waits for the pairing and follows it); the package ships
 `share/systemd/user/listening-desktop-link.service`, or in Home Manager:
 
 ```nix
@@ -404,12 +429,29 @@ desktop); otherwise both variants are music.
 button. Library music goes to the service: a station with its generation, the
 playing track and its position, or, for music started from Listen without a
 station, a generated station of what plays (the album, playlist or track; nothing
-is saved on the desktop). The dialog shows a link, as text and as a QR code, for
-Full or Music only. Open it on the phone: the stream starts there at the place
-the room had reached. Several phones may open the same link; they hear one
-programme. Public radio goes by its own public address instead (text and QR code;
-no service, no token); YouTube, Twitch and private streams stay on this machine,
-and the dialog says why before anything is attempted.
+is saved on the desktop). The phone opens a page: the room's name and its
+still, the station, the track, how many listen, a play button, and the choice
+between the presenter and music only. The stream starts there at the place the
+room had reached. Several phones may open the same link; they hear one
+programme.
+
+The link reaches the phone by KDE Connect or by QR code. When a phone paired
+with KDE Connect is reachable, the app shares the link to it and says so (with
+several, you pick one); otherwise, or when the share fails, the dialog says why
+and shows the link as text and as a QR code to scan. KDE Connect is only asked
+which phones are reachable and to share the link. Public radio goes by its own
+public address instead, shared the same way (no service, no token); YouTube,
+Twitch and private streams stay on this machine, and the dialog says why before
+anything is attempted. An older service without the page answers the stream
+link, for Full or Music only, as before.
+
+The page is `BASE/stream/handoff-<session>/?token=…`, with `state.json` and
+the room's still beside it. They take the same listener token as the streams
+and nothing else, and that token can read them and change nothing: Next and
+Stop stay on the desktop. The desktop sends the room's name with the handoff
+and a still picture of its scene after it (`PUT /desktop/handoff/still`, JPEG
+or PNG, at most 1 MiB), nothing else of the room, and both are gone when the
+handoff ends.
 
 A handoff is a move: the desktop's music pauses, while the room, its scene and
 its ambience stay. *Also keep playing here* in the dialog keeps it playing too.

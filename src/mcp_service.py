@@ -9,6 +9,8 @@ station streams.
                                                --listener [--station ID]...)
     mcp_service.py token revoke NAME --state DIR
     mcp_service.py token list --state DIR
+    mcp_service.py pair list --state DIR
+    mcp_service.py pair approve CODE --state DIR [--session NAME]
     mcp_service.py identity add NAME --state DIR --resource RESOURCE --subject SUB --grants LIST [--target T]...
     mcp_service.py identity revoke NAME --state DIR
     mcp_service.py identity list --state DIR
@@ -36,6 +38,17 @@ and POST /desktop/handoff/next moves every listener of it to the next track; bot
 token's own session only, with the token in the header only. A handoff station with `generation: audiomuse` goes on
 with similar music when its tracks run out (station_stream.Similar: AUDIOMUSE_URL, optional AUDIOMUSE_TOKEN).
 
+A desktop is paired without a token file written by hand (docs/plans/listening-room-ph.md): POST /desktop/pair
+(reach rules, no token) answers a code to read and a secret; `pair approve CODE`, run on the state directory,
+approves it, and no request does; POST /desktop/pair/claim with the secret then answers the desktop token, once.
+POST /desktop/pair/cancel with the secret forgets a pairing the desktop gave up. DELETE /desktop/pair revokes the
+desktop token that asks. Asking grants nothing, and neither the secret nor the token is kept (a digest of each is)
+or logged.
+
+A phone opens a page, not a bare MP3 (phone_page.py): a handoff also answers `page`, GET /stream/<id>/?token=…,
+with state.json and, when the desktop sent one (PUT /desktop/handoff/still), the room's still beside it. They pass
+the stream routes' checks, with the same listener token, which may read them and change nothing.
+
 `--public-listen` adds a second listener for claude.ai and ChatGPT (PublicHandler below, mcp_public.py and
 docs/plans/listening-room-public-mcp.md). It shares the state and the desktop links with the first and no
 credential: it serves only the configured resources and their RFC 9728 metadata, and accepts only an OAuth access
@@ -54,6 +67,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import socket
 import ssl
@@ -66,6 +80,7 @@ import urllib.request
 import link_protocol as protocol
 import mcp_public
 import mcp_store
+import phone_page
 import play_history
 from mcp_store import GRANTS, StoreError
 import station_stream
@@ -86,7 +101,11 @@ HELLO_TIMEOUT = 10
 STATUS_KEYS = ('available', 'room', 'room_id', 'playing', 'music', 'atmosphere', 'title', 'station')
 PAUSE_SECONDS = 600           # a listener that reads nothing for this long (a paused player) is disconnected
 LIVE_SECONDS = 2              # how often a listener's token is checked again while it streams
+PAIR_ASKS = 30                # pairings one address may ask for in a minute (each one writes the state directory)
 STREAM_PATH = re.compile(r'/stream/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/(full|music)\.mp3')
+# Beside a station's streams: its page, the page's state and the room's still (phone_page.py).
+PAGE_PATH = re.compile(r'/stream/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/(|%s|%s)'
+                       % (re.escape(phone_page.STATE), re.escape(phone_page.PICTURE)))
 
 log = logging.getLogger('listening-mcp')
 
@@ -776,6 +795,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
         if entry is None:
             self.refuse(401, 'a valid %s token is required' % kind, [('WWW-Authenticate', 'Bearer realm="listening-room"')])
+        self.presented = token if entry is not None else None
         return entry
 
     def gate(self, kind):
@@ -793,6 +813,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         path, started = self.path.split('?', 1)[0], time.monotonic()
         if not self.framed():
+            return
+        if path in ('/desktop/pair', '/desktop/pair/claim', '/desktop/pair/cancel'):
+            # No token: asking grants nothing, and a claim or a cancel is answered to the pairing's secret alone.
+            raw = self.posted() if self.reachable() else None
+            if raw is not None:
+                {'/desktop/pair': self.pair_ask, '/desktop/pair/claim': self.pair_claim,
+                 '/desktop/pair/cancel': self.pair_cancel}[path](raw)
             return
         if path not in ('/mcp', '/desktop/handoff', '/desktop/handoff/next'):
             return self.refuse(404, 'not found')
@@ -874,8 +901,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             self.end_headers()
 
+    def do_PUT(self):
+        if self.path.split('?', 1)[0] != '/desktop/handoff/still':
+            return self.do_DELETE()
+        if self.framed():
+            entry = self.gate('desktop')
+            if entry is not None:
+                self.handoff_still(entry)
+
     def do_DELETE(self):
         if not self.framed():
+            return
+        if self.command == 'DELETE' and self.path.split('?', 1)[0] == '/desktop/pair':
+            entry = self.gate('desktop')
+            if entry is not None and (self.headers.get('Content-Length') or '0').strip() != '0':
+                self.refuse(400, 'DELETE /desktop/pair takes no body')
+            elif entry is not None:
+                self.arrived()
+                self.unpair(entry)
             return
         if self.command == 'DELETE' and self.path.split('?', 1)[0] == '/desktop/handoff':
             entry = self.gate('desktop')
@@ -889,7 +932,86 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.gate('client') is not None:
             self.refuse(405, 'this service keeps no MCP sessions', [('Allow', 'POST')])
 
-    do_PUT = do_PATCH = do_DELETE
+    do_PATCH = do_DELETE
+
+    # ------------------------------------------------------------------------------------- pairing a desktop
+
+    def pair_body(self, raw, key, limit):
+        """The one string a pairing request carries, or None after answering 400."""
+        try:
+            message = json.loads(raw.decode('utf-8'), object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+            value = message.get(key) if isinstance(message, dict) else None
+            if not isinstance(value, str) or not 0 < len(value) <= limit:
+                raise ValueError
+        except (ValueError, TypeError, UnicodeDecodeError, RecursionError):
+            self.reply(400, {'error': 'send {"%s": "..."} of at most %d characters' % (key, limit)})
+            return None
+        return value
+
+    def pair_ask(self, raw):
+        name = self.pair_body(raw, 'name', mcp_store.PAIR_NAME)
+        if name is None:
+            return
+        wait = self.server.pair_asks.take(str(self.client() or ''))
+        if wait:
+            return self.reply(429, {'error': 'too many pairings were asked from this address; try again in a minute'},
+                              [('Retry-After', str(wait))])
+        try:
+            asked = self.server.store.ask_pairing(name, str(self.client() or ''))
+        except StoreError:
+            log.error('the state directory is unreadable')
+            return self.reply(500, {'error': 'the service cannot read its state'})
+        if asked is None:
+            return self.reply(429, {'error': 'too many pairings are waiting for an approval; try again in a few '
+                                             'minutes'}, [('Retry-After', '60')])
+        code, secret, seconds = asked
+        log.info('a desktop asked to be paired from %s (code %s)', self.address_string(), code)
+        self.reply(200, {'code': code, 'pairing': secret, 'expires_in': seconds})
+
+    def pair_claim(self, raw):
+        secret = self.pair_body(raw, 'pairing', 200)
+        if secret is None:
+            return
+        try:
+            claimed = self.server.store.claim_pairing(secret)
+        except StoreError as error:
+            log.warning('a pairing could not be claimed: %s', error)
+            return self.reply(409, {'error': 'the pairing was approved, but its token could not be issued (the '
+                                             'service log says why); pair again'})
+        if claimed is None:
+            return self.reply(404, {'error': 'no such pairing is waiting: it expired, or it was claimed already'})
+        if claimed == 'pending':
+            return self.reply(200, {'state': 'pending'})
+        token, session = claimed
+        log.info('desktop:%s was paired from %s', session, self.address_string())
+        self.reply(200, {'state': 'approved', 'token': token, 'session': session})
+
+    def pair_cancel(self, raw):
+        """The desktop gave up a pairing (Cancel, or Preferences closed): its code no longer approves anything."""
+        secret = self.pair_body(raw, 'pairing', 200)
+        if secret is None:
+            return
+        try:
+            withdrawn = self.server.store.withdraw_pairing(secret)
+        except StoreError:
+            log.error('the state directory is unreadable')
+            return self.reply(500, {'error': 'the service cannot read its state'})
+        if not withdrawn:
+            return self.reply(404, {'error': 'no such pairing is waiting: it expired, or it was claimed already'})
+        log.info('a desktop withdrew its pairing from %s', self.address_string())
+        self.reply(200, {'withdrawn': True})
+
+    def unpair(self, entry):
+        """Revoke the desktop token that asks, and with it what it alone holds: its link and its handoff."""
+        try:
+            self.server.store.revoke_token(entry['name'])
+        except StoreError:
+            log.error('the token store is unreadable')
+            return self.reply(500, {'error': 'the service cannot write its token store'})
+        self.server.end_handoff(entry['session'])
+        self.server.links.get(entry['session'])          # closes the link when it was this token's
+        log.info('desktop:%s unpaired itself', entry['session'])
+        self.reply(200, {'revoked': True})
 
     def play_here(self, query):
         """A Play here link's definition, for the desktop session that opened it. Starts nothing anywhere."""
@@ -913,12 +1035,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if entry is None:
             return
         match = STREAM_PATH.fullmatch(path)
+        page = None if match else PAGE_PATH.fullmatch(path)
         stations = entry.get('stations') or []
-        if match and stations and match.group(1) not in stations:
+        if (match or page) and stations and (match or page).group(1) not in stations:
             return self.refuse(403, 'this listener token is for another station')
-        stream = self.server.stations.get(match.group(1)) if match else None
+        stream = self.server.stations.get((match or page).group(1)) if match or page else None
         if stream is None:
             return self.refuse(404, 'no station stream is on air here')
+        if page:
+            return self.page(stream, page.group(2), query, head)
         listener = None
         if not head:
             try:
@@ -955,6 +1080,54 @@ class Handler(http.server.BaseHTTPRequestHandler):
             stream.leave(listener)
             log.info('station:%s %s: %s left', stream.key, listener.variant, listener.name)
 
+    def page(self, stream, what, query, head):
+        """The station's page, its state or the room's still, for a listener token that may play the station."""
+        room = getattr(stream, 'room', None)
+        still = getattr(stream, 'still', None)
+        headers = [('Cache-Control', 'no-store'), ('Referrer-Policy', 'no-referrer'), ('X-Content-Type-Options', 'nosniff')]
+        if what == phone_page.STATE:
+            kind, data = 'application/json', json.dumps(phone_page.state(stream.status(), room), ensure_ascii=False).encode()
+        elif what == phone_page.PICTURE:
+            if still is None:
+                return self.refuse(404, 'this station has no picture')
+            kind, data = still
+            headers.append(('Content-Security-Policy', "default-src 'none'"))
+        else:
+            nonce = secrets.token_urlsafe(16)
+            variant = (urllib.parse.parse_qs(query).get('stream') or ['full'])[0]
+            kind = 'text/html; charset=utf-8'
+            data = phone_page.render(stream.status(), room, still is not None, self.presented, variant, nonce).encode()
+            headers.append(('Content-Security-Policy', phone_page.policy(nonce)))
+        self.send_response(200)
+        for name, value in [('Content-Type', kind), ('Content-Length', str(len(data)))] + headers:
+            self.send_header(name, value)
+        self.end_headers()
+        if not head:
+            self.wfile.write(data)
+
+    def handoff_still(self, entry):
+        """The still of the room a desktop handed over, for its own handoff's page: a JPEG or PNG of at most
+        1 MiB, kept in memory with the station and gone with it."""
+        try:
+            length = int(self.headers.get('Content-Length', ''))
+        except ValueError:
+            return self.refuse(411, 'Content-Length is required')
+        if not 0 < length <= phone_page.MAX_STILL:
+            return self.refuse(413, 'a still is a JPEG or PNG picture of at most 1 MiB')
+        stream = self.server.stations.get(handoff_key(entry['session']))
+        if stream is None:
+            return self.refuse(409, 'this desktop has no handoff on air, so there is no page to show a picture')
+        data = self.body(length)
+        if data is None:
+            self.close_connection = True
+            return
+        self.arrived()
+        kind = phone_page.picture_type(data)
+        if kind is None:
+            return self.reply(415, {'error': 'a still is a JPEG or PNG picture'})
+        stream.still = (kind, data)
+        self.reply(200, {'station': stream.key, 'still': True})
+
     def handoff(self, entry, raw, requested):
         """"Continue on phone": put the station a desktop session sends on air as handoff-<session>, at the item
         and position it had reached, and answer with two links that carry a fresh listener token for that station
@@ -984,6 +1157,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise ValueError('item is {"provider": "jellyfin", "id": "..."}')
             if isinstance(position, bool) or not isinstance(position, (int, float)) or not 0 <= position < 1e6:
                 raise ValueError('position is seconds into the item')
+            room = message.get('room')
+            if room is not None:
+                name = room.get('name') if isinstance(room, dict) and set(room) == {'name'} else None
+                if not isinstance(name, str) or len(name) > phone_page.ROOM_NAME:
+                    raise ValueError('room is {"name": "..."} of at most %d characters' % phone_page.ROOM_NAME)
+                room = ' '.join(''.join(c if c.isprintable() else ' ' for c in name).split())
         except (ValueError, TypeError, UnicodeDecodeError, RecursionError) as error:
             return self.reply(400, {'error': str(error) or 'not a handoff'})
         # Without --public-url the links would be http:// on the request's Host: fine for a request that came over
@@ -1012,6 +1191,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(409, {'error': 'station:%s is unavailable: its listener token could not be issued '
                                              '(the service log says why)' % key, 'skipped': stream.skipped})
         stream.issued = mcp_store.digest(token)
+        stream.room, stream.still = room or '', None      # the page's; a still follows by PUT /desktop/handoff/still
         if stream.stopped.is_set():             # it stopped before its hook could know this token
             self.server.station_stopped(stream)
             return self.reply(409, {'error': 'station:%s is unavailable: %s' % (key, stream.reason),
@@ -1019,6 +1199,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         suffix = '?' + urllib.parse.urlencode({'token': token})
         self.reply(200, {'station': key, 'name': stream.name,
                          'links': {variant: base + path + suffix for variant, path in stream.streams().items()},
+                         'page': '%s/stream/%s/%s' % (base, key, suffix),
                          'starts': starts, 'skipped': stream.skipped, 'same_programme': True})
 
     def handoff_next(self, entry):
@@ -1259,6 +1440,7 @@ class Server(http.server.ThreadingHTTPServer):
         if public:
             self.catalogues = {resource.name: {name: tool for name, tool in TOOLS.items() if tool.grant in resource.grants}
                                for resource in public.resources.values()}
+        self.pair_asks = mcp_public.Budget(PAIR_ASKS)
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.deadlines, self.deadlines_lock = {}, threading.Lock()
         super().__init__((host, port), PublicHandler if public else Handler)
@@ -1446,6 +1628,15 @@ def main(argv=None):
         if name == 'revoke':
             sub.add_argument('name')
         sub.add_argument('--state', required=True)
+    pair = commands.add_parser('pair', help='approve a desktop that asked to be paired (Preferences > Phone)')
+    pair_commands = pair.add_subparsers(dest='action', required=True)
+    waiting = pair_commands.add_parser('list', help='the pairings that wait for an approval, one JSON line each')
+    waiting.add_argument('--state', required=True)
+    approve = pair_commands.add_parser('approve', help='approve the code a desktop shows; it then gets its desktop token')
+    approve.add_argument('code')
+    approve.add_argument('--state', required=True)
+    approve.add_argument('--session', metavar='NAME', help='the desktop\'s session name (default: made from its '
+                         'name, and new); name the one your MCP clients target as desktop:<session>')
     identity = commands.add_parser('identity', help='manage who may use the public listener')
     identity_commands = identity.add_subparsers(dest='action', required=True)
     enrol = identity_commands.add_parser('add', help='enrol an OAuth subject of one public resource')
@@ -1476,6 +1667,8 @@ def main(argv=None):
             return token_command(store, args)
         if args.command == 'identity':
             return identity_command(store, args)
+        if args.command == 'pair':
+            return pair_command(store, args)
         if (args.public_listen is None) != (args.public_config is None):
             raise mcp_public.ConfigError('--public-listen and --public-config are given together or not at all')
         public = mcp_public.load(args.public_config) if args.public_config else None
@@ -1533,6 +1726,16 @@ def token_command(store, args):
         print(json.dumps({'revoked': args.name}))
     else:
         for record in store.list_tokens():
+            print(json.dumps(record))
+    return 0
+
+
+def pair_command(store, args):
+    """Never prints a token or a pairing's secret: the token is made when the desktop claims, and answered to it."""
+    if args.action == 'approve':
+        print(json.dumps(store.approve_pairing(args.code, args.session)))
+    else:
+        for record in store.list_pairings():
             print(json.dumps(record))
     return 0
 

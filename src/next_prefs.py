@@ -567,6 +567,11 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 dot.remove_css_class(tone)
             dot.add_css_class(row['tone'])
 
+    def show_page(self, name):
+        """Jump to one of the pages by its key ('phone' is where "Set up phone" leads)."""
+        if name in self.pages:
+            self.set_visible_page(self.pages[name])
+
     def show_connection(self, service):
         """Jump to a connection's own page (used by Listen's "set up" entries)."""
         if service in NAMES:
@@ -1266,8 +1271,14 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
     def build_phone(self):
         page = Adw.PreferencesPage(title='Phone and desktop', icon_name='phone-symbolic')
-        phone = Adw.PreferencesGroup(title='KDE Connect', description=(
-            'Add named room commands to a paired phone. Existing unrelated commands are kept.'))
+        # Two things, two groups (PH criterion 18): playing on the phone needs this desktop paired with the
+        # service; the room commands are a remote control for the rooms here, through KDE Connect.
+        import next_pairing
+        self.pairing = next_pairing.PairingGroup(self)
+        page.add(self.pairing.group)
+        phone = Adw.PreferencesGroup(title='Control rooms from your phone', description=(
+            'Add named room commands to a phone paired with KDE Connect: start, quiet or stop a room here from '
+            'the phone. Existing unrelated commands are kept.'))
         self.phone_row = Adw.ComboRow(title='Paired phone', model=Gtk.StringList.new(['Find paired phones first']))
         phone.add(self.phone_row)
         phone.add(button_row('Find paired phones', 'Find', self.find_phones,

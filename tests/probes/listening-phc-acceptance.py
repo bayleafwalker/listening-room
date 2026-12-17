@@ -671,6 +671,9 @@ def run(env):
         dismiss(env, window)
     for item in patches:
         item.stop()
+    shares = o6_env.kdeconnect_asked(env.output, share_only=True)
+    check('KDE1 nothing in this run was shared to a phone: the refusing kdeconnect-cli was asked for no share (harness guard)',
+          not shares and os.environ.get('PATH', '').split(os.pathsep)[0] == str(o6_env.KDE_REFUSE), shares[:3])
 
 
 def main():

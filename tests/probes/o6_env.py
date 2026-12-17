@@ -64,6 +64,32 @@ RADIO_STATION = {
 }
 
 
+KDE_REFUSE = Path(__file__).resolve().parent / 'kdeconnect-refuse'
+
+
+def refuse_kdeconnect(output):
+    """Put the refusing `kdeconnect-cli` first on PATH, for this process and its children, logging to
+    OUTPUT/kdeconnect-stub.log. The machine's real KDE Connect is activatable on a probe's private bus, so a probe
+    that reached it could share to a real phone. A probe's own fake (the PH probe's) goes on PATH before this one."""
+    parts = [part for part in os.environ.get('PATH', '').split(os.pathsep) if part and part != str(KDE_REFUSE)]
+    os.environ['PATH'] = os.pathsep.join([str(KDE_REFUSE)] + parts)
+    Path(output).mkdir(parents=True, exist_ok=True)
+    log = str(Path(output).resolve() / 'kdeconnect-stub.log')
+    if os.environ.get('LISTENING_KDECONNECT_LOG') != log:       # the first process of a run starts the log afresh
+        Path(log).write_text('')
+    os.environ['LISTENING_KDECONNECT_LOG'] = log
+
+
+def kdeconnect_asked(output, share_only=False):
+    """What the refusing `kdeconnect-cli` was asked during this run (its argument lines); with `share_only`, the
+    shares alone."""
+    try:
+        lines = (Path(output) / 'kdeconnect-stub.log').read_text().splitlines()
+    except OSError:
+        return []
+    return [line for line in lines if '--share' in line] if share_only else lines
+
+
 class Env:
     def __init__(self, doc, default_output='/tmp/listening-o6-review', extra_args=None):
         parser = argparse.ArgumentParser(description=(doc or '').split('\n')[0])
@@ -72,6 +98,7 @@ class Env:
         for flag, kwargs in (extra_args or {}).items():
             parser.add_argument(flag, **kwargs)
         self.args = parser.parse_args()
+        refuse_kdeconnect(self.args.output)
         # A fixed hour, as scripts/listening-dev.sh gives the probes (a summer afternoon: day light, no weather), so
         # the window never depends on when it runs: in winter the real clock animates snow over every scene. Set
         # LISTENING_HOURS_AT to see another hour; empty means the real clock.

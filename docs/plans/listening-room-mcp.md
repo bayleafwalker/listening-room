@@ -39,6 +39,14 @@ until O18S fills it.
     that the session opens). It is refused on `/mcp`, and a client token is refused on the link. Since O18S and PHC
     it also hands its session's station to a phone and acts on that one handoff only: `POST`, `GET` and
     `DELETE /desktop/handoff` and `POST /desktop/handoff/next` (`handoff-<session>`; PHC decision D4).
+    Since PH (`listening-room-ph.md`) the app obtains it by pairing instead of a file written by hand:
+    `POST /desktop/pair` (`{"name"}`, no token, the reach rules; answers `{"code", "pairing", "expires_in"}` and
+    grants nothing), then `listening-mcp pair approve CODE --state DIR [--session NAME]` on the state directory
+    (`pair list` shows what waits; no request approves), then `POST /desktop/pair/claim` (`{"pairing"}`; answers
+    `{"state": "pending"}`, and once `{"state": "approved", "token", "session"}`). `DELETE /desktop/pair` with a
+    desktop token revokes that token and ends its handoff. The store keeps a digest of the pairing's secret and
+    of the token, at most 16 pairings wait, and each expires after 600 s. It also sets the still of its own
+    handoff's page (`PUT /desktop/handoff/still`).
   - On a client, the token sits in a file with mode 0600. The bridge and the link refuse a file that group or
     others can read.
 - **Tools and grants.** As in vuoro-cloud D-046:

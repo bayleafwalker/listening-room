@@ -1422,6 +1422,23 @@ def paired_devices():
     return devices
 
 
+def share_to_phone(device_id, link):
+    """Share one http(s) link to a paired, reachable phone through KDE Connect, which opens it there. This and
+    `paired_devices` are everything Continue on phone asks of KDE Connect: nothing pairs, rings or changes a phone."""
+    executable = shutil.which('kdeconnect-cli')
+    if not executable:
+        raise ConnectionError('KDE Connect is unavailable in this desktop session')
+    if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]{0,127}', str(device_id)) or not str(link).startswith(('https://', 'http://')):
+        raise ConnectionError('Only a link can be shared to a paired phone')
+    try:
+        result = subprocess.run([executable, '--share', link, '--device', device_id], capture_output=True,
+                                text=True, timeout=10, env=dict(os.environ, LC_ALL='C'))
+    except (OSError, subprocess.TimeoutExpired):
+        raise ConnectionError('KDE Connect did not take the link') from None
+    if result.returncode:
+        raise ConnectionError('KDE Connect could not reach the phone')
+
+
 def remote_commands():
     """Named, fixed CLI commands; never interpolate device-controlled text."""
     stable = Path.home() / '.local/bin/listening-roomctl'

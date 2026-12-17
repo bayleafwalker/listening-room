@@ -6,8 +6,34 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- Phone pairing in the app, and the phone opens a page (PH).
+  - *Preferences > Phone and desktop > Play on your phone* pairs this desktop with the Listening Room service
+    without a file written by hand: enter the service's address, press *Pair*, and a code is shown. Whoever runs
+    the service approves it there with `listening-mcp pair approve CODE`; the desktop then keeps its token in a
+    private file and says it is paired. *Unpair* revokes the token on the service and removes it here. *Cancel*
+    (or closing Preferences) gives the code up on the service as well, and keeps nothing. A set-up written by hand
+    is shown as such and keeps working; *Unpair* is offered only for a pairing made in the app, and removes only the
+    files the app wrote.
+  - On the service, `POST /desktop/pair` (no token; it grants nothing), `POST /desktop/pair/claim` (the token,
+    once, after the approval), `POST /desktop/pair/cancel` (the code given up) and `DELETE /desktop/pair`, with the commands `pair list` and `pair approve`. No
+    request over the network approves a pairing.
+  - *Continue on phone* now opens a player page on the phone instead of a bare MP3 link: the room's name and
+    still, the station, the track, how many listen, play and pause, and the choice between the presenter and
+    music only. The page, its `state.json` and the still are served under the station's stream path to its
+    listener token, which can read them and change nothing.
+  - The link goes straight to a phone paired with KDE Connect when one is reachable (to the one you pick when
+    several are); the QR code and the link stay as the fallback, and the dialog says which happened. Public
+    radio's own address is shared the same way.
+  - `listening-desktop-link`, started without `--service` and `--token-file`, now waits for a pairing and follows
+    it when it changes, instead of exiting. A new pairing is used within a second or so, also while a refused
+    token's retries are backing off.
 - On 24 December, Jouluaatto's subtitle reads *Joulurauha at noon* until 12:00, and an open window changes it at
   noon without a restart.
+
+### Changed
+- A desktop that is not paired gets *Set up phone*, which opens Preferences where pairing is, in place of a
+  sentence about options and files. A token the service no longer accepts leads to the same place.
+- The KDE Connect room commands in Preferences sit under *Control rooms from your phone*, apart from pairing.
 
 ### Fixed
 - Moving picture off and reduced motion still the weather on a slow renderer too. Where a frame took longer to
