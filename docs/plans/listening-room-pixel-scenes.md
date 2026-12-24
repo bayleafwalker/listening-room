@@ -7,7 +7,7 @@ Choosing a scene changes only the picture layer.
 [Talvisatama](../../src/pixel_scenes/talvisatama/scene.json) is the first
 painting. The harbour stays still. Horizontal strokes brighten on the water,
 a red signal and its reflection share a pulse, and four depths of snow cross
-the view. The whole score lasts 24 seconds. The 1720 × 720 painting fills a
+the view. The local score lasts 24 seconds. The 1720 × 720 painting fills a
 3440 × 1440 display at two physical pixels per painted pixel on each axis.
 
 [Kipinäkoski](../../src/pixel_scenes/kipinakoski/ARTWORK.md) exercises the
@@ -64,7 +64,7 @@ frame from an older edit is discarded. A failed edit leaves the last good
 frame on screen. Layer visibility and mask overlays belong to the preview.
 
 [The document tools](../../src/pixel_documents.py) compile each save into a
-temporary folder, copy the indexed plate and any `ARTWORK.md` byte for byte,
+temporary folder, copy the indexed plate and any `ARTWORK.md` and `world.json` byte for byte,
 then load the result through the player before publishing it by rename.
 Each copy gets a fresh `my-` id and starts at revision 1. **Save copy…**
 installs it under the listener's data directory. **Export…** writes the
@@ -72,6 +72,11 @@ same pack to a chosen folder. The CLI's `export` produces a silent review
 movie. All three leave the source pack intact.
 
 ## Clock and composition
+
+The [world architecture and roadmap](listening-room-scene-time.md) adds
+independently timed events and scene-wide controls to this local clock.
+Both included packs have an optional `world.json` alongside the v1 files.
+The editor's Loop mode continues to sample only the local score.
 
 For playback at integer Unix milliseconds `t`, sample
 `(t * fps // 1000) % frames`. Frames run from zero through `frames - 1`.

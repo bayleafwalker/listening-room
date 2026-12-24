@@ -3,6 +3,7 @@
 The player needs two files. `plate.png` is the finished still painting.
 `scene.json` tells the player when and where to light its pixels. A scene
 drawn with strokes also keeps the editable points in `strokes.json`.
+An optional `world.json` adds a longer history and environmental controls.
 
 ## Edit a scene in Listening Room
 
@@ -42,6 +43,33 @@ adjust the frame rate. The frame count stays fixed.
 writes a portable scene folder under a location you choose. Both actions
 open the new copy for further editing and leave the original intact.
 
+## Compare histories
+
+Open **Scene editor…** and choose **World** beside the clock. **Loop**
+returns to the current frame of the short score. Packs without a history
+have only the original transport. Use **Jump to** to pause at a marker or
+scrub the long ruler. Switch history while paused to keep the instant fixed.
+
+| Painting | Try this | Check |
+| --- | --- | --- |
+| Talvisatama | **02:18 · Wake across the harbour**. Switch **Ferry runs** to **Cancelled** | The wake disappears. The beacon keeps its phase |
+| Talvisatama | **11:30 · Compare the windows** | The waiting room remains lit after a cancellation. Look below it on the water |
+| Kipinäkoski | **07:30 · Time to add a log**. Play forward | The tended fire recovers gradually |
+| Kipinäkoski | **11:30 · Compare the two fires**. Switch to **Unattended** | The flames recede, the kettle darkens, and the waterfall keeps flowing |
+
+Adjust **Daylight**, **Season** and **Weather** separately. The reset
+button restores all three authored values. Try turning weather down to
+zero at the harbour. The snow stops without pausing the water. Use
+**Original** after a layer edit to compare on the same branch and clock.
+
+These are preview choices. **Save copy…** and **Export…** retain the
+authored history and its defaults. The player joins that history at the
+current Unix time. To change the schedule, make a portable copy, edit its
+`world.json`, run `check`, then reopen that folder. Follow the
+[format and limits](../plans/listening-room-scene-time.md#world-pack-contract).
+Keep a copy of the previous folder. A pack without the optional file opens
+as a short loop.
+
 ## Look at Talvisatama
 
 The command-line tools use the desktop renderer and need no session,
@@ -72,10 +100,56 @@ python3 "$tool" export "$scene" "$proof/harbour.mp4" --scale 2
   `--frame 0` here. Turn snow off when comparing the beacon and its
   reflection so a passing flake cannot hide a change. Both `preview`
   and `export` accept `--no-snow`.
-- `export` writes exactly one silent H.264 loop. The default uses the plate's
+- With no time options, `export` writes exactly one silent H.264 loop. The default uses the plate's
   resolution. `--scale 2` repeats each pixel in a 2 × 2 block, taking this
   painting from 1720 × 720 to 3440 × 1440. Use it for odd-sized plates too,
   since the review codec needs even dimensions. Keep this clip out of Git.
+
+## Inspect a world from the command line
+
+Use `state` to see the branch names, markers, axis defaults, active event
+ages and evaluated signals. The clock starts at zero unless you choose
+another millisecond. Use `--time-ms` in place of a local `--frame` for a
+world preview. Both clocks run through an export, even across a boundary.
+
+```sh
+tool=scripts/pixel-scene.py
+harbour=src/pixel_scenes/talvisatama
+falls=src/pixel_scenes/kipinakoski
+proof=$(mktemp -d)
+python3 "$tool" state "$harbour" --time-ms 138000 --branch crossing
+python3 "$tool" preview "$harbour" "$proof/wake.png" --time-ms 138000 --no-snow
+python3 "$tool" preview "$harbour" "$proof/quiet.png" --time-ms 138000 --branch cancelled --no-snow
+python3 "$tool" state "$falls" --time-ms 690000 --branch unattended
+python3 "$tool" preview "$falls" "$proof/coals.png" --time-ms 690000 --branch unattended
+python3 "$tool" export "$falls" "$proof/gust.mp4" --time-ms 149000 --duration-ms 9000
+```
+
+All three world commands accept `--branch`, `--daylight`, `--season`
+and `--weather`. Supply fractions from 0 to 1 for the last three. Specify
+a nonnegative start and a positive duration up to one history for a world
+export. Fractional final frames round up. The original frame-based preview
+and single-loop export stay independent of these settings.
+
+## Verify the world renderer
+
+In the development environment run the focused suites and native probes.
+The probes use a temporary profile and a fake playback backend.
+
+```sh
+python3 tests/run_suites.py test_listening_pixel_timeline test_listening_pixel_world \
+  test_listening_pixel_time_cli test_listening_pixel_time_gtk
+proof=$(mktemp -d)
+scripts/listening-dev.sh probe "$proof/world" listening-scene-time
+scripts/listening-dev.sh probe "$proof/editor" listening-scene-editor
+scripts/listening-dev.sh probe "$proof/player" listening-pixel-scene
+```
+
+Inspect the exported pictures side by side. The two histories must agree
+before their first different event and rejoin before the end. In the
+supplied packs, stepping beyond 15:59 returns to the opening frame once
+the last second has elapsed. Confirm that reduced motion shows the plate
+and that no preview action starts a player.
 
 ## Start a painting
 

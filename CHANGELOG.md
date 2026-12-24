@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- [World mode](docs/runbooks/pixel-scenes.md#compare-histories) in the scene
+  editor. Compare two 16-minute histories in Talvisatama and Kipinäkoski.
+  Scrub to a marker or adjust daylight, season and weather. Now plays the
+  authored default. Inspect state and render individual instants or silent
+  clips from the command line. The original loop remains available.
 - [Scene editor…](docs/runbooks/pixel-scenes.md#edit-a-scene-in-listening-room)
   in the app menu. Edit Talvisatama or Kipinäkoski, open a scene folder or
   start from an indexed PNG. Preview changes as you draw, compare the same

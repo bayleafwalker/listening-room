@@ -42,8 +42,12 @@ def _render(directory, engine, cancelled):
         engine = pixel_scene.load(directory)
     if cancelled.is_set():
         return None
-    index = engine.frame_at(_now_ms())
-    data = GLib.Bytes.new(engine.rgba(index))
+    # Keep the media timestamp in the short loop. The authored history also
+    # needs the unwrapped time, sampled once so both clocks agree at a seam.
+    now = _now_ms()
+    index = engine.frame_at(now)
+    rgba = engine.rgba_at(now) if getattr(engine, 'world', None) is not None else engine.rgba(index)
+    data = GLib.Bytes.new(rgba)
     texture = Gdk.MemoryTexture.new(engine.width, engine.height, Gdk.MemoryFormat.R8G8B8A8, data, engine.width * 4)
     return engine, index, texture
 

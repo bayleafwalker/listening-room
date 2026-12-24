@@ -209,6 +209,13 @@ or start from an indexed PNG. Drag a bend in the waterfall or change the
 beacon's pulse and watch the result as you work. **Save copy…** adds a new
 choice to **Mix → Scene**. The original and the playing room stay as they are.
 
+In the editor choose **World** to [compare two histories](docs/runbooks/pixel-scenes.md#compare-histories).
+Jump to **02:18** in Talvisatama and switch between **Ferry runs** and
+**Cancelled**. At **11:30** in Kipinäkoski, see what one extra log did
+to the fire and the light on the kettle. Each 16-minute history plays
+over the original 24-second motion. The player follows the default history.
+The editor lets you try another branch, daylight, season or weather privately.
+
 The desktop draws the moving pixels from an indexed painting and a
 [scene file](src/pixel_scenes/talvisatama/scene.json). You can also
 [work from the command line](docs/runbooks/pixel-scenes.md#look-at-talvisatama) or

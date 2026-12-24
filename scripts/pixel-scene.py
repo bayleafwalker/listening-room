@@ -13,6 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import pixel_catalogue  # noqa: E402
 import pixel_scene  # noqa: E402
 from pixel_documents import manifest_text, new, trace  # noqa: E402
+from pixel_timeline import AXES  # noqa: E402
+
+
+def world_info(world):
+    return {'duration_ms': world.duration_ms, 'branches': dict(world.branches),
+            'default_branch': world.default_branch, 'axes': dict(world.axes), 'markers': dict(world.markers)}
 
 
 def check(scene, point):
@@ -21,6 +27,8 @@ def check(scene, point):
     report = {'id': scene.spec['id'], 'revision': scene.spec['revision'],
               'size': [scene.width, scene.height], 'fps': scene.fps, 'frames': scene.frames,
               'pixels': {name: int(mask.sum()) for name, mask in masks.items()}}
+    if scene.world is not None:
+        report['world'] = world_info(scene.world)
     if point is not None:
         x, y = point
         if not (0 <= x < scene.width and 0 <= y < scene.height):
@@ -28,10 +36,47 @@ def check(scene, point):
         index = int(scene.indices[y, x])
         report['sample'] = {'xy': point, 'index': index, 'rgb': scene.palette[index].tolist(),
                             'layers': [name for name, mask in masks.items() if mask[y, x]]}
-    print(json.dumps(report, indent=2))
+    print(json.dumps(report, indent=2, ensure_ascii=False))
 
 
-def export(scene, path, scale, snow):
+def world_options(scene, args):
+    """Make opting into the longer history explicit. A frame index always means the v1 loop."""
+    overrides = {name: getattr(args, name) for name in ('branch', *AXES)
+                 if getattr(args, name) is not None}
+    duration = getattr(args, 'duration_ms', None)
+    if args.time_ms is None:
+        if overrides or duration is not None:
+            raise ValueError('supply --time-ms to render a world history')
+        return None
+    if scene.world is None:
+        raise ValueError('this scene has no world history')
+    if args.time_ms < 0:
+        raise ValueError('--time-ms must be nonnegative')
+    if args.command == 'export':
+        if duration is None or not 1 <= duration <= scene.world.duration_ms:
+            raise ValueError(f'world export needs --duration-ms from 1 to {scene.world.duration_ms}')
+        # Validate the chosen branch and axis ranges before opening an encoder.
+        scene.world.at(args.time_ms, **overrides)
+    return overrides
+
+
+def samples(scene, args, overrides):
+    """Yield frames on demand. A partial final frame covers the end of the requested interval."""
+    if overrides is None:
+        for frame in range(scene.frames):
+            yield scene.rgba(frame, snow=not args.no_snow)
+        return
+    fps = scene.fps
+    first = args.time_ms * fps // 1000
+    for frame in range((args.duration_ms * fps + 999) // 1000):
+        # Stay within 1 ms of the requested start phase. Round up only when
+        # truncation would sample the previous tick (e.g. 41 ms at 24 fps).
+        tick_start = ((first + frame) * 1000 + fps - 1) // fps
+        elapsed = max(args.time_ms + frame * 1000 // fps, tick_start)
+        yield scene.rgba_at(elapsed, snow=not args.no_snow, **overrides)
+
+
+def export(scene, path, scale, frames):
     width, height = scene.width * scale, scene.height * scale
     if width % 2 or height % 2:
         raise ValueError('the H.264 export needs even dimensions, use --scale 2')
@@ -44,10 +89,10 @@ def export(scene, path, scale, snow):
         '-movflags', '+faststart', str(path.resolve()),
     ]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
-        for frame in range(scene.frames):
-            encoder.stdin.write(scene.rgba(frame, snow=snow))
+        for pixels in frames:
+            encoder.stdin.write(pixels)
     if encoder.returncode:
-        raise ValueError('ffmpeg could not finish the silent loop')
+        raise ValueError('ffmpeg could not finish the silent export')
 
 
 def main():
@@ -70,10 +115,22 @@ def main():
     inspect = command('check', 'validate the scene and count mask pixels')
     inspect.add_argument('--at', type=int, nargs=2, metavar=('X', 'Y'))
     command('masks', 'write one binary PNG per mask').add_argument('output', type=Path)
-    preview = command('preview', 'render one frame into a PNG')
-    preview.add_argument('--frame', type=int, default=0)
-    movie = command('export', 'encode one silent loop with ffmpeg')
+    state = command('state', 'inspect the world at a reproducible instant as JSON')
+    preview = command('preview', 'render one loop frame or world instant into a PNG')
+    clock = preview.add_mutually_exclusive_group()
+    clock.add_argument('--frame', type=int, default=0, help='zero-based loop frame (default 0)')
+    movie = command('export', 'encode one silent loop or a bounded world interval with ffmpeg')
+    movie.add_argument('--duration-ms', type=int, help='required with --time-ms, at most one world duration')
     movie.add_argument('--scale', type=int, choices=(1, 2), default=1)
+    for child in (state, preview, movie):
+        (clock if child is preview else child).add_argument(
+            '--time-ms', type=int, default=0 if child is state else None,
+            help='elapsed milliseconds on the world clock (default 0)' if child is state else
+                 'elapsed milliseconds on the world clock instead of the loop')
+        child.add_argument('--branch', help='history ID from check (defaults to the authored branch)')
+        for axis in AXES:
+            child.add_argument('--' + axis, type=float, metavar='VALUE',
+                               help=f'override the authored {axis} at --time-ms, from 0 to 1')
     for child in (preview, movie):
         child.add_argument('output', type=Path)
         child.add_argument('--no-snow', action='store_true')
@@ -89,6 +146,13 @@ def main():
             scene = pixel_scene.load(args.directory)
             if args.command == 'check':
                 return check(scene, args.at)
+            if args.command in ('state', 'preview', 'export'):
+                options = world_options(scene, args)
+                if args.command == 'state':
+                    snapshot = scene.world.at(args.time_ms, **options)
+                    report = {'id': scene.spec['id'], **world_info(scene.world), 'state': snapshot.as_dict()}
+                    print(json.dumps(report, indent=2, ensure_ascii=False))
+                    return
         out = args.directory if args.command == 'new' else args.output
         if out.exists() or out.is_symlink():
             raise ValueError(f'output exists, choose another path: {out}')
@@ -110,13 +174,18 @@ def main():
             elif args.command == 'preview':
                 if path.suffix.lower() != '.png' or not 0 <= args.frame < scene.frames:
                     raise ValueError(f'choose a .png output and a frame from 0 to {scene.frames - 1}')
-                pixels = scene.rgba(args.frame, snow=not args.no_snow)
+                pixels = (scene.rgba(args.frame, snow=not args.no_snow) if options is None else
+                          scene.rgba_at(args.time_ms, snow=not args.no_snow, **options))
                 Image.frombytes('RGBA', (scene.width, scene.height), pixels).save(path)
             else:
                 if path.suffix.lower() != '.mp4':
                     raise ValueError('choose a .mp4 output')
-                export(scene, path, args.scale, not args.no_snow)
-            path.rename(out)
+                export(scene, path, args.scale, samples(scene, args, options))
+            if path.is_file():
+                # Refuse a destination created by another writer during a long export.
+                out.hardlink_to(path)
+            else:
+                path.rename(out)
     except (OSError, ValueError, OverflowError) as error:
         parser.error(str(error))
 

@@ -20,6 +20,16 @@ Done when:
   device checks of P3 recorded by the operator;
 - the workstation runs the released version.
 
+## Pixel scenes across time
+
+The [scene architecture and delivery plan](listening-room-scene-time.md)
+covers the optional world format, desktop playback and authoring research.
+LR-T01 through LR-T03 give Talvisatama and Kipinäkoski two histories each.
+LR-T04 through LR-T09 cover visual history editing, registered art, shared
+time, evaluation and learning experiments. Track the dependencies in
+[Vuoro](https://github.com/bayleafwalker/vuoro/issues/406). Existing
+WorldWindow import and programme outcomes keep their own acceptance checks.
+
 ## Outcomes
 
 Each outcome has its own plan (acceptance, ownership, escalation) written by an
