@@ -346,11 +346,13 @@ The [local room authority](../runbooks/scene-room.md) binds the pack
 digest, including optional artwork, and clock origin. Each branch has
 ordered changes with expected revisions and idempotency keys. The operator
 syncs a grant-free visual checkpoint per client through a trusted channel.
-There is no network listener or automatic change to desktop playback. A listener receives a snapshot and subsequent events. Late joins
-resolve the same instant. An offline client can continue the last accepted
+There is no network listener or automatic change to desktop playback.
+The authority replays the suffix on refresh. Late joins resolve the same
+instant. An offline client can continue the last accepted
 revision and reconcile by sequence on reconnect. A mismatched pack fails validation.
-Keep the previous complete client and pack or show its still. Manual overrides take precedence over recorded observations,
-then authored defaults. Freeze external samples with their time and expiry so seeking cannot
+Keep the previous complete client and pack or show its still. Manual
+overrides take precedence over recorded observations, then authored
+defaults. Freeze external samples with their time and expiry so seeking cannot
 rewrite yesterday's weather. Calendar, local solar time and season inputs
 need an explicit locale and hemisphere policy. Keep host time zone and
 private location out of a shared pack.

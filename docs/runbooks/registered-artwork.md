@@ -7,6 +7,10 @@ charred wood, ash and stones on the bank. Talvisatama grows two ice
 shelves and three floes over the ripples. The gaps still show moving
 water and the foreground snow falls in front.
 
+The [cold hearth](../../experiments/lr_t05/kipinakoski.png) and
+[shore ice](../../experiments/lr_t05/talvisatama.png) proof frames show
+the full 1720 × 720 output with foreground snow disabled.
+
 ## Build and inspect
 
 In the repository's Nix development shell, use a fresh destination slug
@@ -76,7 +80,7 @@ intact. Rollback reopens and checks the prior pack before switching.
 It exchanges the two positions, so another rollback returns to the
 newer version. Keep old versions while readers may hold paths. A missing
 or damaged selection needs recovery from the retained original in a new
-store. Hashes detect drift, not authorship. Local rename is atomic within
+store. Hashes detect accidental changes. They cannot identify an author. Local rename is atomic within
 one filesystem and does not promise durability through hardware failure.
 
 ## Reproduce the proof

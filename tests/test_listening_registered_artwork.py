@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+from PIL import Image, ImageChops
 
 SRC = Path(__file__).resolve().parents[1] / 'src'
 sys.path.insert(0, str(SRC))
@@ -84,6 +85,14 @@ class RegisteredArt(unittest.TestCase):
         file.rename(pack/'other')
         file.symlink_to(pack/'other')
         with self.assertRaisesRegex(ValueError, 'Linked'):
+            pixel_scene.load(pack)
+
+    def test_one_pixel_translation_of_same_plate(self):
+        pack = art.build(ICE, self.root/'translated')
+        with Image.open(pack/'plate.png') as plate:
+            shifted = ImageChops.offset(plate, 1, 0)
+        shifted.save(pack/'plate.png')
+        with self.assertRaisesRegex(ValueError, 'shifted plate'):
             pixel_scene.load(pack)
 
     def test_copy_and_edited_preview(self):
