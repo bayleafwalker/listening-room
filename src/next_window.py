@@ -245,6 +245,13 @@ class NextWindow(Adw.ApplicationWindow):
         self.build_menu()
         self.show_page('loading')
 
+    def open_scene_editor(self):
+        from next_pixel_editor import SceneEditor
+
+        if getattr(self, 'scene_editor', None) is None:
+            self.scene_editor = SceneEditor(self)
+        self.scene_editor.present()
+
     def build_menu(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_top=6, margin_bottom=6,
                       margin_start=6, margin_end=6)
@@ -255,6 +262,7 @@ class NextWindow(Adw.ApplicationWindow):
         box.append(menu_item('Add a link…', self.listen.add_link, self.menu_popover))
         box.append(menu_item('Other players…', self.open_players, self.menu_popover))
         box.append(menu_item('Mini player', self.open_mini, self.menu_popover))
+        box.append(menu_item('Scene editor…', self.open_scene_editor, self.menu_popover))
         box.append(menu_item('Preferences…', self.open_preferences, self.menu_popover))
         box.append(menu_item('Keyboard shortcuts', self.shortcuts_dialog, self.menu_popover))
         box.append(menu_item('About', self.about_dialog, self.menu_popover))
@@ -1382,8 +1390,7 @@ class NextWindow(Adw.ApplicationWindow):
     def mini_closed(self, window):
         window.player.close()
         self.mini_window = None
-        if not self.get_visible():
-            self.on_close()
+        if not self.get_visible() and not self.on_close():
             self.destroy()
         return False
 
@@ -1915,6 +1922,12 @@ class NextWindow(Adw.ApplicationWindow):
         if self.mini_window is not None and not self.closed:
             self.set_visible(False)  # the mini player keeps the session in view; closing it ends the app
             return True
+        if getattr(self, 'scene_editor', None) is not None:
+            self.scene_editor.close()
+            if self.scene_editor is not None:
+                self.set_visible(True)
+                self.scene_editor.present()
+                return True
         self.closed = True
         self.watching.close()
         self.phone_stream.close()

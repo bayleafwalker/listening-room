@@ -1,14 +1,52 @@
 # Paint a room that moves
 
-The source of a pixel scene is a pair of files. `plate.png` is the finished still
-painting. `scene.json` tells the player when and where to light its pixels.
-The review tools run the same renderer as the desktop and need no session,
-display or audio player.
+The player needs two files. `plate.png` is the finished still painting.
+`scene.json` tells the player when and where to light its pixels. A scene
+drawn with strokes also keeps the editable points in `strokes.json`.
+
+## Edit a scene in Listening Room
+
+Choose **Scene editor…** from the app menu. Use the title at the top to
+switch paintings, **Open scene folder…** or start **New from indexed PNG…**.
+The editor previews changes independently of the room that's playing.
+
+- **Talvisatama** — Select **Beacon lens**. In the signal graph, drag a low
+  point upward. Watch the red lens and its reflection brighten together
+  between flashes. Select **Water** and turn on **Mask** to check the
+  shoreline. With **Guides** on, use **Edit** to drag a corner of the outline.
+- **Kipinäkoski** — Select **Main fall**. Scroll to zoom in, drag a point
+  sideways and change its **Width**. Click a swatch in **Cycling palette**
+  to recolour a highlight. Try **Rising embers** to see a stroke running up
+  from the fire.
+
+Press **Space** to play or pause. Drag the timeline to pause at a frame.
+Toggle **Original** to compare the opened scene at that same frame. Use the
+frame buttons to check the jump from 576 to 1 in either painting. The eye
+beside a layer hides it only in the preview. Both save and export include
+hidden layers. **Ctrl+Z** undoes an edit and **Ctrl+Shift+Z** redoes it.
+
+Use **+** to add a layer. **Area** includes a region and **Cut out** makes a
+hole. To make a ripple follow a light, choose the same **Signal** on both.
+**Copy as new signal** gives a layer its own editable curve. A colour path
+offers **Stroke** to add a ribbon running strictly up
+or down, or **Path** to replace a raw pixel sequence. Click to place points,
+double-click to finish or press **Esc** to cancel. If an edit is invalid,
+the last good frame stays visible while you correct it.
+
+Use **Scene details** to describe the painting, set the focal point and
+adjust the frame rate. The frame count stays fixed.
+**Save copy…** (**Ctrl+S**) creates a new scene under
+`$XDG_DATA_HOME/listening-hub/pixel_scenes/`, which defaults to
+`~/.local/share/listening-hub/pixel_scenes/`. Choose it in
+**Mix → Scene → Change…** or **Open scene** without restarting. **Export…**
+writes a portable scene folder under a location you choose. Both actions
+open the new copy for further editing and leave the original intact.
 
 ## Look at Talvisatama
 
-From the repository root, enter `nix develop`. Put the proofs in a fresh
-directory so an experiment never overwrites the original.
+The command-line tools use the desktop renderer and need no session,
+display or audio player. From the repository root, enter `nix develop`.
+Put the proofs in a fresh directory so an experiment never overwrites the original.
 
 ```sh
 tool=scripts/pixel-scene.py
@@ -28,11 +66,12 @@ python3 "$tool" export "$scene" "$proof/harbour.mp4" --scale 2
   left, with x growing rightward and y downward.
 - `masks` writes numbered PNGs and prints which layer each number belongs
   to. White marks where a layer may draw. Stack a mask over your painting in
-  the editor at partial opacity. Inspect edges at high zoom. On the harbour,
+  an image editor at partial opacity. Inspect edges at high zoom. On the harbour,
   trace the boundary around the posts, shore ice and reeds.
-- `preview` renders a lossless PNG at one zero-based frame. Turn snow off
-  when comparing the beacon and its reflection so a passing flake cannot
-  hide a change. Both `preview` and `export` accept `--no-snow`.
+- `preview` renders a lossless PNG. Frame 1 in the scene editor is
+  `--frame 0` here. Turn snow off when comparing the beacon and its
+  reflection so a passing flake cannot hide a change. Both `preview`
+  and `export` accept `--no-snow`.
 - `export` writes exactly one silent H.264 loop. The default uses the plate's
   resolution. `--scale 2` repeats each pixel in a 2 × 2 block, taking this
   painting from 1720 × 720 to 3440 × 1440. Use it for odd-sized plates too,
@@ -60,7 +99,10 @@ python3 "$tool" check "$scene"
 
 ## Plan motion on the grid
 
-Edit `scene.json` and rerun `check` after each change. The
+For a pack with only a plate and manifest, edit `scene.json` and rerun
+`check` after each change. If it has `strokes.json`, [edit and recompile
+the drawing](#trace-a-waterfall-or-a-flame). The editor checks that the
+drawing matches the manifest before opening it. The
 [field reference](../plans/listening-room-pixel-scenes.md) describes the
 layer parameters, bounds and clock. The [harbour manifest](../../src/pixel_scenes/talvisatama/scene.json)
 is a complete example.
@@ -164,15 +206,17 @@ Stage the plate, manifest and any stroke drawing. Run the scene tests and
 open the scene from the desktop's scene chooser. To undo an edit, restore
 the previous version of the whole pack.
 
-From a checkout, run the focused suites and exercise the real GTK chooser
-with the test player. The probe writes its screenshots to the chosen
-directory.
+From a checkout, run the focused suites and exercise the GTK chooser and
+editor with the test player. The probes write screenshots to fresh directories.
 
 ```sh
-scripts/listening-dev.sh test test_listening_pixel_scene test_listening_pixel_loop test_listening_pixel_author
+scripts/listening-dev.sh test test_listening_pixel_scene test_listening_pixel_loop \
+    test_listening_pixel_author test_listening_pixel_documents test_listening_pixel_edit \
+    test_listening_pixel_preview test_listening_pixel_canvas
 scripts/listening-dev.sh probe "$(mktemp -d)" listening-pixel-scene
+scripts/listening-dev.sh probe "$(mktemp -d)" listening-scene-editor
 ```
 
-Restart the desktop after adding or editing a pack. From **Mix → Scene**
+Restart the desktop after adding or editing a bundled pack. From **Mix → Scene**
 choose **Change…** or **Open scene**, then the new title. **Save as my
 room…** keeps it with the current source.

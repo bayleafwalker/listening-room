@@ -2,9 +2,7 @@
 """Author and review a pixel scene offline. See docs/runbooks/pixel-scenes.md."""
 import argparse
 import json
-import math
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,26 +12,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import pixel_catalogue  # noqa: E402
 import pixel_scene  # noqa: E402
-
-
-def new(directory, plate, title, description):
-    with Image.open(plate) as image:
-        if image.format != 'PNG' or image.mode != 'P':
-            raise ValueError('supply an indexed PNG exported from your paint editor')
-        width, height = image.size
-    spec = {
-        'schema': pixel_catalogue.SCHEMA, 'id': directory.name, 'revision': 1,
-        'title': title, 'description': description, 'motion': 'A few snowflakes drift past.',
-        'accent': '#99bbdd', 'size': [width, height], 'focal': [.5, .5],
-        'fps': 24, 'frames': 576, 'seed': 42, 'signals': {},
-        'layers': [{'id': 'snow', 'kind': 'snow', 'color': [217, 227, 253],
-                    'count': 80, 'cycles': 2, 'fall': min(height, 160), 'drift': min(width, 40),
-                    'size': 1, 'opacity': .7}],
-    }
-    directory.mkdir()
-    shutil.copyfile(plate, directory / 'plate.png')
-    (directory / 'scene.json').write_text(json.dumps(spec, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
-    pixel_scene.load(directory)
+from pixel_documents import manifest_text, new, trace  # noqa: E402
 
 
 def check(scene, point):
@@ -50,74 +29,6 @@ def check(scene, point):
         report['sample'] = {'xy': point, 'index': index, 'rgb': scene.palette[index].tolist(),
                             'layers': [name for name, mask in masks.items() if mask[y, x]]}
     print(json.dumps(report, indent=2))
-
-
-def stroke_path(strokes, size, colors, name):
-    """Rasterise vertical ribbons. The last stroke at an intersection sets the phase."""
-    width, height = size
-    phase = {}
-    if not isinstance(strokes, list) or not strokes:
-        raise ValueError(f'{name} needs at least one stroke')
-    for points in strokes:
-        if not isinstance(points, list) or len(points) < 2:
-            raise ValueError(f'{name} needs at least two points per stroke')
-        for point in points:
-            if not (isinstance(point, list) and len(point) == 4 and all(type(v) is int for v in point)):
-                raise ValueError(f'{name} needs integer [time, x, y, width] points')
-            _, x, y, w = point
-            if not (0 <= y < height and 1 <= w <= width and 0 <= x - (w-1)//2 <= width - w):
-                raise ValueError(f'{name} has a stroke outside the plate')
-        direction = 1 if points[-1][2] > points[0][2] else -1
-        for (t0, x0, y0, w0), (t1, x1, y1, w1) in zip(points, points[1:]):
-            if t1 <= t0 or (y1-y0)*direction <= 0:
-                raise ValueError(f'{name} needs increasing time and strictly rising or falling y')
-            for y in range(y0, y1 + direction, direction):
-                u = (y-y0) / (y1-y0)
-                w = math.floor(w0 + u*(w1-w0) + .5)
-                left = math.floor(x0 + u*(x1-x0) - (w-1)/2 + .5)
-                if left < 0 or left + w > width:
-                    raise ValueError(f'{name} has a stroke outside the plate')
-                step = (t0 + u*(t1-t0)) % colors
-                for x in range(left, left+w):
-                    phase[x, y] = step
-    # A v1 cycle assigns palette entries by index modulo colour count. Rank
-    # the phases into balanced groups, approximating unevenly populated steps.
-    pixels = sorted(phase, key=lambda p: (phase[p], p[1], p[0]))
-    slots = sorted(range(len(pixels)), key=lambda k: k % colors)
-    path = [None] * len(pixels)
-    for index, pixel in zip(slots, pixels):
-        path[index] = list(pixel)
-    return path
-
-
-def trace(directory):
-    """Compile the editable strokes.json to an ordinary v1 scene."""
-    with (directory / 'strokes.json').open(encoding='utf-8') as stream:
-        spec = json.load(stream, object_pairs_hook=pixel_catalogue._unique)
-    pending = []
-    if isinstance(spec, dict) and isinstance(spec.get('layers'), list):
-        for layer in spec['layers']:
-            if isinstance(layer, dict) and 'strokes' in layer:
-                if layer.get('kind') != 'cycle' or 'path' in layer:
-                    raise ValueError('strokes replace path on cycle layers only')
-                pending.append((layer, layer.pop('strokes')))
-                layer['path'] = [[0, 0], [1, 0]]  # validate dimensions and palettes before rasterising
-    pixel_catalogue.validate(spec, directory.name)
-    for layer, strokes in pending:
-        layer['path'] = stroke_path(strokes, spec['size'], len(layer['colors']), layer['id'])
-    pixel_catalogue.validate(spec, directory.name)
-    return spec
-
-
-def manifest_text(spec):
-    """Keep long lists of coordinates compact and group them by layer."""
-    def compact(value):
-        return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
-
-    fields = [f'  "{key}": {compact(value)}' for key, value in spec.items() if key != 'layers']
-    layers = ',\n'.join('    ' + compact(layer) for layer in spec['layers'])
-    fields.append('  "layers": [\n' + layers + '\n  ]')
-    return '{\n' + ',\n'.join(fields) + '\n}\n'
 
 
 def export(scene, path, scale, snow):

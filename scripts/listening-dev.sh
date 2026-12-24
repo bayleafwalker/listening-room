@@ -58,7 +58,7 @@ case "${1:-}" in
       set -e
       # Mirror the build sandbox: never read the live desktop session state.
       scratch=$(mktemp -d); trap "rm -rf \"$scratch\"" EXIT
-      export HOME=$scratch XDG_STATE_HOME=$scratch/state XDG_CONFIG_HOME=$scratch/config XDG_CACHE_HOME=$scratch/cache
+      export HOME=$scratch XDG_STATE_HOME=$scratch/state XDG_CONFIG_HOME=$scratch/config XDG_CACHE_HOME=$scratch/cache XDG_DATA_HOME=$scratch/data
       unset XDG_RUNTIME_DIR WAYLAND_DISPLAY DISPLAY DBUS_SESSION_BUS_ADDRESS HYPRLAND_INSTANCE_SIGNATURE
       export LISTENING_TEST_MPV=$(command -v mpv)
       python3 tests/run_suites.py "$@"
