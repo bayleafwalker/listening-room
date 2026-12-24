@@ -1,5 +1,8 @@
 # Nine studies · LR-T07
 
+[Human study and facilitator instructions](human/README.md) are ready for
+intake. Its separate rehearsal contains no human votes or timings.
+
 Three new paintings, three independently constructed motion scores per
 painting and a judge that can propose local edits. The input is an approved
 indexed still. The output is a folder the existing scene editor can open.
