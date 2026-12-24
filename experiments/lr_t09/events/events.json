@@ -1,0 +1,284 @@
+{
+ "dwell-kipinakoski": {
+  "branch": "tended",
+  "digest": "1a611d1a2b825925d45e9eeae4e9a5db6f6456e1f6dd13743f016b13a2a383f5",
+  "events": [
+   [
+    18,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    5,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    6,
+    "FALL",
+    "sky",
+    1
+   ],
+   [
+    3,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    14,
+    "FALL",
+    "sky",
+    1
+   ],
+   [
+    4,
+    "FALL",
+    "sky",
+    0
+   ],
+   [
+    6,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    4,
+    "END"
+   ]
+  ],
+  "origin_ms": 1798000000000,
+  "pack": "kipinakoski",
+  "schema": "weather-hour/v1"
+ },
+ "dwell-talvisatama": {
+  "branch": "crossing",
+  "digest": "61e76aa9df55fd2211a59677cd6de5a6a2cdac5030ea82a3f66fff202c619366",
+  "events": [
+   [
+    18,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    5,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    6,
+    "FALL",
+    "sky",
+    1
+   ],
+   [
+    3,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    14,
+    "FALL",
+    "sky",
+    1
+   ],
+   [
+    4,
+    "FALL",
+    "sky",
+    0
+   ],
+   [
+    6,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    4,
+    "END"
+   ]
+  ],
+  "origin_ms": 1798000000000,
+  "pack": "talvisatama",
+  "schema": "weather-hour/v1"
+ },
+ "timer-kipinakoski": {
+  "branch": "tended",
+  "digest": "1a611d1a2b825925d45e9eeae4e9a5db6f6456e1f6dd13743f016b13a2a383f5",
+  "events": [
+   [
+    10,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    10,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    10,
+    "FALL",
+    "sky",
+    1
+   ],
+   [
+    10,
+    "FALL",
+    "sky",
+    0
+   ],
+   [
+    10,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    10,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    0,
+    "END"
+   ]
+  ],
+  "origin_ms": 1798000000000,
+  "pack": "kipinakoski",
+  "schema": "weather-hour/v1"
+ },
+ "timer-talvisatama": {
+  "branch": "crossing",
+  "digest": "61e76aa9df55fd2211a59677cd6de5a6a2cdac5030ea82a3f66fff202c619366",
+  "events": [
+   [
+    10,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    10,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    10,
+    "FALL",
+    "sky",
+    1
+   ],
+   [
+    10,
+    "FALL",
+    "sky",
+    0
+   ],
+   [
+    10,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    10,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    0,
+    "END"
+   ]
+  ],
+  "origin_ms": 1798000000000,
+  "pack": "talvisatama",
+  "schema": "weather-hour/v1"
+ },
+ "tokens-kipinakoski": {
+  "branch": "tended",
+  "digest": "1a611d1a2b825925d45e9eeae4e9a5db6f6456e1f6dd13743f016b13a2a383f5",
+  "events": [
+   [
+    18,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    11,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    21,
+    "FALL",
+    "sky",
+    1
+   ],
+   [
+    6,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    4,
+    "END"
+   ]
+  ],
+  "origin_ms": 1798000000000,
+  "pack": "kipinakoski",
+  "schema": "weather-hour/v1"
+ },
+ "tokens-talvisatama": {
+  "branch": "crossing",
+  "digest": "61e76aa9df55fd2211a59677cd6de5a6a2cdac5030ea82a3f66fff202c619366",
+  "events": [
+   [
+    18,
+    "RISE",
+    "sky",
+    1
+   ],
+   [
+    11,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    21,
+    "FALL",
+    "sky",
+    1
+   ],
+   [
+    6,
+    "RISE",
+    "sky",
+    2
+   ],
+   [
+    4,
+    "END"
+   ]
+  ],
+  "origin_ms": 1798000000000,
+  "pack": "talvisatama",
+  "schema": "weather-hour/v1"
+ }
+}
