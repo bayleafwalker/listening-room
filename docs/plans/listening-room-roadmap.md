@@ -25,10 +25,11 @@ Done when:
 The [scene architecture and delivery plan](listening-room-scene-time.md)
 covers the optional world format, desktop playback and authoring research.
 LR-T01 through LR-T03 give Talvisatama and Kipinäkoski two histories each.
-LR-T04 adds visual history editing and pixel inspection. LR-T07 now
-[records and replays corrections](../runbooks/pixel-reviews.md). The
-comparison of authoring methods, registered art, shared time and learning
-experiments remain open. Track the dependencies in
+LR-T04 adds visual history editing and pixel inspection. LR-T07
+[records and replays corrections](../runbooks/pixel-reviews.md) and
+[compares three workflows](../../experiments/lr_t07/README.md) on three
+new paintings. Human correction time and end-to-end costs remain unmeasured.
+Registered art, shared time and learning experiments remain open. Track the dependencies in
 [Vuoro](https://github.com/bayleafwalker/vuoro/issues/406). Existing
 WorldWindow import and programme outcomes keep their own acceptance checks.
 

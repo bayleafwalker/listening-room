@@ -1,0 +1,972 @@
+{
+  "schema": "listening-room.lr-t07-challenge/v1",
+  "comparison_sha256": "f80e5e5a368c3c11e57e33330afb41b0e97fbd8c8a8755ea8780d0b806781ac7",
+  "challenge_sha256": "9dade66f8128953d04cd92a41742b9cb6c28ece25a766f0dfe05e60561e681c3",
+  "judge_sha256": "6b98e5dd0bbf525dc95387d010aba82dccde208a0a65ca0456b3180d9025138c",
+  "baselines": [
+    {
+      "scene": "sadevuoro",
+      "program_sha256": "2cc4d5c7441e49fbaa2bed4ae91be58710fb94c85c637325e8ceeb5f3acceff1",
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.065339,
+        "moving_pixels": 4811,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      }
+    },
+    {
+      "scene": "lasisyvyys",
+      "program_sha256": "0e23f2320817bcd9b8a62eac908c745ac459f2f4c4686ea2e65ca3768a14b410",
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.064935,
+        "moving_pixels": 3620,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      }
+    },
+    {
+      "scene": "varjokuu",
+      "program_sha256": "d3691a79a17d1cda67f3350fcb8eb39823ad0fe87dae8205b026c0731887d508",
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.130447,
+        "moving_pixels": 1073,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      }
+    }
+  ],
+  "summary": {
+    "controls": 15,
+    "detected_in_review": 12,
+    "detected": 15,
+    "recovered": 9,
+    "original_restored": 9,
+    "abstained": 3,
+    "audit_veto": 3,
+    "accepted": 9,
+    "expectation_met": 15
+  },
+  "cases": [
+    {
+      "scene": "sadevuoro",
+      "fault": "reverse",
+      "expected": "recover",
+      "diagnostic": "motion_direction",
+      "injected_sha256": "2732c795f42508489eaf8486bac8a3a9be7b6814ac0153f6eb3e3e10903a2c55",
+      "selected_sha256": "2cc4d5c7441e49fbaa2bed4ae91be58710fb94c85c637325e8ceeb5f3acceff1",
+      "before": {
+        "passed": false,
+        "failures": [
+          "motion_direction"
+        ],
+        "samples_per_branch": 14,
+        "direction": -0.065465,
+        "moving_pixels": 4811,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [
+        {
+          "action": "reverse motion",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "samples_per_branch": 14,
+            "direction": 0.065339,
+            "moving_pixels": 4811,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "2cc4d5c7441e49fbaa2bed4ae91be58710fb94c85c637325e8ceeb5f3acceff1"
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.065339,
+        "moving_pixels": 4811,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": true,
+      "original_restored": true,
+      "abstained": false,
+      "audit_veto": false,
+      "accepted": true,
+      "expectation_met": true
+    },
+    {
+      "scene": "sadevuoro",
+      "fault": "protected_pixel",
+      "expected": "recover",
+      "diagnostic": "protected",
+      "injected_sha256": "e7779091ab92fb013d8bf43a8dc7762176a224704891ba5817d05ec98c3d7448",
+      "selected_sha256": "2cc4d5c7441e49fbaa2bed4ae91be58710fb94c85c637325e8ceeb5f3acceff1",
+      "before": {
+        "passed": false,
+        "failures": [
+          "protected"
+        ],
+        "samples_per_branch": 14,
+        "direction": 0.065339,
+        "moving_pixels": 4812,
+        "protected_pixels": 1,
+        "visible_leaks": 1,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [
+        {
+          "action": "clip motion",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "samples_per_branch": 14,
+            "direction": 0.065339,
+            "moving_pixels": 4811,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "2cc4d5c7441e49fbaa2bed4ae91be58710fb94c85c637325e8ceeb5f3acceff1"
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.065339,
+        "moving_pixels": 4811,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": true,
+      "original_restored": true,
+      "abstained": false,
+      "audit_veto": false,
+      "accepted": true,
+      "expectation_met": true
+    },
+    {
+      "scene": "sadevuoro",
+      "fault": "premature_spill",
+      "expected": "recover",
+      "diagnostic": "spill_early",
+      "injected_sha256": "4f735e048d1ad33a525d70ff5935482647b26a90c886f19d2011910678e20967",
+      "selected_sha256": "2cc4d5c7441e49fbaa2bed4ae91be58710fb94c85c637325e8ceeb5f3acceff1",
+      "before": {
+        "passed": false,
+        "failures": [
+          "spill_early",
+          "spill_envelope"
+        ],
+        "samples_per_branch": 14,
+        "direction": 0.065339,
+        "moving_pixels": 4811,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 16551,
+        "source_error": 0.0,
+        "spill_error": 0.5416
+      },
+      "attempted": [
+        {
+          "action": "retime spill",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "samples_per_branch": 14,
+            "direction": 0.065339,
+            "moving_pixels": 4811,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "2cc4d5c7441e49fbaa2bed4ae91be58710fb94c85c637325e8ceeb5f3acceff1"
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.065339,
+        "moving_pixels": 4811,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": true,
+      "original_restored": true,
+      "abstained": false,
+      "audit_veto": false,
+      "accepted": true,
+      "expectation_met": true
+    },
+    {
+      "scene": "sadevuoro",
+      "fault": "flat_motion",
+      "expected": "abstain",
+      "diagnostic": "motion_activity",
+      "injected_sha256": "709a996c888171fcf71505bf0907256a3508ad77183d0deb642ddac5effa7c13",
+      "selected_sha256": "709a996c888171fcf71505bf0907256a3508ad77183d0deb642ddac5effa7c13",
+      "before": {
+        "passed": false,
+        "failures": [
+          "motion_activity",
+          "motion_precision",
+          "motion_span",
+          "motion_direction"
+        ],
+        "samples_per_branch": 14,
+        "direction": 0.0,
+        "moving_pixels": 0,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [
+        {
+          "action": "raise opacity",
+          "kept": false,
+          "metrics": {
+            "passed": false,
+            "failures": [
+              "motion_activity",
+              "motion_precision",
+              "motion_span",
+              "motion_direction"
+            ],
+            "samples_per_branch": 14,
+            "direction": 0.0,
+            "moving_pixels": 0,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "86d302dc5ae2cadb3e9e393ef6a3be33183af46559433422292cbe3ad4dfc47a"
+        }
+      ],
+      "audit": {
+        "passed": false,
+        "failures": [
+          "motion_activity",
+          "motion_precision",
+          "motion_span",
+          "motion_direction"
+        ],
+        "samples_per_branch": 25,
+        "direction": 0.0,
+        "moving_pixels": 0,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": false,
+      "original_restored": false,
+      "abstained": true,
+      "audit_veto": false,
+      "accepted": false,
+      "expectation_met": true
+    },
+    {
+      "scene": "sadevuoro",
+      "fault": "off_grid_dip",
+      "expected": "veto",
+      "diagnostic": "source_envelope",
+      "injected_sha256": "a33b6766f50439de8ba9727b6e1aa8df77cf7670e1aaf238f81630901f99c285",
+      "selected_sha256": "a33b6766f50439de8ba9727b6e1aa8df77cf7670e1aaf238f81630901f99c285",
+      "before": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 14,
+        "direction": 0.065339,
+        "moving_pixels": 4811,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [],
+      "audit": {
+        "passed": false,
+        "failures": [
+          "source_envelope"
+        ],
+        "samples_per_branch": 25,
+        "direction": 0.065339,
+        "moving_pixels": 4811,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.415433,
+        "spill_error": 0.0
+      },
+      "detected_in_review": false,
+      "detected": true,
+      "recovered": false,
+      "original_restored": false,
+      "abstained": false,
+      "audit_veto": true,
+      "accepted": false,
+      "expectation_met": true
+    },
+    {
+      "scene": "lasisyvyys",
+      "fault": "reverse",
+      "expected": "recover",
+      "diagnostic": "motion_direction",
+      "injected_sha256": "4afa3fbe9bc2c6efcb359afd12f94aea8794031fa8235a416430ebb9f65fc136",
+      "selected_sha256": "0e23f2320817bcd9b8a62eac908c745ac459f2f4c4686ea2e65ca3768a14b410",
+      "before": {
+        "passed": false,
+        "failures": [
+          "motion_direction"
+        ],
+        "samples_per_branch": 14,
+        "direction": -0.065815,
+        "moving_pixels": 3620,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [
+        {
+          "action": "reverse motion",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "samples_per_branch": 14,
+            "direction": 0.064935,
+            "moving_pixels": 3620,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "0e23f2320817bcd9b8a62eac908c745ac459f2f4c4686ea2e65ca3768a14b410"
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.064935,
+        "moving_pixels": 3620,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": true,
+      "original_restored": true,
+      "abstained": false,
+      "audit_veto": false,
+      "accepted": true,
+      "expectation_met": true
+    },
+    {
+      "scene": "lasisyvyys",
+      "fault": "protected_pixel",
+      "expected": "recover",
+      "diagnostic": "protected",
+      "injected_sha256": "4740cebdd8a6355d45ddd0690d563313e1a9589c8acea83eee35b41ddf5de1d4",
+      "selected_sha256": "0e23f2320817bcd9b8a62eac908c745ac459f2f4c4686ea2e65ca3768a14b410",
+      "before": {
+        "passed": false,
+        "failures": [
+          "protected"
+        ],
+        "samples_per_branch": 14,
+        "direction": 0.064935,
+        "moving_pixels": 3621,
+        "protected_pixels": 1,
+        "visible_leaks": 1,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [
+        {
+          "action": "clip motion",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "samples_per_branch": 14,
+            "direction": 0.064935,
+            "moving_pixels": 3620,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "0e23f2320817bcd9b8a62eac908c745ac459f2f4c4686ea2e65ca3768a14b410"
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.064935,
+        "moving_pixels": 3620,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": true,
+      "original_restored": true,
+      "abstained": false,
+      "audit_veto": false,
+      "accepted": true,
+      "expectation_met": true
+    },
+    {
+      "scene": "lasisyvyys",
+      "fault": "premature_spill",
+      "expected": "recover",
+      "diagnostic": "spill_early",
+      "injected_sha256": "051ad858b024c4ebd067758cee0ddd8aecf6dac348fd82b0b9ae397231e6b987",
+      "selected_sha256": "0e23f2320817bcd9b8a62eac908c745ac459f2f4c4686ea2e65ca3768a14b410",
+      "before": {
+        "passed": false,
+        "failures": [
+          "spill_early",
+          "spill_envelope"
+        ],
+        "samples_per_branch": 14,
+        "direction": 0.064935,
+        "moving_pixels": 3620,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 5092,
+        "source_error": 0.0,
+        "spill_error": 0.527238
+      },
+      "attempted": [
+        {
+          "action": "retime spill",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "samples_per_branch": 14,
+            "direction": 0.064935,
+            "moving_pixels": 3620,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "0e23f2320817bcd9b8a62eac908c745ac459f2f4c4686ea2e65ca3768a14b410"
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.064935,
+        "moving_pixels": 3620,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": true,
+      "original_restored": true,
+      "abstained": false,
+      "audit_veto": false,
+      "accepted": true,
+      "expectation_met": true
+    },
+    {
+      "scene": "lasisyvyys",
+      "fault": "flat_motion",
+      "expected": "abstain",
+      "diagnostic": "motion_activity",
+      "injected_sha256": "172658850483212e34d283766557ef9415b3980c3b9c3ece5343b973d96c72bc",
+      "selected_sha256": "172658850483212e34d283766557ef9415b3980c3b9c3ece5343b973d96c72bc",
+      "before": {
+        "passed": false,
+        "failures": [
+          "motion_activity",
+          "motion_precision",
+          "motion_span",
+          "motion_direction"
+        ],
+        "samples_per_branch": 14,
+        "direction": 0.0,
+        "moving_pixels": 0,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [
+        {
+          "action": "raise opacity",
+          "kept": false,
+          "metrics": {
+            "passed": false,
+            "failures": [
+              "motion_activity",
+              "motion_precision",
+              "motion_span",
+              "motion_direction"
+            ],
+            "samples_per_branch": 14,
+            "direction": 0.0,
+            "moving_pixels": 0,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "b61694aeb87811bc2817b4dda401b204e96df85fda903118dbc2b7676e609523"
+        }
+      ],
+      "audit": {
+        "passed": false,
+        "failures": [
+          "motion_activity",
+          "motion_precision",
+          "motion_span",
+          "motion_direction"
+        ],
+        "samples_per_branch": 25,
+        "direction": 0.0,
+        "moving_pixels": 0,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": false,
+      "original_restored": false,
+      "abstained": true,
+      "audit_veto": false,
+      "accepted": false,
+      "expectation_met": true
+    },
+    {
+      "scene": "lasisyvyys",
+      "fault": "off_grid_dip",
+      "expected": "veto",
+      "diagnostic": "source_envelope",
+      "injected_sha256": "f9472614707ae2b3bca5224866341065a8efd2e37028fc13f92644ebca9d586a",
+      "selected_sha256": "f9472614707ae2b3bca5224866341065a8efd2e37028fc13f92644ebca9d586a",
+      "before": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 14,
+        "direction": 0.064935,
+        "moving_pixels": 3620,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [],
+      "audit": {
+        "passed": false,
+        "failures": [
+          "source_envelope"
+        ],
+        "samples_per_branch": 25,
+        "direction": 0.064935,
+        "moving_pixels": 3620,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.415997,
+        "spill_error": 0.0
+      },
+      "detected_in_review": false,
+      "detected": true,
+      "recovered": false,
+      "original_restored": false,
+      "abstained": false,
+      "audit_veto": true,
+      "accepted": false,
+      "expectation_met": true
+    },
+    {
+      "scene": "varjokuu",
+      "fault": "reverse",
+      "expected": "recover",
+      "diagnostic": "motion_direction",
+      "injected_sha256": "8bc6effb58f77646f512bb32c76d206e236fe7a42f9e2e3ea0455676f56e35e5",
+      "selected_sha256": "d3691a79a17d1cda67f3350fcb8eb39823ad0fe87dae8205b026c0731887d508",
+      "before": {
+        "passed": false,
+        "failures": [
+          "motion_direction"
+        ],
+        "samples_per_branch": 14,
+        "direction": -0.130604,
+        "moving_pixels": 1073,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [
+        {
+          "action": "reverse motion",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "samples_per_branch": 14,
+            "direction": 0.130447,
+            "moving_pixels": 1073,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "d3691a79a17d1cda67f3350fcb8eb39823ad0fe87dae8205b026c0731887d508"
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.130447,
+        "moving_pixels": 1073,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": true,
+      "original_restored": true,
+      "abstained": false,
+      "audit_veto": false,
+      "accepted": true,
+      "expectation_met": true
+    },
+    {
+      "scene": "varjokuu",
+      "fault": "protected_pixel",
+      "expected": "recover",
+      "diagnostic": "protected",
+      "injected_sha256": "cfb9ed9429cdf7c008ea8e75ab658c9345ca57d205fe925156069996849663b8",
+      "selected_sha256": "d3691a79a17d1cda67f3350fcb8eb39823ad0fe87dae8205b026c0731887d508",
+      "before": {
+        "passed": false,
+        "failures": [
+          "protected"
+        ],
+        "samples_per_branch": 14,
+        "direction": 0.130447,
+        "moving_pixels": 1074,
+        "protected_pixels": 1,
+        "visible_leaks": 1,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [
+        {
+          "action": "clip motion",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "samples_per_branch": 14,
+            "direction": 0.130447,
+            "moving_pixels": 1073,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "d3691a79a17d1cda67f3350fcb8eb39823ad0fe87dae8205b026c0731887d508"
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.130447,
+        "moving_pixels": 1073,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": true,
+      "original_restored": true,
+      "abstained": false,
+      "audit_veto": false,
+      "accepted": true,
+      "expectation_met": true
+    },
+    {
+      "scene": "varjokuu",
+      "fault": "premature_spill",
+      "expected": "recover",
+      "diagnostic": "spill_early",
+      "injected_sha256": "846d3e1099acdc2c6502b100ede4e34f24391eb86eb0334c90e4894fc3cec1c8",
+      "selected_sha256": "d3691a79a17d1cda67f3350fcb8eb39823ad0fe87dae8205b026c0731887d508",
+      "before": {
+        "passed": false,
+        "failures": [
+          "spill_early",
+          "spill_envelope"
+        ],
+        "samples_per_branch": 14,
+        "direction": 0.130447,
+        "moving_pixels": 1073,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 10123,
+        "source_error": 0.0,
+        "spill_error": 0.559826
+      },
+      "attempted": [
+        {
+          "action": "retime spill",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "samples_per_branch": 14,
+            "direction": 0.130447,
+            "moving_pixels": 1073,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "d3691a79a17d1cda67f3350fcb8eb39823ad0fe87dae8205b026c0731887d508"
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 25,
+        "direction": 0.130447,
+        "moving_pixels": 1073,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": true,
+      "original_restored": true,
+      "abstained": false,
+      "audit_veto": false,
+      "accepted": true,
+      "expectation_met": true
+    },
+    {
+      "scene": "varjokuu",
+      "fault": "flat_motion",
+      "expected": "abstain",
+      "diagnostic": "motion_activity",
+      "injected_sha256": "1f92fcb820c891975004e95a7a07785c39e121e7f92b64fc76a49dcce8dcc9b7",
+      "selected_sha256": "1f92fcb820c891975004e95a7a07785c39e121e7f92b64fc76a49dcce8dcc9b7",
+      "before": {
+        "passed": false,
+        "failures": [
+          "motion_activity",
+          "motion_precision",
+          "motion_span",
+          "motion_direction"
+        ],
+        "samples_per_branch": 14,
+        "direction": 0.0,
+        "moving_pixels": 0,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [
+        {
+          "action": "raise opacity",
+          "kept": false,
+          "metrics": {
+            "passed": false,
+            "failures": [
+              "motion_activity",
+              "motion_precision",
+              "motion_span",
+              "motion_direction"
+            ],
+            "samples_per_branch": 14,
+            "direction": 0.0,
+            "moving_pixels": 0,
+            "protected_pixels": 0,
+            "visible_leaks": 0,
+            "premature_spill_pixels": 0,
+            "source_error": 0.0,
+            "spill_error": 0.0
+          },
+          "program_sha256": "714168990ed46767608e561bd1d77405349ab26068a032e3507bb15b3f29a2f4"
+        }
+      ],
+      "audit": {
+        "passed": false,
+        "failures": [
+          "motion_activity",
+          "motion_precision",
+          "motion_span",
+          "motion_direction"
+        ],
+        "samples_per_branch": 25,
+        "direction": 0.0,
+        "moving_pixels": 0,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "detected_in_review": true,
+      "detected": true,
+      "recovered": false,
+      "original_restored": false,
+      "abstained": true,
+      "audit_veto": false,
+      "accepted": false,
+      "expectation_met": true
+    },
+    {
+      "scene": "varjokuu",
+      "fault": "off_grid_dip",
+      "expected": "veto",
+      "diagnostic": "source_envelope",
+      "injected_sha256": "48f9ff7f8ac1903ed2e1560af94dbb0f787342302e2a44451f9e751a5c07633b",
+      "selected_sha256": "48f9ff7f8ac1903ed2e1560af94dbb0f787342302e2a44451f9e751a5c07633b",
+      "before": {
+        "passed": true,
+        "failures": [],
+        "samples_per_branch": 14,
+        "direction": 0.130447,
+        "moving_pixels": 1073,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.0,
+        "spill_error": 0.0
+      },
+      "attempted": [],
+      "audit": {
+        "passed": false,
+        "failures": [
+          "source_envelope"
+        ],
+        "samples_per_branch": 25,
+        "direction": 0.130447,
+        "moving_pixels": 1073,
+        "protected_pixels": 0,
+        "visible_leaks": 0,
+        "premature_spill_pixels": 0,
+        "source_error": 0.448269,
+        "spill_error": 0.0
+      },
+      "detected_in_review": false,
+      "detected": true,
+      "recovered": false,
+      "original_restored": false,
+      "abstained": false,
+      "audit_veto": true,
+      "accepted": false,
+      "expectation_met": true
+    }
+  ]
+}

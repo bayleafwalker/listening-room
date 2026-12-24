@@ -222,6 +222,11 @@ branch. [Start a review](docs/runbooks/pixel-reviews.md) first to keep the
 proposal, scrub through your edits and compare the results pixel by pixel.
 Reviews stay on this device, separate from the painting.
 
+[Nine studies](experiments/lr_t07/README.md) compares one-shot authoring,
+layout rules and fitting from simulated motion. Rebuild the three new
+paintings, play all nine versions offline or inspect the automated repairs.
+These studies open as scene folders in the editor.
+
 The desktop draws the moving pixels from an indexed painting and a
 [scene file](src/pixel_scenes/talvisatama/scene.json). You can also
 [work from the command line](docs/runbooks/pixel-scenes.md#look-at-talvisatama) or

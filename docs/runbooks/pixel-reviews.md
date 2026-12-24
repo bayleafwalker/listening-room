@@ -153,6 +153,8 @@ It says nothing about whether the change improved the scene.
   before sharing. Nothing is uploaded automatically.
 
 Use the bundled pair to check the pipeline. Exclude both from model
-training and from claims about authoring speed. The [evaluation
-plan](../plans/listening-room-scene-time.md) calls for new painting
-families, matched briefs, independent review and comparable costs.
+training and from claims about authoring speed. The
+[first matched trial](../../experiments/lr_t07/README.md) uses three
+fresh paintings, nine first proposals, machine review, negative controls
+and anonymous comparisons. It includes commands for opening the results
+here and inspecting a targeted correction.
