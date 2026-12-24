@@ -145,7 +145,8 @@ class Env:
         folder = self.folder_context.name
         self.folder = folder
         os.environ['HOME'] = folder
-        for key, suffix in [('XDG_STATE_HOME', 'state'), ('XDG_CONFIG_HOME', 'config'), ('XDG_CACHE_HOME', 'cache')]:
+        for key, suffix in [('XDG_STATE_HOME', 'state'), ('XDG_CONFIG_HOME', 'config'), ('XDG_CACHE_HOME', 'cache'),
+                            ('XDG_DATA_HOME', 'data')]:
             path = Path(folder) / suffix
             path.mkdir(mode=0o700)
             os.environ[key] = str(path)

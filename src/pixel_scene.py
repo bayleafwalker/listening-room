@@ -165,15 +165,31 @@ _COMPILE = {'cycle': _cycle, 'light': _light, 'ripple': _ripple, 'snow': _snow}
 
 
 class Scene:
-    def __init__(self, spec, indices, palette):
+    def __init__(self, spec, indices, palette, *, previous=None):
+        """Compile a validated score. An edit can share the previous immutable plate and unchanged programs."""
         self.spec = spec
         self.width, self.height = spec['size']
         self.fps, self.frames = spec['fps'], spec['frames']
         self.indices, self.palette = indices, palette
-        self.base = _packed(palette)[indices.ravel()]
+        if indices.shape != (self.height, self.width):
+            raise ValueError('The drawing and the plate must have the same size')
+        reuse = {}
+        if previous is not None and previous.indices is indices and previous.palette is palette:
+            self.base = previous.base
+            if self.frames == previous.frames and spec['seed'] == previous.spec['seed']:
+                for layer, program in zip(previous.spec['layers'], previous.layers):
+                    link = layer.get('signal')
+                    if not link or spec['signals'].get(link) == previous.spec['signals'][link]:
+                        reuse[layer['id']] = (layer, program)
+        else:
+            self.base = _packed(palette)[indices.ravel()]
         self.signals = {name: _signal(data, self.frames) for name, data in spec['signals'].items()}
         self.layers = []
         for layer in spec['layers']:
+            old = reuse.get(layer['id'])
+            if old and old[0] == layer:
+                self.layers.append(old[1])
+                continue
             # Editing a different layer must not reroll this one's strokes.
             seed = spec['seed'] ^ zlib.crc32(layer['id'].encode('ascii'))
             rng = np.random.Generator(np.random.PCG64(seed))
@@ -188,11 +204,11 @@ class Scene:
     def frame_at(self, time_ms):
         return (time_ms * self.fps // 1000) % self.frames
 
-    def rgba(self, frame_index, *, snow=True):
+    def rgba(self, frame_index, *, snow=True, hidden=()):
         tick = frame_index % self.frames
         out = self.base.copy()
-        for kind, apply in self.layers:
-            if snow or kind != 'snow':
+        for layer, (kind, apply) in zip(self.spec['layers'], self.layers):
+            if layer['id'] not in hidden and (snow or kind != 'snow'):
                 apply(out, tick)
         return out.tobytes()
 

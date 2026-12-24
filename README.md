@@ -204,9 +204,14 @@ Choose either painting in **Mix → Scene → Change…**. If the scene is
 closed, use **Open scene**. The music keeps playing. **Save as my room…**
 remembers the combination. Reduced motion keeps the painting still.
 
+Open **Scene editor…** from the app menu to [edit either painting](docs/runbooks/pixel-scenes.md#edit-a-scene-in-listening-room)
+or start from an indexed PNG. Drag a bend in the waterfall or change the
+beacon's pulse and watch the result as you work. **Save copy…** adds a new
+choice to **Mix → Scene**. The original and the playing room stay as they are.
+
 The desktop draws the moving pixels from an indexed painting and a
-[scene file](src/pixel_scenes/talvisatama/scene.json). You can
-[author another scene](docs/runbooks/pixel-scenes.md) or
+[scene file](src/pixel_scenes/talvisatama/scene.json). You can also
+[work from the command line](docs/runbooks/pixel-scenes.md#look-at-talvisatama) or
 [read how the engine works](docs/plans/listening-room-pixel-scenes.md).
 
 ## Bring in a scene

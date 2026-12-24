@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- [Scene editor…](docs/runbooks/pixel-scenes.md#edit-a-scene-in-listening-room)
+  in the app menu. Edit Talvisatama or Kipinäkoski, open a scene folder or
+  start from an indexed PNG. Preview changes as you draw, compare the same
+  frame with the original and save a personal copy to *Mix → Scene* or
+  export a portable folder. Playback continues throughout.
 - Kipinäkoski, a summer waterfall and campfire under *Mix → Scene*.
   On wide windows the shade behind the controls recedes to the title
   when a pixel scene is idle and the text fits. The new offline

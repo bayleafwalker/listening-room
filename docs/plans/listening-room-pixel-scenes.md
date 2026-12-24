@@ -14,20 +14,22 @@ the view. The whole score lasts 24 seconds. The 1720 × 720 painting fills a
 same renderer with a waterfall and campfire. Ten palette cycles drive
 30,325 path entries across the falling water, spray, flames and sparks.
 The [stroke drawing](../../src/pixel_scenes/kipinakoski/strokes.json)
-is optional authoring input. The offline compiler expands it into the
-existing path representation. The renderer and version 1 format are
-unchanged. An ordinary composition test follows the motion in rendered
-pixels, including the last-to-first frame transition.
+is optional authoring input. The editor and command-line tool share a
+compiler that expands strokes into version 1 paths. A composition test
+follows the motion in rendered pixels, including the last-to-first frame
+transition.
 
 ## From painting to room
 
 1. **Author** a complete still and a small set of changes with the
-   [offline tools](../runbooks/pixel-scenes.md). A pack lives in
-   `src/pixel_scenes/<id>/`. Commit `plate.png` and `scene.json` together.
-   If you used `trace`, also commit the editable `strokes.json`.
-   A silent export is a review copy. The desktop runs directly from the pair.
-2. **Discover** packs once per process. [pixel_catalogue.py](../../src/pixel_catalogue.py)
-   reads the metadata with the standard library. The preset id is
+   [scene editor or command-line tools](../runbooks/pixel-scenes.md).
+   Bundled packs live in `src/pixel_scenes/<id>/`. Commit `plate.png`,
+   `scene.json` and any editable `strokes.json` together.
+2. **Discover** packs with [pixel_catalogue.py](../../src/pixel_catalogue.py).
+   It reads bundled metadata once per process using the standard library.
+   The desktop and session also check the personal collection's directory
+   timestamp so a new save becomes available on the next lookup. Bundled
+   ids take precedence. The preset id is
    `pixel-<id>`. A saved mix stores that id and the regular picture settings.
    Cards, the Now accent and the scene description resolve from the current pack.
    Replacing a revision updates existing mixes on restart.
@@ -46,15 +48,32 @@ pixels, including the last-to-first frame transition.
    The painting supplies its own highlights, so the music-driven light
    sampler stays off for this view.
 
-This path is for reviewed, bundled packs. No executable expressions, paths to
-external assets, session credentials or network fetches belong in a scene.
+Only bundled and personal packs enter the catalogue. No executable expressions,
+paths to external assets, session credentials or network fetches belong in a scene.
 An arbitrary image URL cannot trigger a manifest lookup. Ordinary movie
 scenes and WorldWindow imports keep their existing playback paths. A
 standalone player receives the PNG. Live animation is implemented in GTK.
 
+## Editing and preview
+
+[The editor](../../src/next_pixel_editor.py) keeps undo and redo snapshots
+of the drawing. Its [preview](../../src/next_pixel_preview.py) has a private,
+seekable clock. One worker renders the latest requested frame with the same
+engine as Now. Edits can reuse unchanged paths and layer programs. A late
+frame from an older edit is discarded. A failed edit leaves the last good
+frame on screen. Layer visibility and mask overlays belong to the preview.
+
+[The document tools](../../src/pixel_documents.py) compile each save into a
+temporary folder, copy the indexed plate and any `ARTWORK.md` byte for byte,
+then load the result through the player before publishing it by rename.
+Each copy gets a fresh `my-` id and starts at revision 1. **Save copy…**
+installs it under the listener's data directory. **Export…** writes the
+same pack to a chosen folder. The CLI's `export` produces a silent review
+movie. All three leave the source pack intact.
+
 ## Clock and composition
 
-For integer Unix milliseconds `t`, sample
+For playback at integer Unix milliseconds `t`, sample
 `(t * fps // 1000) % frames`. Frames run from zero through `frames - 1`.
 The next tick wraps directly to zero. Do not duplicate the first frame at
 the end. Wall time lets a viewer join a loop already in progress. A late

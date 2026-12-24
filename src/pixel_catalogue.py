@@ -1,4 +1,4 @@
-"""Read-only, process-local index of the pixel scenes shipped with this build.
+"""Read-only index of bundled paintings and personal copies from the editor.
 
 Discovery is metadata only. The session, CLI and MCP imports stay free of GTK,
 Pillow and NumPy. Only a known plate path can switch the window to a live renderer.
@@ -6,6 +6,7 @@ Pillow and NumPy. Only a known plate path can switch the window to a live render
 from functools import lru_cache
 import json
 import logging
+import os
 from pathlib import Path
 import re
 
@@ -134,44 +135,109 @@ def _unique(items):
 
 def read(directory):
     directory = Path(directory)
-    with (directory / 'scene.json').open(encoding='utf-8') as stream:
+    manifest = directory / 'scene.json'
+    _require(not directory.is_symlink() and manifest.is_file() and not manifest.is_symlink(),
+             'expected a regular scene.json in a scene directory')
+    plate = directory / 'plate.png'
+    _require(not plate.is_symlink() and (not plate.exists() or plate.is_file()), 'expected a regular plate.png')
+    with manifest.open(encoding='utf-8') as stream:
         spec = json.load(stream, object_pairs_hook=_unique)
     validate(spec, directory.name)
     return spec
 
 
-@lru_cache(maxsize=1)
-def _catalogue():
+def personal_root():
+    home = Path(os.environ.get('XDG_DATA_HOME') or '')
+    if not home.is_absolute():
+        home = Path.home() / '.local' / 'share'
+    return home / 'listening-hub' / 'pixel_scenes'
+
+
+def _entry(directory):
+    spec = read(directory)
+    plate = directory / 'plate.png'
+    _require(plate.is_file(), 'missing plate.png')
+    path = str(plate)
+    return ({'id': 'pixel-' + spec['id'], 'name': spec['title'], 'url': path, 'kind': 'local',
+             'poster_path': path, 'still_url': path, 'description': spec['description'],
+             'motion': spec['motion'], 'accent': spec['accent'], 'pixel_revision': spec['revision']},
+            tuple(spec['focal']))
+
+
+@lru_cache(maxsize=128)
+def _copy_entry(directory, version):
+    # A new save changes the parent directory. Do not retrace all the old
+    # manifests every time another painting arrives.
+    return _entry(directory)
+
+
+def _index(root, personal=False):
     ids, plates = {}, {}
-    for manifest in sorted(ROOT.glob('*/scene.json')):
+    for manifest in sorted(root.glob('*/scene.json')):
         directory = manifest.parent
-        plate = directory / 'plate.png'
+        if personal and (not directory.name.startswith('my-') or 'pixel-' + directory.name in _catalogue()[0]):
+            continue
         try:
-            spec = read(directory)
-            _require(plate.is_file(), 'missing plate.png')
+            if personal:
+                _require(not directory.is_symlink(), 'expected a regular folder')
+                meta = manifest.lstat()
+                plate = (directory / 'plate.png').lstat()
+                entry, point = _copy_entry(directory, (meta.st_ino, meta.st_ctime_ns, plate.st_ino, plate.st_ctime_ns))
+            else:
+                entry, point = _entry(directory)
         except (OSError, ValueError, RecursionError) as error:
             logging.getLogger(__name__).warning('Skipping %s (%s)', manifest, error)
             continue
-        slug = 'pixel-' + spec['id']
-        path = str(plate)
-        ids[slug] = {'id': slug, 'name': spec['title'], 'url': path, 'kind': 'local',
-                     'poster_path': path, 'still_url': path, 'description': spec['description'],
-                     'motion': spec['motion'], 'accent': spec['accent'], 'pixel_revision': spec['revision']}
-        plates[path] = tuple(spec['focal'])
+        ids[entry['id']] = entry
+        plates[entry['url']] = point
     return ids, plates
 
 
+@lru_cache(maxsize=1)
+def _catalogue():
+    return _index(ROOT)
+
+
+@lru_cache(maxsize=1)
+def _copies(root, version):
+    return _index(root, personal=True)
+
+
+def _personal():
+    # Saves install an entire immutable directory by rename. Other processes
+    # see that change on their next lookup, even with a warm catalogue.
+    root = personal_root()
+    try:
+        version = root.lstat()
+        if root.is_symlink():
+            return {}, {}
+        return _copies(root, (version.st_ino, version.st_mtime_ns, version.st_ctime_ns))
+    except OSError:
+        return {}, {}
+
+
 def presets():
-    return [dict(entry) for entry in _catalogue()[0].values()]
+    bundled = _catalogue()[0]
+    copies = _personal()[0]
+    return [dict(entry) for group in (bundled, copies) for entry in group.values()]
 
 
 def for_picture(picture):
     identity = picture.get('preset_id') if isinstance(picture, dict) else None
     if isinstance(identity, str) and identity.startswith('pixel-'):
-        return _catalogue()[0].get(identity)
+        item = _catalogue()[0].get(identity)
+        if item is None and identity.startswith('pixel-my-'):
+            item = _personal()[0].get(identity)
+        return dict(item) if item else None
     return None
 
 
 def focal(path):
     """Only registered paths qualify. Never infer a manifest from an arbitrary image URL."""
-    return _catalogue()[1].get(path) if path else None
+    if not path:
+        return None
+    path = str(path)
+    point = _catalogue()[1].get(path)
+    if point is None and path.endswith('/plate.png') and '/my-' in path:
+        point = _personal()[1].get(path)
+    return point
