@@ -609,7 +609,7 @@ class RoomsPage:
         scene = Scene(motion_delay_ms=int(Gtk.Settings.get_default().get_property('gtk-double-click-time')) + 50)
         preset = next((item for item in window.presets if item.get('id') == entry.get('view_id')), {})
         settings = snapshot.get('settings') or {}
-        motion = bool(window.system_animations and not settings.get('reduced_motion') and not settings.get('still'))
+        motion = model.motion_allowed({'settings': settings, 'active': entry.get('recipe')}, window.system_animations)
         scene.show_room({'still': preset.get('still_url') or entry['poster'], 'poster': entry['poster'],
                          'loop': preset.get('url') if preset.get('kind') == 'local' else None}, motion)
         art_frame.set_child(scene)

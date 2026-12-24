@@ -23,6 +23,7 @@ from gi.repository import GLib, Gtk
 
 import embedded_video
 import next_model as model
+import pixel_catalogue
 from next_watching import VISIBILITY_MS, VideoControls, VideoWindow, on_screen, target
 from next_widgets import label, name_it, shared_loop, texture_for
 
@@ -101,9 +102,17 @@ class Vista:
     def _scene_loop(self):
         """Now's loop for the scene vista (the same one Now plays), or None for a still or reduced motion."""
         scene = self.scene
-        if scene is None or Path(scene['url']).suffix.lower() in IMAGE_SUFFIXES:
+        if scene is None:
             return None
         now = self.window.scene
+        if pixel_catalogue.focal(scene['url']):
+            # A local image normally means a still. For a registered plate, share
+            # exactly Now's live clock, including its reduced-motion/error fallback.
+            if now.key and now.key[1] == scene['url']:
+                return now.loop
+            return None
+        if Path(scene['url']).suffix.lower() in IMAGE_SUFFIXES:
+            return None
         if now.loop is not None:
             return now.loop
         if not model.motion_allowed(self.window.snapshot or {}, self.window.system_animations):
@@ -167,6 +176,9 @@ class Vista:
             return
         self.player.set_target(False, None)
         paused = bool(self.scene.get('paused'))
+        if self.popped is not None and pixel_catalogue.focal(self.scene['url']):
+            # The scene can finish loading, fail or become a still while popped.
+            self._show_popped()
         self._want_loop(self._scene_loop() if self.popped is not None else None,
                         self.popped is not None and on_screen(self.popped.picture) and not paused)
 

@@ -133,6 +133,7 @@ stdenvNoCC.mkDerivation {
       ../docs/runbooks
       ../docs/plans/listening-room-visuals.md   # the O14L documentation oracle (C11) reads its Living light note
       ../scripts/weather-masks.py   # the weather unit test checks the committed maps against their derivation (not installed)
+      ../scripts/pixel-scene.py   # round-trip a second scene with the authoring CLI
       ../docs/plans/listening-room-accessibility.md   # the O16A oracles read it (the system's screen reader key)
       ../docs/plans/listening-room-mcp.md         # the O18M documentation oracles read the plan, the programme's P4
       ../docs/plans/listening-room-programme.md   # note and the flake's listening-mcp output
@@ -225,6 +226,7 @@ stdenvNoCC.mkDerivation {
     # Bundled scenes ship with the source tree, not the rendered assets, so changing one
     # never invalidates the expensive room render.
     cp -r src/bundled_scenes "$out/share/listening-hub/"
+    cp -r src/pixel_scenes "$out/share/listening-hub/"
     mkdir -p "$out/share/listening-hub/models"
     ln -s ${voiceModel} "$out/share/listening-hub/models/voice-instrumental.onnx"
     ln -s ${embeddingModel} "$out/share/listening-hub/models/msd-musicnn.onnx"

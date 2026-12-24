@@ -187,6 +187,21 @@ classical from Yle Klassinen.
 The room art and scene inputs are **AI-generated** and released under
 [CC0-1.0](LICENSES/CC0-1.0.txt) (see `src/artwork/LICENSE`); the prompts are in `src/artwork/`.
 
+## Pixel scenes
+
+![Talvisatama at blue hour, with a red waiting room and golden reflections on the harbour](src/pixel_scenes/talvisatama/plate.png)
+
+Open **Mix → Scene → Change…** and choose **Talvisatama**. If the scene is
+closed, use **Open scene**. The music keeps playing as snow crosses the
+harbour, the windows shimmer on the water and a red beacon pulses at the
+end of the pier. **Save as my room…** remembers the combination. With
+reduced motion the painting stays still.
+
+The desktop draws the moving pixels from an indexed painting and a
+[scene file](src/pixel_scenes/talvisatama/scene.json). You can
+[author another scene](docs/runbooks/pixel-scenes.md) or
+[read how the engine works](docs/plans/listening-room-pixel-scenes.md).
+
 ## Bring in a scene
 
 If you keep a promoted WorldWindow loop on this machine, you can make it a
@@ -786,6 +801,7 @@ there and that the room is on Now.
 ## License
 
 The code is GPL-3.0-or-later ([LICENSE](LICENSE)). The room art and scene
-inputs (`src/artwork/`, `src/scene_tuning/`) are CC0-1.0, AI-generated. The
+inputs (`src/artwork/`, `src/scene_tuning/`, `src/pixel_scenes/`) are CC0-1.0.
+The paintings are AI-generated. The
 optional MTG model weights fetched at build time are CC BY-NC-SA 4.0 and
 separately attributed in [`src/models/README.md`](src/models/README.md).

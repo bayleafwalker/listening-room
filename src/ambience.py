@@ -20,6 +20,7 @@ import time
 import urllib.parse
 
 import mpv_ipc
+import pixel_catalogue
 from visual_scenes import SCENES
 
 MODES = ('ambience', 'video')
@@ -135,6 +136,8 @@ def presets():
             'description': scene['description'], 'motion': scene['motion'],
             'audio_tone': scene['audio_tone'], 'accent': scene['accent'],
         })
+    # A pixel scene's local file is also its inert standalone mpv fallback.
+    result.extend(pixel_catalogue.presets())
     # Imported WorldWindow loops are ordinary offline views once their delivery verifies.
     try:
         import scene_import

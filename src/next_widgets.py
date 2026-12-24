@@ -13,6 +13,7 @@ from gi.repository import Adw, Gdk, GLib, Graphene, Gsk, Gtk
 
 import living_light
 import next_model
+import pixel_catalogue
 import poster_cards
 import scene_shedding
 from next_async import pool, run_async
@@ -1192,6 +1193,10 @@ def _sweep():
 
 def shared_loop(path):
     """The loop for this file, or None when LOOP_LIMIT loops already exist (the scene shows its still)."""
+    if pixel_catalogue.focal(path) is not None:
+        # Live paintings do not own a GStreamer pipeline or consume a video slot.
+        import next_pixel_scene
+        return next_pixel_scene.shared_loop(path)
     loop = _LOOPS.get(path)
     if loop is None:
         if len(_LOOPS) >= LOOP_LIMIT:
@@ -1330,7 +1335,8 @@ class Scene(Gtk.Overlay):
 
     @staticmethod
     def _failed(media, _spec, scene):
-        if media.get_error() is not None:
+        # A late error on the outgoing side of a dissolve belongs to that loop.
+        if media is scene.media and media.get_error() is not None:
             scene._fall_back()
 
     def set_living_context(self, on_now=False, enabled=True, reduced=False, music=False, player=None):
@@ -1386,6 +1392,7 @@ class Scene(Gtk.Overlay):
             outgoing = {'loop': self.loop, 'media': self.media, 'handler': self.error_handler}
             self.loop = self.media = None
             self.error_handler = 0
+            self.base.focal = self.picture.focal
             self.base.set_paintable(self.picture.paintable)
             self.base.set_tiles(self.picture.source_size, self.picture.tiles)
             self.base.patches = getattr(self.picture, 'patches', [])
@@ -1400,7 +1407,11 @@ class Scene(Gtk.Overlay):
             self._drop_media()
         self.key = key
         self.closed = False
-        ready = gst_ready(wait=False) if motion and assets.get('loop') else False
+        focal = pixel_catalogue.focal(assets.get('loop'))
+        self.picture.focal = focal or pixel_catalogue.focal(assets.get('still')) or (.5, .42)
+        ready = False
+        if motion and assets.get('loop'):
+            ready = True if focal else gst_ready(wait=False)
         if ready is None:   # still loading: the still now, the loop once GStreamer is known (_gst_known)
             _GST['waiting'].append((self, assets, motion))
         self.want_motion = bool(ready)
@@ -1490,7 +1501,9 @@ class Scene(Gtk.Overlay):
             return
         assets = self._living_assets or {}
         still = assets.get('still') or assets.get('poster')
-        if not still:
+        # Pixel scenes author their own light on the full plate. A music-driven
+        # overlay for a prepared 16:9 movie would light the wrong pixels.
+        if not still or pixel_catalogue.focal(still) is not None:
             self._stop_living('no zones', state='off', zones=0)
             return
         key = (assets.get('id'), still)

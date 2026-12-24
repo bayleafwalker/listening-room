@@ -451,8 +451,9 @@ class MixSheet(Gtk.Box):
     def update(self, snapshot):
         if not self.connecting.get_visible():
             self.room.set_text((snapshot.get('active') or {}).get('name', ''))
-        self.rows['picture'].current_scene = ((snapshot.get('active') or {}).get('picture') or {}).get('preset_id')
         active = snapshot.get('active') or {}
+        picture = active.get('picture') or {}
+        self.rows['picture'].current_scene = picture.get('preset_id') if picture.get('enabled', True) else None
         room_id = active.get('room_id') or active.get('id')
         self.rows['atmosphere'].score_room = (room_id, active.get('name') or 'this room') if room_id else None
         for row in next_model.mix_rows(snapshot):

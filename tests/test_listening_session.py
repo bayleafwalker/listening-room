@@ -185,6 +185,39 @@ class SessionTests(unittest.TestCase):
         self.controller.enter(dict(room_id=identity, **kwargs))
         self.settle()
 
+    def test_pixel_scene_changes_only_the_view_and_survives_saving(self):
+        import ambience
+        import next_model
+        import next_rooms_model
+        self.enter()
+        self.controller.active['picture'].update(preset_id='pasted-link', url='https://example.test/old')
+        self.backend.calls.clear()
+        self.controller.layer({'action': 'select', 'layer': 'picture', 'preset_id': 'pixel-talvisatama'})
+        self.assertEqual([call[0] for call in self.backend.calls], ['start_picture'])
+        saved = self.controller.save({'name': 'Winter library'})['variant']
+        self.assertEqual(saved['picture']['preset_id'], 'pixel-talvisatama')
+        self.assertNotIn('url', saved['picture'])
+        self.assertEqual(saved['music']['source_id'], 'piano')
+        self.assertEqual(self.controller.variants()[0]['picture'], saved['picture'])
+        snapshot = self.controller.snapshot()
+        self.assertEqual(snapshot['accessibility']['scene']['name'], 'Talvisatama')
+        self.assertEqual(next_model.mix_rows(snapshot)[2]['source'], 'Talvisatama')
+        presets = ambience.presets()
+        assets = next_model.scene_assets(saved, presets)
+        plate = assets['still']
+        self.assertEqual(plate, assets['loop'])
+        self.assertTrue(Path(plate).is_file())
+        self.assertEqual(next_model.hero(snapshot, self.rooms)['poster'], plate)
+        card = next_rooms_model.saved_entry(saved, self.rooms, self.sources)
+        self.assertEqual(card['poster'], plate)
+        card['recipe']['picture']['still'] = True
+        self.assertIn('still', next_rooms_model.preview(card, snapshot)['scene'])
+        self.assertEqual(card['accent'], next_model.now_model(snapshot)['accent'])
+        saved['picture']['enabled'] = False
+        self.assertIsNone(next_model.scene_assets(saved, presets)['loop'])
+        self.controller.layer({'action': 'select', 'layer': 'picture', 'preset_id': 'room-library'})
+        self.assertEqual(next_model.hero(self.controller.snapshot(), self.rooms)['poster'], '/artwork/library.jpg')
+
     def test_enter_is_explicit_and_save_roundtrips_all_three_layers(self):
         self.assertIsNone(self.controller.snapshot()['active'])
         self.assertEqual(self.backend.calls, [])
