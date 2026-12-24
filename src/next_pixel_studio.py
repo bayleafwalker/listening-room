@@ -211,12 +211,16 @@ class Studio:
         self.geometry(layer, None, True)
 
     def compile(self, spec):
-        if spec is None:
-            return None
-        pixel_world.encode(spec)
+        engine = self.ed.engine
         if spec is self.ed.doc.base_world:
-            return self.ed.engine.world
-        return pixel_world.World(spec, self.ed.engine, previous=self.ed.world.world)
+            return engine.world
+        world = None
+        if spec is not None:
+            pixel_world.encode(spec)
+            world = pixel_world.World(spec, engine, previous=self.ed.world.world)
+        if engine.artwork is not None:
+            engine.artwork.validate(world)
+        return world
 
     def sync(self, compiled=..., selection=None):
         ed = self.ed

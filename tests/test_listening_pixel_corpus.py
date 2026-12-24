@@ -72,6 +72,17 @@ class CorpusTests(unittest.TestCase):
             for field, value in record['proofs'][0].items():
                 self.assertEqual(row[field], value)
 
+    def test_registered_art_binds_proofs_but_shares_the_holdout(self):
+        import scene_artwork
+        ice = scene_artwork.build(HARBOUR, self.work / 'ice')
+        pairs = [(pack, self.review(pack)) for pack in (HARBOUR, ice)]
+        with self.assertRaisesRegex(ValueError, 'another plate'):
+            log.verify(pairs[1][1], documents.open_scene(HARBOUR)[1])
+        for i, holdout in enumerate((HARBOUR, ice)):
+            result = corpus.export(self.work / f'group-{i}', pairs, [holdout])
+            self.assertEqual(result['samples']['holdout-accepted'], 2)
+            self.assertEqual(result['samples']['train-accepted'], 0)
+
     def test_invalid_export_never_publishes_or_overwrites(self):
         review = self.review(HARBOUR)
         destination = self.work / 'failed'

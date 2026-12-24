@@ -42,7 +42,10 @@ def export(output, pairs, holdout=()):
     packs = [Path(p) for p, _ in pairs] + list(map(Path, holdout))
     if any(output.resolve().is_relative_to(p.resolve()) for p in packs + [pixel_catalogue.ROOT]):
         raise ValueError('choose a corpus directory outside the scene packs')
-    reserved = {reviews._plate(pixel_scene.load(p)) for p in holdout}
+    # Reviews bind to the exact registered art, but variants still share
+    # one source painting for training/holdout isolation.
+    reserved = {reviews._plate(pixel_scene.load(p), include_artwork=False) for p in holdout}
+    seen = set()
     entries, samples = {}, {}
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / 'corpus'
@@ -50,11 +53,14 @@ def export(output, pairs, holdout=()):
         stage.mkdir(mode=0o700)
         programs.mkdir(mode=0o700)
         for pack, path in pairs:
-            record = reviews.verify(path, pixel_scene.load(pack))
+            scene = pixel_scene.load(pack)
+            record = reviews.verify(path, scene)
             key, plate = record['sha256'], record['plate_sha256']
             if key in entries:
                 continue
-            split = 'holdout' if plate in reserved else 'train'
+            family = reviews._plate(scene, include_artwork=False)
+            seen.add(family)
+            split = 'holdout' if family in reserved else 'train'
             program = {k: record[k] for k in ('proposal', 'edits', 'final')}
             _check_text(record['method'])
             _check_text(program)
@@ -64,7 +70,7 @@ def export(output, pairs, holdout=()):
                                 human_elapsed_ms=reviews.human_elapsed_ms(record),
                                 program_sha256=reviews._digest(program), samples=len(record['proofs']))
             samples[key] = record['proofs']
-        if reserved - {e['plate_sha256'] for e in entries.values()}:
+        if reserved - seen:
             raise ValueError('every holdout plate needs at least one verified review')
         counts = dict.fromkeys(PARTITIONS, 0)
         with ExitStack() as stack:
