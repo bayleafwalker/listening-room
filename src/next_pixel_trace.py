@@ -82,6 +82,14 @@ class TraceInspector:
         for step in steps:
             info = []
             key, status = step['key'], step['status']
+            if step['kind'] == 'artwork':
+                # A registered occluder is a fixed asset. Link its control,
+                # never a synthetic effect index or a nonexistent editable mask.
+                signal = step['signal']
+                category = 'defaults' if signal in report['axes'] else 'signal'
+                self.link(category, None if category == 'defaults' else signal,
+                          title(key), f'{signal} · {title(status)}', color=step['after'])
+                continue
             if step['kind'] == 'layer':
                 heading = title(key)
                 if 'loop_signal' in step:

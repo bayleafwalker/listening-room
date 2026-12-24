@@ -73,6 +73,23 @@ in the same window. For direct edits to a working copy, follow the
 Keep a copy of the previous folder. A pack without the optional file opens
 as a short loop.
 
+## Registered variants and shared time
+
+Use [registered artwork](registered-artwork.md) to create a copy with
+a cold hearth or shore ice. Open the copy in the editor and select World.
+Use **Explain** to see an occluding surface and open its driving control.
+Keep the indexed plate and artwork.json together. The original loop,
+still picture and bundled paintings stay unchanged.
+
+[Shared visual history](scene-room.md) distributes the same branch,
+environment and clock to offline clients. Use a matching complete pack
+for each checkpoint. Changing the selected artwork does not change a
+running room. Create a separate authority for the new pack.
+
+The package exposes the source tool below as `listening-pixel`.
+To compare both registered copies in GTK against offline checkpoints,
+run `scripts/listening-dev.sh probe "$(mktemp -d)" listening-registered-room`.
+
 ## Look at Talvisatama
 
 The command-line tools use the desktop renderer and need no session,

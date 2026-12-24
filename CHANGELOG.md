@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- [Registered artwork](docs/runbooks/registered-artwork.md) for a cold hearth
+  and shore ice, with pixel inspection and reversible pack selection.
+- [Shared visual history](docs/runbooks/scene-room.md) with a local clock,
+  branch corrections and offline checkpoints. Use `listening-pixel` for both
+  workflows without changing the playing room.
 - [Offline motion critic trial](experiments/lr_t08/README.md) with
   Pilvitelakka, Kuonapaja and Syvänne. Includes the fitted model, a
   method-blind viewer, local timing diagnostics and a replayable comparison.

@@ -125,11 +125,24 @@ with env:
     expect('The scene keeps moving after the controls fade', lambda: window.controls.get_opacity() == 0 and moving())
     expect('Only the title needs shading at rest', lambda: window.now_shade.has_css_class('title-only'))
     print('Idle:', env.shot(window, 'kipinakoski-idle'))
+    # Polling refreshes the label. Change the fake source so the long
+    # track survives a poll between the GTK allocation and the next tick.
     line = window.now_line.get_text()
-    window.now_line.set_text('A long track title ' * 14)
-    expect('Long track names keep the full shade', lambda: not window.now_shade.has_css_class('title-only'))
-    window.now_line.set_text(line)
-    expect('Short titles restore the smaller shade', lambda: window.now_shade.has_css_class('title-only'))
+    music = env.backend.state['music']
+    previous = music.get('title')
+    long_title = 'A long track title ' * 14
+    music['title'] = long_title
+    window.poll()
+    expect('Long track names keep the full shade', lambda:
+           window.now_line.get_text().strip() == long_title.strip()
+           and not window.now_shade.has_css_class('title-only'))
+    if previous is None:
+        music.pop('title')
+    else:
+        music['title'] = previous
+    window.poll()
+    expect('Short titles restore the smaller shade', lambda:
+           window.now_line.get_text() == line and window.now_shade.has_css_class('title-only'))
     window.kick_idle()
     expect('The full band returns behind the controls', lambda: not window.now_shade.has_css_class('title-only'))
     saved = {room['name']: room['picture']['preset_id'] for room in env.controller.variants()}

@@ -19,6 +19,7 @@ from PIL import Image
 import pixel_catalogue
 import pixel_scene
 import pixel_world
+import scene_artwork
 
 
 def new(directory, plate, title, description):
@@ -190,6 +191,7 @@ def export_copy(directory, source, title, parent, *, world=...):
         raise ValueError('Expected a regular plate.png')
     if notes.is_symlink() or (notes.exists() and not notes.is_file()):
         raise ValueError('Expected a regular ARTWORK.md')
+    art = scene_artwork.source(directory)
     original = pixel_world.source(directory)
     if world is ...:
         world = original
@@ -213,6 +215,8 @@ def export_copy(directory, source, title, parent, *, world=...):
             shutil.copyfile(plate, stage / 'plate.png')
             if world is not None:
                 (stage / 'world.json').write_bytes(world)
+            if art is not None:
+                (stage / scene_artwork.NAME).write_bytes(art)
             if notes.is_file():
                 shutil.copyfile(notes, stage / 'ARTWORK.md')
             if any('strokes' in layer for layer in drawing['layers']):

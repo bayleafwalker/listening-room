@@ -37,7 +37,17 @@ illuminates the awning. Preserve the dark vertical support beside the tower.
 
 ## Run it
 
-From the repository root, use the development environment with Python,
+For exact verification of the archived pilot, use the original renderer.
+The verifier binds every pixel module by digest. The registered-artwork
+renderer postdates the trial. From a checkout with the historical Git
+objects, enter a disposable worktree first.
+
+```sh
+git worktree add --detach ../listening-room.worktrees/pilot-audit a3a2e2bb6657abb59a7d84c3354fdb60ec978f47
+cd ../listening-room.worktrees/pilot-audit
+```
+
+From that repository root, use the development environment with Python,
 NumPy and Pillow. No provider, network access, weights, GTK display or
 audio service is needed for the replay. Use fresh destinations.
 

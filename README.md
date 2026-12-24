@@ -221,6 +221,11 @@ to the fire and the light on the kettle. Each 16-minute history plays
 over the original 24-second motion. The player follows the default history.
 The editor lets you try another branch, daylight, season or weather privately.
 
+Try [shore ice and a cold hearth](docs/runbooks/registered-artwork.md)
+on separate copies of the paintings. The [shared clock](docs/runbooks/scene-room.md)
+lets two offline viewers compare the same branch and instant using a
+checkpoint from a local operator. Both tools are opt-in.
+
 Choose **Explain** and click the wake to see which event put it there.
 In **History**, fork the schedule and take the crossing out of just that
 branch. [Start a review](docs/runbooks/pixel-reviews.md) first to keep the

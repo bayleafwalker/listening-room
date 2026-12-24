@@ -35,11 +35,13 @@ def _digest(data):
     return sha256(_encode(data)).hexdigest()
 
 
-def _plate(engine):
+def _plate(engine, *, include_artwork=True):
     # Ignore PNG encoder metadata. Preserve the actual indices, palette and size.
     identity = sha256(_encode([engine.width, engine.height]))
     identity.update(engine.indices.tobytes())
     identity.update(engine.palette.astype('<i2', copy=False).tobytes())
+    if include_artwork and engine.artwork is not None:
+        identity.update(engine.artwork.identity)
     return identity.hexdigest()
 
 
@@ -121,6 +123,9 @@ def _compile(snapshot, engine):
     if world is not None:
         pixel_world.encode(world)
         scene.world = pixel_world.World(world, scene)
+    if engine.artwork is not None:
+        engine.artwork.validate(scene.world)
+        scene.artwork = engine.artwork.rebind(scene)
     return scene
 
 

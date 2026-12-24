@@ -17,8 +17,9 @@ them. The desktop can play an accepted version indefinitely offline.
 [Local motion and the v1 pack](listening-room-pixel-scenes.md) remain the
 foundation. LR-T01 through LR-T04 and [correction capture and replay](../runbooks/pixel-reviews.md)
 are implemented. The [LR-T07 comparison](../../experiments/lr_t07/README.md)
-has run on three fresh paintings. Human effort, alternate artwork and shared
-history remain open.
+has run on three fresh paintings. [Registered artwork](../runbooks/registered-artwork.md) and
+[shared visual histories](../runbooks/scene-room.md) are opt-in. The human
+effort study remains open.
 
 ## Runtime architecture
 
@@ -138,8 +139,11 @@ load is an error. A missing optional file is an ordinary v1 scene.
 The ferry can be heard in neither branch. Its passage is inferred from
 the wake. The tree and water behind the dimming fire are sampled from
 nearby parts of the painting. This approximation keeps a single source
-plate. A moving boat, true ice cover and a fully cold hearth call for
-registered additional art in LR-T05.
+plate. LR-T05 adds registered copies with a cold hearth
+and shore ice. The hearth backing takes over when cold reaches 0.88.
+Ice covers selected water at season 0.2 or lower. Foreground snow stays
+above the new surfaces. The original catalogue and local loops remain
+unchanged. A visible moving boat would require additional art.
 
 ### Publishing, verification and recovery
 
@@ -338,14 +342,17 @@ rescale the whole past.
 
 ### Room integration and failure handling
 
-A future room authority selects a pack digest, branch, revision and clock
-origin, and appends ordered changes with expected revisions and idempotency
-keys. A listener receives a snapshot and subsequent events. Late joins
-resolve the same instant. An offline client can continue the last accepted
-revision and reconcile by sequence on reconnect. A stale or missing pack
-falls back to the last complete pack or still. Explicit manual overrides,
-recorded observations and authored defaults need a documented precedence
-order. Freeze external samples with their time and expiry so seeking cannot
+The [local room authority](../runbooks/scene-room.md) binds the pack
+digest, including optional artwork, and clock origin. Each branch has
+ordered changes with expected revisions and idempotency keys. The operator
+syncs a grant-free visual checkpoint per client through a trusted channel.
+There is no network listener or automatic change to desktop playback.
+The authority replays the suffix on refresh. Late joins resolve the same
+instant. An offline client can continue the last accepted
+revision and reconcile by sequence on reconnect. A mismatched pack fails validation.
+Keep the previous complete client and pack or show its still. Manual
+overrides take precedence over recorded observations, then authored
+defaults. Freeze external samples with their time and expiry so seeking cannot
 rewrite yesterday's weather. Calendar, local solar time and season inputs
 need an explicit locale and hemisphere policy. Keep host time zone and
 private location out of a shared pack.
@@ -366,8 +373,8 @@ Use the IDs below for cross-references. Priorities are 1 (foundation),
 | LR-T02 | 1 · art and renderer · implemented | T01 | Both branch pairs, mask isolation, causal effects, convergence and original local frames verified |
 | LR-T03 | 1 · editor, CLI and Now · implemented | T02 | A private comparison and live edits survive save and reopen. A late join follows the authored default. Proof export stays silent |
 | LR-T04 | 2 · visual authoring · implemented | T03 | Edit events, region bindings, dependencies and branch defaults with undo. Trace one pixel to a cause, reject a cycle and reopen a saved fork with equal samples |
-| LR-T05 | 2 · art pipeline | T02 | Ship a fully cold hearth backing and a shoreline or ice variant with registered occlusion. Reject a shifted plate and restore the previous pack |
-| LR-T06 | 2 · session and clock | T03 | Two clients agree on state and sampled frames after a late join, interruption, replay and a correction. Prove a stale grant cannot change shared history |
+| LR-T05 | 2 · art pipeline · implemented | T02 | Ship a fully cold hearth backing and a shoreline or ice variant with registered occlusion. Reject a shifted plate and restore the previous pack |
+| LR-T06 | 2 · local authority and clock · implemented | T03 | Two clients agree on state and sampled frames after a late join, interruption, replay and a correction. Prove a stale grant cannot change shared history |
 | LR-T07 | 2 · evaluation · matched pilot complete | T03 | Nine reviewed programs, matched proofs, fault controls and a separate lamp audit. Human correction effort, billed costs and natural footage remain unmeasured |
 | LR-T08 | 3 · automated critic trial complete | T04, T07 | Four methods compared on three fresh paintings. Promotion still requires lower held-out correction time with zero protected-pixel violations |
 | LR-T09 | 3 · sequence research | T06, T07 | Compare timers, duration modelling and event tokens. Validate quiet spans, calibrated forks, human preference and deterministic replay after removing the model |

@@ -9,7 +9,8 @@ import tempfile
 
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+if Path(__file__).resolve().parent.name == 'scripts':
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import pixel_catalogue  # noqa: E402
 import pixel_scene  # noqa: E402
 from pixel_documents import manifest_text, new, trace  # noqa: E402
@@ -112,7 +113,37 @@ def corrections(args):
         print(json.dumps(pixel_corrections.summary(args.records), indent=2, ensure_ascii=False))
 
 
+def artwork_commands(commands):
+    group = commands.add_parser('artwork', help='build or switch registered painting variants')
+    actions = group.add_subparsers(dest='action', required=True)
+    build = actions.add_parser('build', help='create an editable variant at a fresh destination')
+    build.add_argument('source', type=Path)
+    build.add_argument('destination', type=Path)
+    install = actions.add_parser('install', help='validate and select a complete pack')
+    install.add_argument('pack', type=Path)
+    current = actions.add_parser('current', help='find the active pack')
+    rollback = actions.add_parser('rollback', help='restore the previous complete pack')
+    for action in (install, current, rollback):
+        action.add_argument('store', type=Path)
+
+
+def artwork(args):
+    import scene_artwork
+    if args.action == 'build':
+        pack = scene_artwork.build(args.source, args.destination)
+    elif args.action == 'install':
+        pack = scene_artwork.install(args.pack, args.store)
+    elif args.action == 'current':
+        pack = scene_artwork.current(args.store)
+    else:
+        pack = scene_artwork.rollback(args.store)
+    print(pack)
+
+
 def main():
+    if sys.argv[1:2] == ['room']:
+        import scene_room_cli
+        return scene_room_cli.main(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
 
@@ -121,6 +152,8 @@ def main():
         child.add_argument('directory', type=Path, help='scene directory named after its id')
         return child
 
+    artwork_commands(commands)
+    commands.add_parser('room', help='manage a shared scene clock, grants and offline snapshots')
     starter = command('new', 'copy an indexed PNG into a new scene with an editable snow layer')
     starter.add_argument('plate', type=Path)
     starter.add_argument('--title', required=True)
@@ -177,6 +210,8 @@ def main():
         child.add_argument('--no-snow', action='store_true')
     args = parser.parse_args()
     try:
+        if args.command == 'artwork':
+            return artwork(args)
         if args.command == 'correction-corpus':
             import pixel_corpus
             manifest = pixel_corpus.export(args.output, args.pair, args.holdout)
@@ -247,4 +282,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

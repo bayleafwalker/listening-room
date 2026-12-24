@@ -34,8 +34,8 @@ editor and CLI. It includes a local model adapter, batch processing and a
 portable visual proof. Human correction time and end-to-end costs remain unmeasured.
 The [LR-T08 critic trial](../../experiments/lr_t08/README.md) trains a
 local scorer and compares four approaches on 60 decisions. The scorer
-remains experimental pending independent timed authoring. Registered art
-and shared time remain open. Track the dependencies in
+remains experimental pending independent timed authoring. [Registered variants](../runbooks/registered-artwork.md)
+and [shared visual histories](../runbooks/scene-room.md) are opt-in. Track the dependencies in
 [Vuoro](https://github.com/bayleafwalker/vuoro/issues/406). Existing
 WorldWindow import and programme outcomes keep their own acceptance checks.
 
@@ -109,20 +109,26 @@ effort and elapsed time (estimates labelled), in its plan's revision log.
 ## Scene research follow-up
 
 The [scene plan](listening-room-scene-time.md) retains the prerequisites.
-T01–04, the T07 automated pilot and the T08 automated comparison are complete.
+T01–06, the T07 automated pilot and the T08 automated comparison are complete.
 T08 P3 research also completed the [frozen live replay](../../experiments/lr_t08/results/jev-live/v1/README.md)
 after the automated comparison. All 60 answers scored offline with paired
 controls. Revert its evidence PR without spending again. The [T08 P3 phase and abstention study](../../experiments/lr_t08/phase/README.md)
 is complete. Research compared rows, trained and graph scores, adjacent and
 multiscale links on 144 native loops. Both localisers restored 24/72 faults
 and abstained on 36/72 legal loops. No promotion. Revert the phase PR to
-remove the study. All work below remains open. Evidence paths are proposed under experiments/.
+remove the study.
+
+T05 P2 art after T02 shipped the [registered pack proof](../../experiments/lr_t05/proof.json).
+Both packs restore their earlier frames by switching the active selection.
+T06 P2 runtime after T03 shipped the [two-client recovery proof](../../experiments/lr_t06/evidence.json).
+To leave shared time, use the unmodified local history. Neither rollback grants
+write access. T09 still depends on the T07 human study.
+
+All work below remains open. Evidence paths are proposed under experiments/.
 
 | Work and owner | After | Acceptance | Evidence | Rollback |
 |---|---|---|---|---|
 | T07 P2 human cost · authoring | T07 pilot and correction capture | [Harness rehearsed](../../experiments/lr_t07/human/README.md), human block open. Randomise method-blind sessions on fresh paintings, natural references and real rejected proposals. Separate preview votes from edits. Group by painting and family. Record active and idle time, retries, rejection, accepted output, actual charges and time to acceptance | lr_t07/human | Disable capture and restore original proposals |
 | T08 P3 advisory trial · editor | Phase and human cost | Compare rules alone with local advice and only justified graph or Jev alternatives. Show suspect region, explanation, reversible patch and abstention. Bound retries and stop on regression or no gain. Require lower held-out correction effort and zero protected writes | lr_t08/editor | Manual undo and rules only |
-| T05 P2 registration · art | T02 | Check cold hearth backing for Kipinäkoski and shoreline or ice for Talvisatama. Validate exposed pixels and occlusion, reject shifted art and prove atomic restoration | lr_t05/registration | Restore prior pack atomically |
-| T06 P2 shared time · runtime | T03 | Define clocks, frozen environmental samples, branch-local checkpoints, ordered revisions and authority checks. Two clients agree after late join, interruption and correction. Restoration cannot revive expired grants | lr_t06/replay | Return to local history and recheck grants |
 | T09 P3 prediction · research | T06 and T07 | Compare timers, semi-Markov dwell and constrained 1D event tokens referencing spatial entities. Test long silence, calibration, censoring, fork isolation, causality and hour-long preference. Freeze accepted events and prove identical offline seeks without predictor | lr_t09/events | Replay frozen history with timers |
 | Unnumbered spatial research · authoring research | T07 effort baseline | Compare one-shot sparse programs, layout first, registered motion fitting and a small specialist under equal briefs and human budgets. Train on consented corrections with family and style holdouts. Predict material masks, protected edges, phase, speed, occlusion and light links. Ablate graph refinement before joint still, motion and event proposals with T09. Prove single-track edits without repaint and deterministic offline model-free playback | spatial/holdouts | Keep plate, editable score, behaviour graph and history independently versioned and replaceable. Stop at parity with simpler methods |
