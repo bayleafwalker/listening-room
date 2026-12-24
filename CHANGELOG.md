@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- Talvisatama, an animated winter harbour under *Mix → Scene*, works with
+  any source. The desktop draws snow, water and a shared beacon pulse from
+  one indexed painting. Saved mixes retain the view and reduced motion
+  shows the still. The [authoring tools](docs/runbooks/pixel-scenes.md)
+  create and check scene packs, inspect masks and export silent proofs.
 - Phone pairing in the app, and the phone opens a page (PH).
   - *Preferences > Phone and desktop > Play on your phone* pairs this desktop with the Listening Room service
     without a file written by hand: enter the service's address, press *Pair*, and a code is shown. Whoever runs

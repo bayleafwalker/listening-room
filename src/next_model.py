@@ -6,6 +6,8 @@ rules, capability rules and failure wording can be tested without GTK.
 import math
 import re
 
+import pixel_catalogue
+
 MUSIC, AMBIENCE, SCENE = 'Music', 'Ambience', 'Scene'
 # Controller layer names are an implementation detail; people see these words.
 LAYER_WORDS = {'music': MUSIC, 'atmosphere': AMBIENCE, 'picture': SCENE}
@@ -85,9 +87,10 @@ def hero(snapshot, catalogue=()):
     detail = entry.get('subtitle') or ''
     if ambience.get('kind', 'none') != 'none' and ambience.get('name'):
         detail = (detail + ', with ' if detail else 'With ') + ambience['name']
+    view = pixel_catalogue.for_picture(room.get('picture')) or room
     return {'kind': 'now' if active else 'return', 'title': room.get('name') or 'Your listening room',
-            'detail': detail, 'poster': room.get('poster_path') or entry.get('poster_path'),
-            'accent': accent(room.get('accent') or entry.get('accent')),
+            'detail': detail, 'poster': view.get('poster_path') or entry.get('poster_path'),
+            'accent': accent(view.get('accent') or entry.get('accent')),
             'when': None if active else snapshot.get('last_entered_at'),
             'button': ('Open ' if active else 'Return to ') + (room.get('name') or 'your room')}
 
@@ -303,7 +306,8 @@ def now_model(snapshot):
     if not active:
         return None
     primary, secondary = now_line(snapshot)
-    return {'name': active.get('name') or 'Your listening room', 'accent': accent(active.get('accent')),
+    view = pixel_catalogue.for_picture(active.get('picture')) or active
+    return {'name': active.get('name') or 'Your listening room', 'accent': accent(view.get('accent')),
             'chip': source_chip(active), 'line': primary, 'detail': secondary,
             'summary': layer_summary(snapshot), 'state': room_state(snapshot),
             'can_next': can_skip(snapshot), 'can_feedback': can_feedback(snapshot), 'room_volume': snapshot.get('room_volume', 100),
@@ -334,7 +338,7 @@ def mix_rows(snapshot):
                 source, kind = tried.get('name') or 'The ambience you chose', tried.get('kind')
             detail = 'Offline sound' if kind == 'local' else 'Stream'
         else:
-            source = layer.get('name') or 'Scene'
+            source = (pixel_catalogue.for_picture(selection) or layer).get('name') or 'Scene'
             detail = ''
         state = 'couldn’t start' if failed else 'ended' if name == 'music' and station_end(snapshot) else 'closed' if closed and name == 'picture' else (
             'stopped' if closed else status.lower())
@@ -359,6 +363,10 @@ def scene_assets(active, presets):
     """Still art and reviewed loop for the active room's scene, if it has them."""
     preset_id = ((active or {}).get('picture') or {}).get('preset_id')
     preset = next((item for item in presets if item.get('id') == preset_id), {})
+    if preset.get('pixel_revision'):
+        # A saved variant can still point at its original room's poster.
+        return {'id': preset_id, 'still': preset['still_url'], 'poster': preset['poster_path'],
+                'loop': preset['url'] if active['picture'].get('enabled', True) else None}
     return {'id': preset.get('id') or preset_id,
             'still': preset.get('still_url') or (active or {}).get('poster_path') or preset.get('poster_path'),
             'poster': (active or {}).get('poster_path') or preset.get('poster_path'),

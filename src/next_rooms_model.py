@@ -9,6 +9,7 @@ import random
 import listening_hub as hub
 
 import next_model as model
+import pixel_catalogue
 
 MOODS = (('all', 'All'), ('yours', 'Yours'), ('focus', 'Focus'), ('reading', 'Reading'),
          ('late', 'Late night'), ('lively', 'Lively'), ('new', 'Something new'))
@@ -66,8 +67,9 @@ def saved_entry(recipe, catalogue, sources):
     lead = base['name'] if base else (recipe.get('music') or {}).get('name') or source.get('name') or ''
     ambience = _ambience(recipe)
     sub = ', with '.join(part for part in (lead, ambience) if part) if lead else ('With ' + ambience if ambience else 'Your room')
+    view = pixel_catalogue.for_picture(recipe.get('picture')) or recipe
     return {'id': recipe['id'], 'kind': 'saved', 'name': recipe['name'], 'sub': sub,
-            'poster': recipe.get('poster_path') or (base or {}).get('poster_path'), 'accent': recipe.get('accent') or (base or {}).get('accent'),
+            'poster': view.get('poster_path') or (base or {}).get('poster_path'), 'accent': view.get('accent') or (base or {}).get('accent'),
             'args': {'variant_id': recipe['id']}, 'yours': True, 'legacy': False, 'editable': True,
             'moods': sorted(moods_of(base) - {'new'}) if base else [], 'tags': list((base or {}).get('tags') or []),
             'description': ('Your own mix, saved from ' + base['name'] + '.') if base else 'Your own mix.',
@@ -197,7 +199,7 @@ def preview(entry, snapshot):
     """Everything the Room preview shows, in the listener's words."""
     settings = (snapshot or {}).get('settings') or {}
     where = PLACE_PHRASES.get(settings.get('placement') or '9', 'on workspace 9')
-    moving = not (settings.get('still') or settings.get('reduced_motion'))
+    moving = model.motion_allowed({'settings': settings, 'active': entry.get('recipe')})
     if not entry['scene_available']:
         scene = 'No scene for this room'
     elif entry['scene_on']:

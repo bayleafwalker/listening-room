@@ -1027,7 +1027,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         playing = info['state'] == 'playing'
         self.bar_play.set_icon_name('media-playback-pause-symbolic' if playing else 'media-playback-start-symbolic')
         name_it(self.bar_play, 'Pause the room' if playing else 'Play the room')
-        poster = active.get('poster_path')
+        poster = next_model.hero(snapshot).get('poster')
         texture = show_texture(self.bar_picture, poster)
         self.bar_initials.set_text(next_station.initials(name))
         self.bar_initials.set_visible(texture is None)

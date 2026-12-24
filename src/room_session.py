@@ -26,6 +26,7 @@ import audio_layers
 import accessibility
 import living_light
 import mpv_ipc
+import pixel_catalogue
 import room_catalogue
 import station_engine
 import metadata_store
@@ -1261,6 +1262,10 @@ class Controller:
         if active:
             scenes = self._scenes_now()
             scene = next((s for s in scenes if s['room_id'] and s['room_id'] == active.get('room_id')), None)
+            view = pixel_catalogue.for_picture(active.get('picture'))
+            if view:
+                scene = {'room_id': active.get('room_id'), 'name': view['name'],
+                         'description': view['description'], 'source': 'authored'}
             if scene is None:
                 scene = {'room_id': active.get('room_id'), 'name': active.get('name'),
                          'description': accessibility.fallback(active.get('name')), 'source': 'fallback'}
@@ -2686,6 +2691,9 @@ class Controller:
                 picture = _copy(self.active['picture'])
                 if 'enabled' not in args:
                     picture['enabled'] = True
+                if args.get('preset_id') and args['preset_id'] != picture.get('preset_id'):
+                    # A saved local view must never fall back to a previously pasted URL.
+                    picture.pop('url', None)
                 picture.update({key: args[key] for key in ('preset_id', 'enabled', 'still', 'placement', 'display') if key in args})
                 self._start_picture(picture, cancel)
                 if generation == self.generation and not cancel.is_set():
