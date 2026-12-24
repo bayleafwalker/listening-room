@@ -64,8 +64,11 @@ frame from an older edit is discarded. A failed edit leaves the last good
 frame on screen. Layer visibility and mask overlays belong to the preview.
 
 [The document tools](../../src/pixel_documents.py) compile each save into a
-temporary folder, copy the indexed plate and any `ARTWORK.md` and `world.json` byte for byte,
+temporary folder, copy the indexed plate and any `ARTWORK.md` byte for byte,
 then load the result through the player before publishing it by rename.
+An unchanged `world.json` keeps its original bytes. An authored history
+is compiled with the drawing. [Review records](../runbooks/pixel-reviews.md)
+live outside this folder.
 Each copy gets a fresh `my-` id and starts at revision 1. **Save copy…**
 installs it under the listener's data directory. **Export…** writes the
 same pack to a chosen folder. The CLI's `export` produces a silent review

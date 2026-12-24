@@ -82,6 +82,7 @@ class Canvas(Gtk.Widget):
         self._size = (0, 0)
         self.tool, self.guides = 'edit', True
         self.draft = []
+        self.pick = self.probe = None
         self._moving = self._panning = self._mouse = None
         self._changed = False
         self.background = Gdk.RGBA()
@@ -264,6 +265,14 @@ class Canvas(Gtk.Widget):
         self._drag(gesture, dx, dy, True)
 
     def _pressed(self, _click, count, x, y):
+        if self.pick is not None and self.tool == 'edit':
+            point = self._pixel(x, y)
+            if point:
+                self.grab_focus()
+                self.probe = point
+                self.pick(point)
+                self.queue_draw()
+            return
         if self.layer is None or self.tool in ('edit', 'pan'):
             return
         self.grab_focus()
@@ -343,6 +352,14 @@ class Canvas(Gtk.Widget):
                     snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.NEAREST, dest)
                 else:
                     snapshot.append_texture(texture, dest)
+        if self.pick is not None and self.probe:
+            x, y = self.to_screen(*self.probe)
+            ctx = snapshot.append_cairo(bounds)
+            for color, width in ((DARK, 4), (INK, 2)):
+                ctx.arc(x, y, 10, 0, math.tau)
+                ctx.set_source_rgb(*color)
+                ctx.set_line_width(width)
+                ctx.stroke()
         if self.layer and (self.guides or self.draft):
             self._draw_guides(snapshot.append_cairo(bounds))
 

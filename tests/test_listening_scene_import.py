@@ -221,13 +221,23 @@ class SceneImportTest(unittest.TestCase):
 
     def test_sigterm_during_a_transcode_cleans_the_staging_folder(self):
         case = self.release(master=self.master())
-        code = ('import sys, time\nimport scene_import\n'
-                'scene_import._transcode = lambda *args, **kwargs: time.sleep(30)\n'
+        ready = self.root / 'transcoding'
+        code = ('import sys, time\nfrom pathlib import Path\nimport scene_import\n'
+                'def transcode(*args, **kwargs):\n'
+                '    Path(sys.argv[3]).touch()\n'
+                '    time.sleep(30)\n'
+                'scene_import._transcode = transcode\n'
                 'scene_import.import_scene(sys.argv[1], sys.argv[2])\n')
-        process = subprocess.Popen([sys.executable, '-c', code, str(case['release']), str(case['master'])],
+        process = subprocess.Popen([sys.executable, '-c', code, str(case['release']), str(case['master']), str(ready)],
                                    env=dict(os.environ), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            time.sleep(.5)
+            # Probing the master can take longer than half a second on a busy host.
+            # Exercise cleanup only once the child is inside the staged transcode.
+            deadline = time.monotonic() + 10
+            while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(.02)
+            self.assertTrue(ready.exists(), 'import never reached the transcode')
+            self.assertTrue(any((self.data / 'listening-hub').glob('.scene-import-*')))
             process.send_signal(signal.SIGTERM)
             process.wait(timeout=10)
         finally:

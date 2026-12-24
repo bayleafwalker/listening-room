@@ -64,8 +64,9 @@ zero at the harbour. The snow stops without pausing the water. Use
 
 These are preview choices. **Save copy…** and **Export…** retain the
 authored history and its defaults. The player joins that history at the
-current Unix time. To change the schedule, make a portable copy, edit its
-`world.json`, run `check`, then reopen that folder. Follow the
+current Unix time. To [change the schedule, trace a pixel or record a
+review](pixel-reviews.md), choose **History**, **Explain** or **Review…**
+in the same window. For direct edits to a working copy, follow the
 [format and limits](../plans/listening-room-scene-time.md#world-pack-contract).
 Keep a copy of the previous folder. A pack without the optional file opens
 as a short loop.
