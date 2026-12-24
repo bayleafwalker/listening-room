@@ -1,0 +1,35 @@
+{
+  "frozen_sha256": "876b131cf6e3a3237fdf37fb5de513452894062c76caa0a985e5fadbb5f31875",
+  "proofs": {
+    "dwell-kipinakoski": {
+      "changed_frames": 14,
+      "seeks": 20,
+      "sha256": "267fb33d8f6ecb2e842d9fb4e6780342d7aba2c6f764155f0195904130b4f249"
+    },
+    "dwell-talvisatama": {
+      "changed_frames": 14,
+      "seeks": 20,
+      "sha256": "a7c036624a69b9ca8d5370ed1f7569beb17f29314fd8f77fdf1277c45699525b"
+    },
+    "timer-kipinakoski": {
+      "changed_frames": 11,
+      "seeks": 17,
+      "sha256": "6fc37f9e52ac70fe221cadc8522174489cddf84ef7085e8587064e901f870101"
+    },
+    "timer-talvisatama": {
+      "changed_frames": 11,
+      "seeks": 17,
+      "sha256": "52267c2c4ba448ee0eee1719bfe34fb3472d08540680e5193cfe2ef8ee439d40"
+    },
+    "tokens-kipinakoski": {
+      "changed_frames": 11,
+      "seeks": 15,
+      "sha256": "e4d1bea144da5d55870550970c29dd26f1c655bdea2a0f44d54045f81884a7e4"
+    },
+    "tokens-talvisatama": {
+      "changed_frames": 11,
+      "seeks": 15,
+      "sha256": "d468a6bad08c75e17688802f7bff6b9c3b0f32d12a432651510be600d4b31f99"
+    }
+  }
+}

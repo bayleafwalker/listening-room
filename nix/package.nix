@@ -130,6 +130,7 @@ stdenvNoCC.mkDerivation {
       ../tests
       ../experiments/lr_t07   # offline pixel comparison tests, excluded from the installed player
       ../experiments/lr_t08   # offline critic trials and test fixtures only
+      ../experiments/lr_t09   # temporal prediction fixtures
       ../CHANGELOG.md   # the CHANGELOG oracles (o11h C1/C2) read it
       ../README.md      # the O13W documentation oracle reads it, and the scene runbook
       ../docs/runbooks

@@ -122,7 +122,9 @@ T05 P2 art after T02 shipped the [registered pack proof](../../experiments/lr_t0
 Both packs restore their earlier frames by switching the active selection.
 T06 P2 runtime after T03 shipped the [two-client recovery proof](../../experiments/lr_t06/evidence.json).
 To leave shared time, use the unmodified local history. Neither rollback grants
-write access. T09 still depends on the T07 human study.
+write access. The [T09 automated study](../../experiments/lr_t09/README.md)
+ran on simulated histories. Promotion still depends on T07 and hour-long
+listener preference. Keep authored schedules.
 
 All work below remains open. Evidence paths are proposed under experiments/.
 
