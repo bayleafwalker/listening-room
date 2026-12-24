@@ -239,7 +239,8 @@ nineteen runway lamps. The follow-up measures each lamp before deciding
 whether to add a local halo. Keep this experiment separate from the original
 scores. Recheck it on another row of lights before applying it by default.
 
-Collect independent human review and time measurements before training.
+Collect independent human review and time measurements before fitting
+human preferences. A technical critic can first learn from synthetic controls.
 Use synthetic labelled variations for direction, phase, speed, occlusion and
 hard negatives. Split real corrections by whole painting and source family
 before generating crops. Keep a separate style holdout. Compare phase modulo
@@ -272,6 +273,23 @@ histories still belong in the manual world editor. The original pilot
 remains frozen. Yösulku exercises a second light array with reversed
 direction and a different colour, alongside rain and water. These results
 do not establish a preference distribution or qualify a trained specialist.
+
+### LR-T08 · judging one material at a time
+
+The [frozen trial](../../experiments/lr_t08/README.md) scores the pixels of a
+compiled local cycle against a registered brief. It leaves mask prediction,
+scene generation and learning from editor choices for separate trials.
+Rules, the trained model and a bounded blind LLM all found 48 available
+repairs. The model referred three of six cases with no reference option.
+Graph refinement often preserved the right phase through an abrupt pulse.
+A subsequent check localised large phase breaks in four vertical materials,
+but missed small ones. None of these trials estimates human correction time.
+
+Keep the trained scorer outside publication. Next evaluate new source
+families with natural errors, legitimate alternative motion, missing options
+and artist-recorded correction effort. Compare deterministic review with
+and without model advice, include rejections and require zero protected
+writes. Keep the optional live Jev replay distinct from the LLM ballot.
 
 ### Predicting time as a sequence
 
@@ -339,7 +357,7 @@ Use the IDs below for cross-references. Priorities are 1 (foundation),
 | LR-T05 | 2 · art pipeline | T02 | Ship a fully cold hearth backing and a shoreline or ice variant with registered occlusion. Reject a shifted plate and restore the previous pack |
 | LR-T06 | 2 · session and clock | T03 | Two clients agree on state and sampled frames after a late join, interruption, replay and a correction. Prove a stale grant cannot change shared history |
 | LR-T07 | 2 · evaluation · matched pilot complete | T03 | Nine reviewed programs, matched proofs, fault controls and a separate lamp audit. Human correction effort, billed costs and natural footage remain unmeasured |
-| LR-T08 | 3 · local learning | T04, T07 | Compare rules, Jev-style ranking, a small specialist and graph refinement. Require lower held-out correction time with zero protected-pixel violations |
+| LR-T08 | 3 · automated critic trial complete | T04, T07 | Four methods compared on three fresh paintings. Promotion still requires lower held-out correction time with zero protected-pixel violations |
 | LR-T09 | 3 · sequence research | T06, T07 | Compare timers, duration modelling and event tokens. Validate quiet spans, calibrated forks, human preference and deterministic replay after removing the model |
 
 Measure elapsed author time, accepted candidates per brief, repair passes,

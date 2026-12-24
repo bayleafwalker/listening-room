@@ -1,0 +1,188 @@
+{
+  "schema": "lr-t08.responses.v1",
+  "packet_sha256": "daa215bb9008cda0e0f173af45f98611dcbec2a49bab491762f12a63cd2eff9f",
+  "mode": "blind",
+  "model": "blinded-llm",
+  "answers": {
+    "q001": {
+      "choice": "D"
+    },
+    "q002": {
+      "choice": "D"
+    },
+    "q003": {
+      "choice": "A"
+    },
+    "q004": {
+      "choice": "B"
+    },
+    "q005": {
+      "choice": "D"
+    },
+    "q006": {
+      "choice": "A"
+    },
+    "q007": {
+      "choice": "B"
+    },
+    "q008": {
+      "choice": "B"
+    },
+    "q009": {
+      "choice": "C"
+    },
+    "q010": {
+      "choice": "B"
+    },
+    "q011": {
+      "choice": "A"
+    },
+    "q012": {
+      "choice": "A"
+    },
+    "q013": {
+      "choice": "B"
+    },
+    "q014": {
+      "choice": "D"
+    },
+    "q015": {
+      "choice": "A"
+    },
+    "q016": {
+      "choice": "B"
+    },
+    "q017": {
+      "choice": "D"
+    },
+    "q018": {
+      "choice": "D"
+    },
+    "q019": {
+      "choice": "B"
+    },
+    "q020": {
+      "choice": "B"
+    },
+    "q021": {
+      "choice": "D"
+    },
+    "q022": {
+      "choice": "C"
+    },
+    "q023": {
+      "choice": "A"
+    },
+    "q024": {
+      "choice": "C"
+    },
+    "q025": {
+      "choice": "C"
+    },
+    "q026": {
+      "choice": "C"
+    },
+    "q027": {
+      "choice": "B"
+    },
+    "q028": {
+      "choice": "C"
+    },
+    "q029": {
+      "choice": "C"
+    },
+    "q030": {
+      "choice": "A"
+    },
+    "q031": {
+      "choice": "C"
+    },
+    "q032": {
+      "choice": "D"
+    },
+    "q033": {
+      "choice": "B"
+    },
+    "q034": {
+      "choice": "C"
+    },
+    "q035": {
+      "choice": "D"
+    },
+    "q036": {
+      "choice": "D"
+    },
+    "q037": {
+      "choice": "A"
+    },
+    "q038": {
+      "choice": "C"
+    },
+    "q039": {
+      "choice": "B"
+    },
+    "q040": {
+      "choice": "B"
+    },
+    "q041": {
+      "choice": "C"
+    },
+    "q042": {
+      "choice": "B"
+    },
+    "q043": {
+      "choice": "B"
+    },
+    "q044": {
+      "choice": "D"
+    },
+    "q045": {
+      "choice": "C"
+    },
+    "q046": {
+      "choice": "A"
+    },
+    "q047": {
+      "choice": "A"
+    },
+    "q048": {
+      "choice": "B"
+    },
+    "q049": {
+      "choice": "D"
+    },
+    "q050": {
+      "choice": "C"
+    },
+    "q051": {
+      "choice": "D"
+    },
+    "q052": {
+      "choice": "A"
+    },
+    "q053": {
+      "choice": "D"
+    },
+    "q054": {
+      "choice": "B"
+    },
+    "q055": {
+      "choice": "D"
+    },
+    "q056": {
+      "choice": "A"
+    },
+    "q057": {
+      "choice": "C"
+    },
+    "q058": {
+      "choice": "D"
+    },
+    "q059": {
+      "choice": "B"
+    },
+    "q060": {
+      "choice": "C"
+    }
+  }
+}

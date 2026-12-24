@@ -1,0 +1,11 @@
+{
+  "schema": "listening-room.author/v1",
+  "size": [1938, 811],
+  "intent": "A rain squall approaches from the left. Eleven mooring lights lead right toward the winch. A brass lantern catches, then the wet deck answers.",
+  "protect": [[635, 219, 1239, 474], [1302, 234, 1550, 545], [1613, 505, 1910, 733]],
+  "tracks": [
+    {"id":"squall", "kind":"rain", "box":[6, 8, 631, 515], "cycles":4, "count":42, "opacity":0.37, "color":[174, 203, 250]},
+    {"id":"mooring", "kind":"chase-right", "box":[42, 535, 1176, 567], "cycles":4, "count":11, "opacity":0.98, "color":[255, 249, 183]}
+  ],
+  "cue":{"source":[1248, 128, 1301, 197], "spill":[1387, 675, 1532, 810], "delta":[96, 55, 22], "lag_ms":650}
+}

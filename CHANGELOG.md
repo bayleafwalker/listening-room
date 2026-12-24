@@ -6,6 +6,9 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- [Offline motion critic trial](experiments/lr_t08/README.md) with
+  Pilvitelakka, Kuonapaja and Syvänne. Includes the fitted model, a
+  method-blind viewer, local timing diagnostics and a replayable comparison.
 - [Motion authoring](docs/runbooks/scene-authoring.md) in the scene editor
   and `listening-author`. Import an opaque painting, draw guides, fit a
   registered loop or review a model proposal. Compare and undo bounded

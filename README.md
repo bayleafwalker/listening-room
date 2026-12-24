@@ -232,6 +232,11 @@ layout rules and fitting from simulated motion. Rebuild the three new
 paintings, play all nine versions offline or inspect the automated repairs.
 These studies open as scene folders in the editor.
 
+[The critic trial](experiments/lr_t08/README.md) compares a small trained
+motion critic with rules, a blind Jev-style ballot and graph refinement.
+Try three more paintings, compare repairs and inspect a timing break in
+the bubbles above an underwater station. The trial runs outside playback.
+
 The desktop draws the moving pixels from an indexed painting and a
 [scene file](src/pixel_scenes/talvisatama/scene.json). You can also
 [work from the command line](docs/runbooks/pixel-scenes.md#look-at-talvisatama) or

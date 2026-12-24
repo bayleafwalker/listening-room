@@ -1,0 +1,11 @@
+{
+  "schema": "listening-room.author/v1",
+  "size": [1939, 811],
+  "intent": "A leak behind the glass. Bubbles climb the shaft while the console runs left. The hatch beacon warms a reflection half a second later.",
+  "protect": [[1555, 253, 1833, 574], [212, 597, 365, 686], [54, 95, 360, 452]],
+  "tracks": [
+    {"id":"air", "kind":"bubbles", "box":[526, 137, 694, 466], "cycles":3, "count":6, "opacity":0.48, "color":[174, 245, 255]},
+    {"id":"console", "kind":"chase-left", "box":[274, 560, 637, 578], "cycles":3, "count":8, "opacity":0.87, "color":[224, 255, 254]}
+  ],
+  "cue":{"source":[1652, 98, 1739, 176], "spill":[1594, 649, 1793, 806], "delta":[92, 40, 10]}
+}

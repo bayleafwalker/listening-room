@@ -1,0 +1,13 @@
+{
+  "numpy": "2.3.5",
+  "workers": 5,
+  "candidates": 240,
+  "cpu_ms": {
+    "render": 84288.929,
+    "extract": 5183.75,
+    "Vision": 81.708,
+    "Graph": 2759.495,
+    "Rules": 186.431,
+    "gate": 341742.277
+  }
+}

@@ -13,6 +13,11 @@ window starts to brighten at 3.25 seconds. Light reaches the water at 4
 seconds. Switch between **Cue** and **Quiet** at the same instant to see
 what changed. The rain, lamps and water continue through both histories.
 
+For three more source paintings and optional command-line motion feedback,
+see the [LR-T08 trial](../../experiments/lr_t08/README.md). Load the matching
+PNG and JSON from its plates folder. The trained score and timing hints
+cannot accept a project or change a drawing.
+
 ## Draw the brief
 
 1. Start with a single opaque PNG or JPEG. The importer honours EXIF
