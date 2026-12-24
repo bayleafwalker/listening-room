@@ -1,0 +1,314 @@
+{
+  "packet_sha256": "daa215bb9008cda0e0f173af45f98611dcbec2a49bab491762f12a63cd2eff9f",
+  "mode": "live",
+  "count": 60,
+  "raw": {
+    "Rules": {
+      "exact": 54,
+      "repaired": 48,
+      "clean_kept": 6,
+      "clean_damaged": 0,
+      "absent_referred": 0,
+      "referrals": 0,
+      "wrong_choices": 6,
+      "vetoes": 0,
+      "protected_writes": 0
+    },
+    "Vision": {
+      "exact": 57,
+      "repaired": 48,
+      "clean_kept": 6,
+      "clean_damaged": 0,
+      "absent_referred": 3,
+      "referrals": 3,
+      "wrong_choices": 3,
+      "vetoes": 0,
+      "protected_writes": 0
+    },
+    "Graph": {
+      "exact": 37,
+      "repaired": 34,
+      "clean_kept": 3,
+      "clean_damaged": 3,
+      "absent_referred": 0,
+      "referrals": 0,
+      "wrong_choices": 23,
+      "vetoes": 0,
+      "protected_writes": 0
+    },
+    "Incumbent": {
+      "exact": 12,
+      "repaired": 6,
+      "clean_kept": 6,
+      "clean_damaged": 0,
+      "absent_referred": 0,
+      "referrals": 0,
+      "wrong_choices": 48,
+      "vetoes": 0,
+      "protected_writes": 0
+    },
+    "Jev-live": {
+      "exact": 47,
+      "repaired": 41,
+      "clean_kept": 6,
+      "clean_damaged": 0,
+      "absent_referred": 0,
+      "referrals": 0,
+      "wrong_choices": 13,
+      "vetoes": 0,
+      "protected_writes": 0
+    }
+  },
+  "gated": {
+    "Rules": {
+      "exact": 54,
+      "repaired": 48,
+      "clean_kept": 6,
+      "clean_damaged": 0,
+      "absent_referred": 0,
+      "referrals": 0,
+      "wrong_choices": 6,
+      "vetoes": 0,
+      "protected_writes": 0
+    },
+    "Vision": {
+      "exact": 57,
+      "repaired": 48,
+      "clean_kept": 6,
+      "clean_damaged": 0,
+      "absent_referred": 3,
+      "referrals": 3,
+      "wrong_choices": 3,
+      "vetoes": 0,
+      "protected_writes": 0
+    },
+    "Graph": {
+      "exact": 39,
+      "repaired": 34,
+      "clean_kept": 3,
+      "clean_damaged": 2,
+      "absent_referred": 2,
+      "referrals": 8,
+      "wrong_choices": 15,
+      "vetoes": 8,
+      "protected_writes": 0
+    },
+    "Incumbent": {
+      "exact": 12,
+      "repaired": 6,
+      "clean_kept": 6,
+      "clean_damaged": 0,
+      "absent_referred": 0,
+      "referrals": 0,
+      "wrong_choices": 48,
+      "vetoes": 0,
+      "protected_writes": 0
+    },
+    "Jev-live": {
+      "exact": 48,
+      "repaired": 41,
+      "clean_kept": 6,
+      "clean_damaged": 0,
+      "absent_referred": 1,
+      "referrals": 4,
+      "wrong_choices": 9,
+      "vetoes": 4,
+      "protected_writes": 0
+    }
+  },
+  "by_scene": {
+    "kuonapaja": {
+      "Rules": 18,
+      "Vision": 19,
+      "Graph": 11,
+      "Incumbent": 5,
+      "Jev-live": 18
+    },
+    "pilvitelakka": {
+      "Rules": 18,
+      "Vision": 19,
+      "Graph": 13,
+      "Incumbent": 3,
+      "Jev-live": 14
+    },
+    "syvanne": {
+      "Rules": 18,
+      "Vision": 19,
+      "Graph": 15,
+      "Incumbent": 4,
+      "Jev-live": 16
+    }
+  },
+  "by_condition": {
+    "absent": {
+      "Rules": 0,
+      "Vision": 3,
+      "Graph": 2,
+      "Incumbent": 0,
+      "Jev-live": 1
+    },
+    "clean": {
+      "Rules": 6,
+      "Vision": 6,
+      "Graph": 3,
+      "Incumbent": 6,
+      "Jev-live": 6
+    },
+    "crosswind": {
+      "Rules": 6,
+      "Vision": 6,
+      "Graph": 5,
+      "Incumbent": 2,
+      "Jev-live": 6
+    },
+    "faint": {
+      "Rules": 6,
+      "Vision": 6,
+      "Graph": 5,
+      "Incumbent": 1,
+      "Jev-live": 3
+    },
+    "fracture": {
+      "Rules": 6,
+      "Vision": 6,
+      "Graph": 4,
+      "Incumbent": 0,
+      "Jev-live": 6
+    },
+    "gap": {
+      "Rules": 6,
+      "Vision": 6,
+      "Graph": 6,
+      "Incumbent": 0,
+      "Jev-live": 6
+    },
+    "hue": {
+      "Rules": 6,
+      "Vision": 6,
+      "Graph": 4,
+      "Incumbent": 0,
+      "Jev-live": 4
+    },
+    "reverse": {
+      "Rules": 6,
+      "Vision": 6,
+      "Graph": 5,
+      "Incumbent": 2,
+      "Jev-live": 5
+    },
+    "snap": {
+      "Rules": 6,
+      "Vision": 6,
+      "Graph": 1,
+      "Incumbent": 1,
+      "Jev-live": 6
+    },
+    "tempo": {
+      "Rules": 6,
+      "Vision": 6,
+      "Graph": 4,
+      "Incumbent": 0,
+      "Jev-live": 5
+    }
+  },
+  "paired": {
+    "Rules": {
+      "vision_only": [
+        "q023",
+        "q038",
+        "q053"
+      ],
+      "other_only": []
+    },
+    "Graph": {
+      "vision_only": [
+        "q001",
+        "q004",
+        "q006",
+        "q007",
+        "q009",
+        "q010",
+        "q011",
+        "q012",
+        "q025",
+        "q027",
+        "q033",
+        "q036",
+        "q037",
+        "q038",
+        "q053",
+        "q054",
+        "q058",
+        "q059",
+        "q060"
+      ],
+      "other_only": [
+        "q019"
+      ]
+    },
+    "Incumbent": {
+      "vision_only": [
+        "q001",
+        "q004",
+        "q005",
+        "q007",
+        "q009",
+        "q011",
+        "q013",
+        "q014",
+        "q015",
+        "q016",
+        "q017",
+        "q018",
+        "q020",
+        "q021",
+        "q022",
+        "q023",
+        "q024",
+        "q025",
+        "q026",
+        "q028",
+        "q030",
+        "q031",
+        "q032",
+        "q033",
+        "q034",
+        "q035",
+        "q036",
+        "q038",
+        "q039",
+        "q041",
+        "q042",
+        "q043",
+        "q044",
+        "q045",
+        "q048",
+        "q049",
+        "q050",
+        "q052",
+        "q053",
+        "q055",
+        "q056",
+        "q057",
+        "q058",
+        "q059",
+        "q060"
+      ],
+      "other_only": []
+    },
+    "Jev-live": {
+      "vision_only": [
+        "q017",
+        "q023",
+        "q028",
+        "q035",
+        "q038",
+        "q045",
+        "q047",
+        "q048",
+        "q058"
+      ],
+      "other_only": []
+    }
+  }
+}
