@@ -1,0 +1,53 @@
+{
+  "intent": "Bubbles rise through a kelp tank. A maintenance lamp sends a warm pulse across a copper sill.",
+  "protect": [
+    [
+      1060,
+      25,
+      1207,
+      580
+    ]
+  ],
+  "tracks": [
+    {
+      "id": "main",
+      "kind": "bubbles",
+      "box": [
+        597,
+        44,
+        682,
+        510
+      ],
+      "count": 16,
+      "color": [
+        144,
+        248,
+        244
+      ]
+    }
+  ],
+  "cue": {
+    "source": [
+      1338,
+      186,
+      1426,
+      330
+    ],
+    "spill": [
+      1220,
+      448,
+      1510,
+      512
+    ],
+    "delta": [
+      95,
+      52,
+      10
+    ]
+  },
+  "size": [
+    1720,
+    720
+  ],
+  "schema": "listening-room.author/v1"
+}

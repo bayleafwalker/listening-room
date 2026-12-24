@@ -220,6 +220,7 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     mkdir -p "$out/share/listening-hub" "$out/bin"
     cp src/*.py src/catalogue.json "$out/share/listening-hub/"
+    cp src/author_proof.html "$out/share/listening-hub/"
     cp -r assets "$out/share/listening-hub/"
     cp -r src/scene_tuning "$out/share/listening-hub/"
     # The rooms' weather maps (open air and depth), derived by scripts/weather-masks.py from src/weather/rooms.json.
@@ -234,6 +235,7 @@ stdenvNoCC.mkDerivation {
     cp src/models/README.md "$out/share/listening-hub/models/README.md"
     ${wrapPython "listening-hub" "listening_hub.py"}
     ${wrapPython "listening-room" "listening_room.py"}
+    ${wrapPython "listening-author" "author_cli.py"}
     ${wrapPython "listening-session" "session_service.py"}
     ${wrapPython "listening-roomctl" "roomctl.py"}
     ${wrapPython "listening-session-client" "session_client.py"}

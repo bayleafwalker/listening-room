@@ -5,7 +5,7 @@ import tempfile
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
-from gi.repository import Adw, Gdk, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 import pixel_catalogue
 import pixel_documents
@@ -158,13 +158,17 @@ class SceneEditor(Adw.Window):
         self.redo_button = flat('edit-redo-symbolic', 'Redo  ·  Ctrl+Shift+Z', self.redo)
         self.save_button = button('Save copy…', self.save_dialog)
         self.save_button.add_css_class('save')
+        self.author_button = button('Author…', self.author)
+        self.author_button.set_tooltip_text('Draw motion regions, check a proposal or repair the current score')
+        self.author_brief = self.author_window = None
         self.export_button = button('Export…', lambda: self.choose_file('export'))
         self.export_button.set_tooltip_text('Write a portable scene pack to a folder')
         self.metadata_button = flat('document-properties-symbolic', 'Scene details', self.metadata)
         self.header_status = label('', ['note'], ellipsize=True)
         bar = row(Gtk.Image(icon_name='document-edit-symbolic', css_classes=['brand-icon']),
                   label('Scene editor', ['brand']), rule(), self.choose, self.metadata_button,
-                  stretch(self.header_status), self.undo_button, self.redo_button, rule(), self.review.button, self.export_button,
+                  stretch(self.header_status), self.undo_button, self.redo_button, rule(),
+                  self.author_button, self.review.button, self.export_button,
                   self.save_button, Gtk.WindowControls(side=Gtk.PackType.END), gap=7)
         bar.add_css_class('editor-bar')
         self.shell.append(Gtk.WindowHandle(child=bar))
@@ -241,8 +245,8 @@ class SceneEditor(Adw.Window):
         self.world = WorldControls(self.scrub, self.transport, self.ruler)
         self.step_back = flat('media-skip-backward-symbolic', 'Previous frame', lambda: self.step(-1))
         self.step_next = flat('media-skip-forward-symbolic', 'Next frame', lambda: self.step(1))
-        self.frame_label = label('', ['numeric'])
-        self.frame_label.set_width_chars(14)
+        self.frame_label = label('', ['numeric'], ellipsize=True)
+        self.frame_label.set_max_width_chars(18)
         controls = row(self.step_back, self.play_button, self.step_next, self.clock, self.length,
                        self.world.modes, stretch(Gtk.Box()), self.frame_label, rule(), self.original, gap=5)
         controls.add_css_class('bar')
@@ -280,13 +284,15 @@ class SceneEditor(Adw.Window):
         box.append(Gtk.ScrolledWindow(child=items, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                      propagate_natural_height=True, max_content_height=300))
         box.append(Gtk.Separator())
-        for mode, name in [('open', 'Open scene folder…'), ('new', 'New from indexed PNG…')]:
+        for mode, name in [('open', 'Open scene folder…'), ('new', 'New from PNG or JPEG…')]:
             box.append(menu_item(name, lambda m=mode: self.choose_file(m), self.open_popover))
         self.open_popover.set_child(box)
 
     def sensitive(self, busy):
         self.busy = busy
         self.choose.set_sensitive(not busy)
+        self.author_button.set_sensitive(bool(self.doc and not busy and not self.review.full
+                                              and not self.original.get_active()))
         for widget in (self.workspace, self.export_button, self.save_button, self.metadata_button, self.review.button):
             widget.set_sensitive(not busy and self.doc is not None)
         if self.review.full:
@@ -348,6 +354,7 @@ class SceneEditor(Adw.Window):
         self.updating = True
         self.world.install(world, engine.fps, keep_view)
         if not keep_view:
+            self.author_brief = None
             self.studio.reset()
         else:
             self.studio.node = None
@@ -385,18 +392,33 @@ class SceneEditor(Adw.Window):
                 self.guard(lambda: self.new_from_plate(path))
             else:
                 self.save_dialog(path)
-        prompt = {'new': 'Choose an opaque indexed PNG', 'open': 'Choose a pixel scene folder',
+        prompt = {'new': 'Choose an opaque PNG or JPEG', 'open': 'Choose a pixel scene folder',
                   'export': 'Choose a folder for the new scene pack'}
         dialog = Gtk.FileDialog(title=prompt[mode])
         if mode == 'new':
+            images = Gtk.FileFilter(name='PNG or JPEG')
+            images.add_mime_type('image/png')
+            images.add_mime_type('image/jpeg')
+            filters = Gio.ListStore.new(Gtk.FileFilter)
+            filters.append(images)
+            dialog.set_filters(filters)
+            dialog.set_default_filter(images)
             dialog.open(self, None, picked)
         else:
             dialog.select_folder(self, None, picked)
 
+    def author(self):
+        if self.busy or not self.doc or self.review.full or self.original.get_active() or not self.studio.can_leave():
+            return
+        from next_pixel_author import AuthorWindow
+        self.author_window = AuthorWindow(self)
+        self.author_window.present()
+
     def new_from_plate(self, path):
+        import authoring
         scratch = tempfile.TemporaryDirectory()
         directory = Path(scratch.name) / 'new-painting'
-        self.job(lambda: pixel_documents.new(directory, path, path.stem, 'A new painting.'),
+        self.job(lambda: authoring.new(directory, path, path.stem, 'A new painting.'),
                  lambda result: self.install(directory, result, scratch), 'Preparing…')
 
     def save_dialog(self, parent=None, then=None):
@@ -668,7 +690,7 @@ class SceneEditor(Adw.Window):
         if active:
             self.review.delta.set_active(False)
         for widget in (self.rail, self.properties, self.mask, self.guides, self.canvas, self.metadata_button,
-                       self.review.button, self.review.bar, self.studio.events,
+                       self.author_button, self.review.button, self.review.bar, self.studio.events,
                        self.undo_button, self.redo_button, self.done, self.cancel_drawing, *self.tools.values()):
             widget.set_sensitive(not active)
         self.canvas.set_guides(self.guides.get_active() and not active)
@@ -806,6 +828,8 @@ class SceneEditor(Adw.Window):
         if self.closed:
             return
         self.closed = True
+        if self.author_window:
+            self.author_window.close()
         if self.render_timer:
             GLib.source_remove(self.render_timer)
         self.preview.close()

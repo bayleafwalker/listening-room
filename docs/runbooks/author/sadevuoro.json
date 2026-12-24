@@ -1,0 +1,53 @@
+{
+  "intent": "Rain falls across the open track. The station lamp and its reflection brighten when a train is due.",
+  "protect": [
+    [
+      1015,
+      90,
+      1100,
+      525
+    ]
+  ],
+  "tracks": [
+    {
+      "id": "main",
+      "kind": "rain",
+      "box": [
+        42,
+        34,
+        906,
+        415
+      ],
+      "count": 16,
+      "color": [
+        199,
+        225,
+        249
+      ]
+    }
+  ],
+  "cue": {
+    "source": [
+      1240,
+      206,
+      1375,
+      334
+    ],
+    "spill": [
+      1170,
+      518,
+      1410,
+      716
+    ],
+    "delta": [
+      90,
+      48,
+      14
+    ]
+  },
+  "size": [
+    1720,
+    720
+  ],
+  "schema": "listening-room.author/v1"
+}

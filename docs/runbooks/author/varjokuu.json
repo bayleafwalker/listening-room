@@ -1,0 +1,53 @@
+{
+  "intent": "Runway markers chase east along the lunar apron. A docking signal and its spill come alive during approach.",
+  "protect": [
+    [
+      1079,
+      226,
+      1158,
+      560
+    ]
+  ],
+  "tracks": [
+    {
+      "id": "main",
+      "kind": "chase-right",
+      "box": [
+        8,
+        494,
+        1060,
+        530
+      ],
+      "count": 19,
+      "color": [
+        161,
+        246,
+        255
+      ]
+    }
+  ],
+  "cue": {
+    "source": [
+      1230,
+      264,
+      1430,
+      353
+    ],
+    "spill": [
+      1174,
+      418,
+      1460,
+      496
+    ],
+    "delta": [
+      117,
+      35,
+      20
+    ]
+  },
+  "size": [
+    1720,
+    720
+  ],
+  "schema": "listening-room.author/v1"
+}
