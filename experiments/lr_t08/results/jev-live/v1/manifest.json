@@ -1,0 +1,28 @@
+{
+  "start": "2026-12-24T17:21:39.305045+00:00",
+  "end": "2026-12-24T17:21:58.242791+00:00",
+  "attempts": 60,
+  "accepted": 60,
+  "interruptions": 0,
+  "requested": "jev-latest",
+  "reported": "jev-1.14.0",
+  "revision": null,
+  "charges": null,
+  "usage": {
+    "input_tokens": 54693,
+    "output_tokens": 3120
+  },
+  "listening_room": "f463ba2a94ecf160267370932c20c1d174120e69",
+  "agentops": "1423df7e6e10b765c886c678f4db526523736b8a",
+  "client_sha256": "465ffc2bc660d26b7bf40438c9a3bb7c980d346b4e324cb3322db27e75e570f1",
+  "packet_sha256": "daa215bb9008cda0e0f173af45f98611dcbec2a49bab491762f12a63cd2eff9f",
+  "sha256": {
+    "packet.json": "4a277eb4511a03975bd8df0bec3cc656c9c33cd0aeb8642aa9d3e36ce9fd795d",
+    "cases.json": "aff8e0c050ee71da83b5c4ea0bea343e6b044cdbca6dbd7e1028ca45b78011ec",
+    "blind.json": "0880622196be1931cd587e03484f2d4ceb44e0ac9802e3a714c338ae71d2e1c0",
+    "summary.json": "b7f4e1f511d3c841519713b5bc2a9a7ed103013e5384caa0b2191a8f85a993ee",
+    "jev-live/v1/live.json": "3a8bcf51f73557baaa7dc96a7d16bbfb7084acf31a788f6d56834a69cf0c16fb",
+    "jev-live/v1/summary-live.json": "99dee641efbb883b8b5d2f6081e2ade5800b96a8b2b4d0c52e05f31b296a5941",
+    "jev-live/v1/paired.json": "b125399b1e526ceab298eaa85e8208367675d2b67356e347d7722c495e2680b9"
+  }
+}

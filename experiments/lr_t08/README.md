@@ -216,6 +216,8 @@ as a whole, dense ripples, event choice or taste. Technical checks remain
 authoritative. To stop the trial, remove its private output directory.
 No model runs in the editor or player and no project is published.
 
+[Completed live replay and offline verification](results/jev-live/v1/README.md). The 60-call budget is exhausted. Do not repeat the historical commands below.
+
 ### Optional real Jev replay
 
 Use the [pinned AgentOps client](https://github.com/bayleafwalker/agentops/blob/1423df7e6e10b765c886c678f4db526523736b8a/scripts/jev_client.py)

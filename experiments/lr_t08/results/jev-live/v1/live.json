@@ -1,0 +1,248 @@
+{
+  "answers": {
+    "q001": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q002": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q003": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q004": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q005": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q006": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q007": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q008": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q009": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q010": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q011": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q012": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q013": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q014": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q015": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q016": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q017": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q018": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q019": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q020": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q021": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q022": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q023": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q024": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q025": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q026": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q027": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q028": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q029": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q030": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q031": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q032": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q033": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q034": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q035": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q036": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q037": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q038": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q039": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q040": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q041": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q042": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q043": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q044": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q045": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q046": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q047": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q048": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q049": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q050": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q051": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q052": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q053": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q054": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q055": {
+      "choice": "D",
+      "provider_model": "jev-1.14.0"
+    },
+    "q056": {
+      "choice": "A",
+      "provider_model": "jev-1.14.0"
+    },
+    "q057": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    },
+    "q058": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q059": {
+      "choice": "B",
+      "provider_model": "jev-1.14.0"
+    },
+    "q060": {
+      "choice": "C",
+      "provider_model": "jev-1.14.0"
+    }
+  },
+  "mode": "live",
+  "model": "jev-latest",
+  "packet_sha256": "daa215bb9008cda0e0f173af45f98611dcbec2a49bab491762f12a63cd2eff9f",
+  "schema": "lr-t08.responses.v1"
+}

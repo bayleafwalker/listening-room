@@ -289,7 +289,7 @@ Keep the trained scorer outside publication. Next evaluate new source
 families with natural errors, legitimate alternative motion, missing options
 and artist-recorded correction effort. Compare deterministic review with
 and without model advice, include rejections and require zero protected
-writes. Keep the optional live Jev replay distinct from the LLM ballot.
+writes. The [separate live replay](../../experiments/lr_t08/results/jev-live/v1/README.md) scored 48/60 after audit and never voluntarily passed. Keep rules as the baseline.
 
 ### Predicting time as a sequence
 
