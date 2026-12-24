@@ -47,7 +47,7 @@ def _hearth():
         ink[needles] = np.where(grain[needles] < 16, 3, 1)
         ink[(age > 0) & (distance < 2)] = 1
     water = y >= 421
-    streak = rng.integers(0, 40, (348, 36))[:, (x[0]-1172)//6]
+    streak = rng.integers(0, 40, (y.shape[0]//2, 36))[(y-252)//2, (x-1172)//6]
     ink[water] = np.select([streak < 1, streak < 3, streak < 21], [7, 5, 3], 2)[water]
     bank = y > 529 - (x-1200)//7 + streak//7
     ink[bank] = np.where(grain[bank] < 32, 10, 8)
@@ -141,7 +141,7 @@ class Artwork:
             h, w = pixels.shape
             sy, sx = np.mgrid[y:y+h, x:x+w]
             rgb = scene.palette[scene.indices[y:y+h, x:x+w]]
-            reveal = ((rgb[:, :, 0]-rgb[:, :, 2] > 18) & ((sx < 1346) | (sy < 425))
+            reveal = ((rgb[:, :, 0]-rgb[:, :, 2] > 18) & ((sx < 1351) | (sy < 425))
                       & ((sx > 1198) | (sy < 520)))
             # Irregular shoreline and tapered treetops break the old silhouette
             # even where a dark flame fold had no warm pixels on the plate.
@@ -163,6 +163,12 @@ class Artwork:
         self.at = (yy+y)*scene.width + xx+x
         rgba = b''.join(bytes.fromhex(c+'ff') for c in data['palette'])
         self.ink = np.frombuffer(rgba, '<u4')[pixels[yy, xx]]
+
+    def rebind(self, scene):
+        # A moved fire stroke needs a fresh coverage check before preview.
+        if self.name == 'cold-hearth':
+            return Artwork(self.raw, scene, check_world=False)
+        return self
 
     def validate(self, world):
         _require(world is not None and self.signal in world.at(0).values,
@@ -229,6 +235,7 @@ def _resolve(store, entry):
     version, slug, hashes = entry
     _require(_slug(version) and _slug(slug) and not (store/version).is_symlink(), 'Invalid pack reference')
     pack = store / version / slug
+    _require(not pack.is_symlink() and pack.is_dir(), 'Invalid stored pack directory')
     pixel_documents.open_scene(pack)
     _require(_hashes(pack) == hashes, 'Changed stored pack')
     return pack
@@ -280,11 +287,16 @@ def _switch(store, candidate):
         else:
             candidate = Path(candidate)
             _require(not candidate.is_symlink() and _slug(candidate.name), 'Invalid pack directory')
+            if prior is not None:
+                _resolve(store, prior)
             version = 'v-'+uuid4().hex
             entry = [version, candidate.name, _hashes(candidate)]
-            pack = store / version / candidate.name
-            pack.mkdir(parents=True)
-            _copy(candidate, pack)
+            with tempfile.TemporaryDirectory(dir=store) as tmp:
+                pack = Path(tmp) / version / candidate.name
+                pack.mkdir(parents=True)
+                _copy(candidate, pack)
+                _resolve(Path(tmp), entry)
+                pack.parent.rename(store / version)
         selected = _resolve(store, entry)
         with tempfile.TemporaryDirectory(dir=store) as temp:
             path = Path(temp) / 'selection.json'

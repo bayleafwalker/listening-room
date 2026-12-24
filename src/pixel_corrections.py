@@ -125,7 +125,7 @@ def _compile(snapshot, engine):
         scene.world = pixel_world.World(world, scene)
     if engine.artwork is not None:
         engine.artwork.validate(scene.world)
-        scene.artwork = engine.artwork
+        scene.artwork = engine.artwork.rebind(scene)
     return scene
 
 

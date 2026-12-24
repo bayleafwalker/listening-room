@@ -1,0 +1,30 @@
+{
+  "kipinakoski": {
+    "elapsed_ms": 810000,
+    "options": {
+      "branch": "unattended",
+      "snow": false
+    },
+    "coverage": 30833,
+    "changed": 30833,
+    "plate": "4992a488fe5ee0b3cefb60ebd41a7a0029d6f4f2cfaaed4d33c8b351f98508ee",
+    "artwork": "4261c1acd986c7b376933fc3ce0ac779c39b33af0e0b0dd5c6a33b65ac29163d",
+    "previous": "1aec603751d23feafb96ad33862be759b6eee2aea096c17682cbef01bc928455",
+    "active": "496eb7cbe6cc75b85296d4189aa0d7aff95fa11c34badaff388ff726e4ddc5d1",
+    "rollback": "1aec603751d23feafb96ad33862be759b6eee2aea096c17682cbef01bc928455"
+  },
+  "talvisatama": {
+    "elapsed_ms": 138000,
+    "options": {
+      "season": 0.1,
+      "snow": false
+    },
+    "coverage": 30264,
+    "changed": 30264,
+    "plate": "bd2172cf13791c889e9d98c3264d9204dd15db0c10c95960760bef2d502f0051",
+    "artwork": "766eeacc6a7fca91de10a956ed946cdd7d4ef3dc8ad9c82498093cb5e4b271ef",
+    "previous": "acf0eff09c2e16aac1954e8bfcfa0c9c44fc4df7b1c41e698c3cada281e4105d",
+    "active": "67bbd47407b2700ee34010ca5664812db48eafc99499875a519a59e4d5cdfae0",
+    "rollback": "acf0eff09c2e16aac1954e8bfcfa0c9c44fc4df7b1c41e698c3cada281e4105d"
+  }
+}
