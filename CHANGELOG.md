@@ -6,6 +6,9 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- [Nine studies](experiments/lr_t07/README.md), a reproducible offline
+  comparison on Sadevuoro, Lasisyvyys and Varjokuu. Includes a bounded
+  correction loop, a separate runway light experiment and a blind viewer.
 - [History editing and local reviews](docs/runbooks/pixel-reviews.md).
   Follow a pixel back to its event, fork a branch, reshape a region and
   change the signal driving it. Replay a recorded review, restore any

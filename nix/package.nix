@@ -128,6 +128,7 @@ stdenvNoCC.mkDerivation {
     fileset = lib.fileset.unions [
       ../src
       ../tests
+      ../experiments/lr_t07   # offline pixel comparison tests, excluded from the installed player
       ../CHANGELOG.md   # the CHANGELOG oracles (o11h C1/C2) read it
       ../README.md      # the O13W documentation oracle reads it, and the scene runbook
       ../docs/runbooks

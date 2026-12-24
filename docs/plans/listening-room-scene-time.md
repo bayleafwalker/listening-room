@@ -15,9 +15,10 @@ them. The desktop can play an accepted version indefinitely offline.
 
 [Try both histories](../runbooks/pixel-scenes.md#compare-histories).
 [Local motion and the v1 pack](listening-room-pixel-scenes.md) remain the
-foundation. LR-T01 through LR-T04 and the [correction capture and replay
-portion of LR-T07](../runbooks/pixel-reviews.md) are implemented. The
-comparative trials, alternate artwork and shared history remain open.
+foundation. LR-T01 through LR-T04 and [correction capture and replay](../runbooks/pixel-reviews.md)
+are implemented. The [LR-T07 comparison](../../experiments/lr_t07/README.md)
+has run on three fresh paintings. Human effort, alternate artwork and shared
+history remain open.
 
 ## Runtime architecture
 
@@ -230,7 +231,15 @@ behaviour graph and must survive a model change.
 | Small specialist and graph refinement | Start with a frozen vision encoder, global context and native crop decoder. Predict masks, protection, direction, speed class and confidence. Learn merge, split, flow and occlusion decisions over adjacent fragments only if they improve a deterministic graph baseline | Measure thin-boundary loss, wrong cross-material links and time to correct. Avoid training on the two acceptance paintings. A specialist earns its place only if it reduces correction work |
 | Motion reference to program | Register a fixed-camera clip or simulation to the approved plate. Estimate shared curves and phase buckets inside selected material, separating one-time transients. A masked patch dictionary is a later option for spray | Discard camera drift, unsupported visibility changes and solutions needing unbounded signals. Evaluate the snapped program with the actual renderer |
 
-Start with the first two approaches. Instrument the editor before training.
+The first [matched trial](../../experiments/lr_t07/README.md) used the
+one-shot, layout and simulated motion paths. Seven first proposals and all
+nine reviewed candidates passed technical checks. A second review exposed a
+gap between direction at neighbouring pixels and a visible chase across
+nineteen runway lamps. The follow-up measures each lamp before deciding
+whether to add a local halo. Keep this experiment separate from the original
+scores. Recheck it on another row of lights before applying it by default.
+
+Collect independent human review and time measurements before training.
 Use synthetic labelled variations for direction, phase, speed, occlusion and
 hard negatives. Split real corrections by whole painting and source family
 before generating crops. Keep a separate style holdout. Compare phase modulo
@@ -303,7 +312,7 @@ Use the IDs below for cross-references. Priorities are 1 (foundation),
 | LR-T04 | 2 · visual authoring · implemented | T03 | Edit events, region bindings, dependencies and branch defaults with undo. Trace one pixel to a cause, reject a cycle and reopen a saved fork with equal samples |
 | LR-T05 | 2 · art pipeline | T02 | Ship a fully cold hearth backing and a shoreline or ice variant with registered occlusion. Reject a shifted plate and restore the previous pack |
 | LR-T06 | 2 · session and clock | T03 | Two clients agree on state and sampled frames after a late join, interruption, replay and a correction. Prove a stale grant cannot change shared history |
-| LR-T07 | 2 · evaluation · capture implemented | T03 | Verified first attempts, correction log, replay and plate-disjoint corpus implemented. Compare one-shot, layout-first and clip fitting with the same briefs and holdouts |
+| LR-T07 | 2 · evaluation · matched pilot complete | T03 | Nine reviewed programs, matched proofs, fault controls and a separate lamp audit. Human correction effort, billed costs and natural footage remain unmeasured |
 | LR-T08 | 3 · local learning | T04, T07 | Compare rules, Jev-style ranking, a small specialist and graph refinement. Require lower held-out correction time with zero protected-pixel violations |
 | LR-T09 | 3 · sequence research | T06, T07 | Compare timers, duration modelling and event tokens. Validate quiet spans, calibrated forks, human preference and deterministic replay after removing the model |
 

@@ -1,0 +1,2896 @@
+{
+  "schema": "listening-room.lr-t07/v1",
+  "inputs": {
+    "experiments/lr_t07/layout.py": "b8916e3e46a649114c5759ee113551185f3f30c667a8d1e36d5921b2818c0d82",
+    "experiments/lr_t07/direct.py": "d18d661721fe2add48234fe864281cbb773a5594b3255a2f0ef9077936dac319",
+    "experiments/lr_t07/reference.py": "c28a4500674255bdc95c823bcdbe77d2e49e6c58e4d71862e2fe0ad76f2e1eca",
+    "experiments/lr_t07/judge.py": "6b98e5dd0bbf525dc95387d010aba82dccde208a0a65ca0456b3180d9025138c",
+    "experiments/lr_t07/trial.py": "73c8a1c964f4b447144e4c81d4b2bba6f717502315984fe0fa5c7828c21f5487",
+    "experiments/lr_t07/briefs/landmarks.json": "af2fc05540ae8d48fdf79a14704ac9fd3e985f827810479d50e4864d684fc720",
+    "experiments/lr_t07/briefs/layouts.json": "a2dfbac85a0e9958432148d010594cb5195f73e485eedd2b6b4d6efa977101cb",
+    "experiments/lr_t07/briefs/scoring.json": "f3ddd912107956315aaa3c42fe0eb71f39820f6db0730b37f9733c73795979c0",
+    "experiments/lr_t07/plates/lasisyvyys.png": "a34db1e3c1279c3f6fb059e39a9dc8d2360b05e5115258f0ae73c8372d8c79ce",
+    "experiments/lr_t07/plates/sadevuoro.png": "aa97f0b32a7fc99cb116784a710f66e298c7ccc916e6b08ecef52632fd321c8c",
+    "experiments/lr_t07/plates/varjokuu.png": "bfccd78a367c60a114aa445533b9fe98e3d51a8618b47d2ee3564ba631d05a0d",
+    "src/pixel_catalogue.py": "ba564a972e44fb63b83fc52130bb7a205649568f771be5e0c75b2ed74c5be756",
+    "src/pixel_corpus.py": "e5500c8b2e54da57d047f5956aea2899f2567e489c6cae807d8a22201cfa20f9",
+    "src/pixel_corrections.py": "05e2b6ef392aa0231143956e94f1e1dc535c77a667daa17633e57d008e44265a",
+    "src/pixel_documents.py": "dd67b2fa852d7feb4d36f776371d63d98ee471d9b048855c4a54f02b5f9c3040",
+    "src/pixel_edit.py": "2f4273247c8efce7d4d777d036a0da9f63c32250a2b76b7246a06b934786e1ec",
+    "src/pixel_scene.py": "01b6c27c1d5f682f2c92f0c378324d3933124895bc7bb7d9579202e16f4f8cbd",
+    "src/pixel_timeline.py": "9cf7316fbda998b8f4273b973a1f78a41fd14f014da98cb9ef7c3e8fa1ea1c8b",
+    "src/pixel_trace.py": "fd1930768e9563125b229c2b104a83a0532905b448208794b720e5f45093da70",
+    "src/pixel_world.py": "454d7d6136d0320ad9093cbbec1f5e24d15a8ca9a3a6614ab2091a87a3c71ae8"
+  },
+  "python": "3.13.5",
+  "numpy": "2.2.4",
+  "system": "Linux",
+  "samples": [
+    {
+      "elapsed_ms": 0,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 0,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 1599,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 1599,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 3999,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 3999,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 4000,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 4000,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 4250,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 4250,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 4500,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 4500,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 4750,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 4750,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 5000,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 5000,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 5500,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 5500,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 7000,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 7000,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 9000,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 9000,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 9750,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 9750,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 11000,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 11000,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 11500,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 11500,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 13427,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 13427,
+      "branch": "quiet"
+    },
+    {
+      "elapsed_ms": 15999,
+      "branch": "active"
+    },
+    {
+      "elapsed_ms": 15999,
+      "branch": "quiet"
+    }
+  ],
+  "corpus": {
+    "train-accepted": 0,
+    "train-rejected": 0,
+    "holdout-accepted": 288,
+    "holdout-rejected": 0
+  },
+  "summary": {
+    "direct": {
+      "first_pass": 3,
+      "accepted": 3,
+      "trials": 3,
+      "repair_attempts": 0,
+      "retained": 0,
+      "cpu_ms_per_accept": 2342.9,
+      "human_ms": null,
+      "currency_per_accept": null
+    },
+    "layout": {
+      "first_pass": 2,
+      "accepted": 3,
+      "trials": 3,
+      "repair_attempts": 1,
+      "retained": 1,
+      "cpu_ms_per_accept": 2224.54,
+      "human_ms": null,
+      "currency_per_accept": null
+    },
+    "reference": {
+      "first_pass": 2,
+      "accepted": 3,
+      "trials": 3,
+      "repair_attempts": 1,
+      "retained": 1,
+      "cpu_ms_per_accept": 3013.11,
+      "human_ms": null,
+      "currency_per_accept": null
+    }
+  },
+  "runs": [
+    {
+      "scene": "sadevuoro",
+      "method": "direct",
+      "proposal": {
+        "wall_ms": 26.34,
+        "cpu_ms": 26.345
+      },
+      "diagnostics": {
+        "tracks": 29,
+        "track_pixels": 4811
+      },
+      "plate_sha256": "aa97f0b32a7fc99cb116784a710f66e298c7ccc916e6b08ecef52632fd321c8c",
+      "scene_sha256": "c8f0f577040b33d8468c0b3b43affe48c439ea5e18fca6e0261f6224b5263962",
+      "world_sha256": "cbe4f6a38126976b47fbfae889d613f1d6bb11b9a723dc7c0ebff72c28ff137f",
+      "proposal_peak_kib": 50092,
+      "review": {
+        "wall_ms": 1169.979,
+        "cpu_ms": 1169.797
+      },
+      "audit_time": {
+        "wall_ms": 1555.643,
+        "cpu_ms": 1546.857
+      },
+      "steps": [
+        {
+          "action": "proposal",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 4811,
+              "target": 402752,
+              "matched": 4811,
+              "precision": 1.0,
+              "recall": 0.011945,
+              "span_recall": 0.9375,
+              "tracks": [
+                {
+                  "id": "shower-74",
+                  "direction": 0.065472,
+                  "pairs": 149,
+                  "visible": 150,
+                  "amplitude_p95": 45.0
+                },
+                {
+                  "id": "shower-133",
+                  "direction": 0.065412,
+                  "pairs": 110,
+                  "visible": 111,
+                  "amplitude_p95": 42.0
+                },
+                {
+                  "id": "shower-164",
+                  "direction": 0.065402,
+                  "pairs": 163,
+                  "visible": 164,
+                  "amplitude_p95": 52.0
+                },
+                {
+                  "id": "shower-200",
+                  "direction": 0.065394,
+                  "pairs": 174,
+                  "visible": 175,
+                  "amplitude_p95": 37.0
+                },
+                {
+                  "id": "shower-216",
+                  "direction": 0.065452,
+                  "pairs": 95,
+                  "visible": 96,
+                  "amplitude_p95": 33.0
+                },
+                {
+                  "id": "shower-241",
+                  "direction": 0.065399,
+                  "pairs": 135,
+                  "visible": 136,
+                  "amplitude_p95": 44.0
+                },
+                {
+                  "id": "shower-286",
+                  "direction": 0.065398,
+                  "pairs": 193,
+                  "visible": 194,
+                  "amplitude_p95": 60.0
+                },
+                {
+                  "id": "shower-308",
+                  "direction": 0.065422,
+                  "pairs": 110,
+                  "visible": 111,
+                  "amplitude_p95": 41.0
+                },
+                {
+                  "id": "shower-343",
+                  "direction": 0.065393,
+                  "pairs": 167,
+                  "visible": 168,
+                  "amplitude_p95": 43.0
+                },
+                {
+                  "id": "shower-357",
+                  "direction": 0.065399,
+                  "pairs": 165,
+                  "visible": 166,
+                  "amplitude_p95": 37.0
+                },
+                {
+                  "id": "shower-408",
+                  "direction": 0.065401,
+                  "pairs": 253,
+                  "visible": 254,
+                  "amplitude_p95": 58.0
+                },
+                {
+                  "id": "mist-408",
+                  "direction": 0.065425,
+                  "pairs": 253,
+                  "visible": 254,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "shower-443",
+                  "direction": 0.065434,
+                  "pairs": 133,
+                  "visible": 134,
+                  "amplitude_p95": 38.0
+                },
+                {
+                  "id": "shower-469",
+                  "direction": 0.06543,
+                  "pairs": 118,
+                  "visible": 119,
+                  "amplitude_p95": 37.0
+                },
+                {
+                  "id": "shower-500",
+                  "direction": 0.065435,
+                  "pairs": 134,
+                  "visible": 135,
+                  "amplitude_p95": 46.0
+                },
+                {
+                  "id": "shower-534",
+                  "direction": 0.065409,
+                  "pairs": 160,
+                  "visible": 161,
+                  "amplitude_p95": 47.0
+                },
+                {
+                  "id": "shower-568",
+                  "direction": 0.065408,
+                  "pairs": 123,
+                  "visible": 124,
+                  "amplitude_p95": 33.0
+                },
+                {
+                  "id": "shower-586",
+                  "direction": 0.065405,
+                  "pairs": 225,
+                  "visible": 226,
+                  "amplitude_p95": 61.0
+                },
+                {
+                  "id": "mist-586",
+                  "direction": 0.065402,
+                  "pairs": 225,
+                  "visible": 226,
+                  "amplitude_p95": 25.0
+                },
+                {
+                  "id": "shower-630",
+                  "direction": 0.065386,
+                  "pairs": 119,
+                  "visible": 120,
+                  "amplitude_p95": 43.0
+                },
+                {
+                  "id": "shower-651",
+                  "direction": 0.065401,
+                  "pairs": 169,
+                  "visible": 170,
+                  "amplitude_p95": 38.0
+                },
+                {
+                  "id": "shower-695",
+                  "direction": 0.0654,
+                  "pairs": 232,
+                  "visible": 233,
+                  "amplitude_p95": 50.0
+                },
+                {
+                  "id": "shower-728",
+                  "direction": 0.065341,
+                  "pairs": 100,
+                  "visible": 101,
+                  "amplitude_p95": 35.0
+                },
+                {
+                  "id": "shower-759",
+                  "direction": 0.06541,
+                  "pairs": 198,
+                  "visible": 199,
+                  "amplitude_p95": 56.0
+                },
+                {
+                  "id": "mist-759",
+                  "direction": 0.065397,
+                  "pairs": 198,
+                  "visible": 199,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "shower-791",
+                  "direction": 0.065382,
+                  "pairs": 146,
+                  "visible": 147,
+                  "amplitude_p95": 39.0
+                },
+                {
+                  "id": "shower-824",
+                  "direction": 0.065339,
+                  "pairs": 117,
+                  "visible": 118,
+                  "amplitude_p95": 43.0
+                },
+                {
+                  "id": "shower-858",
+                  "direction": 0.065409,
+                  "pairs": 227,
+                  "visible": 228,
+                  "amplitude_p95": 46.0
+                },
+                {
+                  "id": "shower-892",
+                  "direction": 0.065432,
+                  "pairs": 191,
+                  "visible": 192,
+                  "amplitude_p95": 38.0
+                }
+              ],
+              "direction": 0.065339
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 9618,
+              "target": 9506,
+              "matched": 9506,
+              "precision": 0.988355,
+              "recall": 1.0,
+              "gain": 56.13,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 4.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 16551,
+              "target": 16776,
+              "matched": 16199,
+              "precision": 0.978732,
+              "recall": 0.965606,
+              "gain": 39.79,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 2.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 1.0691,
+            "interior_p95": 1.084,
+            "seam_ratio": 0.986213,
+            "jump_p99": 15.0
+          }
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 4811,
+          "target": 402752,
+          "matched": 4811,
+          "precision": 1.0,
+          "recall": 0.011945,
+          "span_recall": 0.9375,
+          "tracks": [
+            {
+              "id": "shower-74",
+              "direction": 0.065472,
+              "pairs": 149,
+              "visible": 150,
+              "amplitude_p95": 45.0
+            },
+            {
+              "id": "shower-133",
+              "direction": 0.065412,
+              "pairs": 110,
+              "visible": 111,
+              "amplitude_p95": 42.0
+            },
+            {
+              "id": "shower-164",
+              "direction": 0.065402,
+              "pairs": 163,
+              "visible": 164,
+              "amplitude_p95": 52.0
+            },
+            {
+              "id": "shower-200",
+              "direction": 0.065394,
+              "pairs": 174,
+              "visible": 175,
+              "amplitude_p95": 37.0
+            },
+            {
+              "id": "shower-216",
+              "direction": 0.065452,
+              "pairs": 95,
+              "visible": 96,
+              "amplitude_p95": 33.0
+            },
+            {
+              "id": "shower-241",
+              "direction": 0.065399,
+              "pairs": 135,
+              "visible": 136,
+              "amplitude_p95": 44.0
+            },
+            {
+              "id": "shower-286",
+              "direction": 0.065398,
+              "pairs": 193,
+              "visible": 194,
+              "amplitude_p95": 60.0
+            },
+            {
+              "id": "shower-308",
+              "direction": 0.065422,
+              "pairs": 110,
+              "visible": 111,
+              "amplitude_p95": 41.0
+            },
+            {
+              "id": "shower-343",
+              "direction": 0.065393,
+              "pairs": 167,
+              "visible": 168,
+              "amplitude_p95": 43.0
+            },
+            {
+              "id": "shower-357",
+              "direction": 0.065399,
+              "pairs": 165,
+              "visible": 166,
+              "amplitude_p95": 37.0
+            },
+            {
+              "id": "shower-408",
+              "direction": 0.065401,
+              "pairs": 253,
+              "visible": 254,
+              "amplitude_p95": 58.0
+            },
+            {
+              "id": "mist-408",
+              "direction": 0.065425,
+              "pairs": 253,
+              "visible": 254,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "shower-443",
+              "direction": 0.065434,
+              "pairs": 133,
+              "visible": 134,
+              "amplitude_p95": 38.0
+            },
+            {
+              "id": "shower-469",
+              "direction": 0.06543,
+              "pairs": 118,
+              "visible": 119,
+              "amplitude_p95": 37.0
+            },
+            {
+              "id": "shower-500",
+              "direction": 0.065435,
+              "pairs": 134,
+              "visible": 135,
+              "amplitude_p95": 46.0
+            },
+            {
+              "id": "shower-534",
+              "direction": 0.065409,
+              "pairs": 160,
+              "visible": 161,
+              "amplitude_p95": 47.0
+            },
+            {
+              "id": "shower-568",
+              "direction": 0.065408,
+              "pairs": 123,
+              "visible": 124,
+              "amplitude_p95": 33.0
+            },
+            {
+              "id": "shower-586",
+              "direction": 0.065405,
+              "pairs": 225,
+              "visible": 226,
+              "amplitude_p95": 61.0
+            },
+            {
+              "id": "mist-586",
+              "direction": 0.065402,
+              "pairs": 225,
+              "visible": 226,
+              "amplitude_p95": 25.0
+            },
+            {
+              "id": "shower-630",
+              "direction": 0.065386,
+              "pairs": 119,
+              "visible": 120,
+              "amplitude_p95": 43.0
+            },
+            {
+              "id": "shower-651",
+              "direction": 0.065401,
+              "pairs": 169,
+              "visible": 170,
+              "amplitude_p95": 38.0
+            },
+            {
+              "id": "shower-695",
+              "direction": 0.0654,
+              "pairs": 232,
+              "visible": 233,
+              "amplitude_p95": 50.0
+            },
+            {
+              "id": "shower-728",
+              "direction": 0.065341,
+              "pairs": 100,
+              "visible": 101,
+              "amplitude_p95": 35.0
+            },
+            {
+              "id": "shower-759",
+              "direction": 0.06541,
+              "pairs": 198,
+              "visible": 199,
+              "amplitude_p95": 56.0
+            },
+            {
+              "id": "mist-759",
+              "direction": 0.065397,
+              "pairs": 198,
+              "visible": 199,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "shower-791",
+              "direction": 0.065382,
+              "pairs": 146,
+              "visible": 147,
+              "amplitude_p95": 39.0
+            },
+            {
+              "id": "shower-824",
+              "direction": 0.065339,
+              "pairs": 117,
+              "visible": 118,
+              "amplitude_p95": 43.0
+            },
+            {
+              "id": "shower-858",
+              "direction": 0.065409,
+              "pairs": 227,
+              "visible": 228,
+              "amplitude_p95": 46.0
+            },
+            {
+              "id": "shower-892",
+              "direction": 0.065432,
+              "pairs": 191,
+              "visible": 192,
+              "amplitude_p95": 38.0
+            }
+          ],
+          "direction": 0.065339
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 9618,
+          "target": 9506,
+          "matched": 9506,
+          "precision": 0.988355,
+          "recall": 1.0,
+          "gain": 56.13,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 4.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 16551,
+          "target": 16776,
+          "matched": 16199,
+          "precision": 0.978732,
+          "recall": 0.965606,
+          "gain": 39.79,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 2.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 1.0691,
+        "interior_p95": 1.084,
+        "seam_ratio": 0.986213,
+        "jump_p99": 15.0
+      },
+      "outcome": "accepted",
+      "first_pass": true,
+      "attempts": 0,
+      "retained": 0,
+      "record_sha256": "a88a9376a5af7fbcd009c994a4ff1cea88e60eb80d610632e3059dafc14af4bc",
+      "bytes": 859208,
+      "program_bytes": 83330,
+      "review_peak_kib": 100184,
+      "cpu_p50_ms": 2.31,
+      "cpu_p95_ms": 5.784
+    },
+    {
+      "scene": "sadevuoro",
+      "method": "layout",
+      "proposal": {
+        "wall_ms": 42.329,
+        "cpu_ms": 42.339
+      },
+      "diagnostics": {
+        "drops": 211
+      },
+      "plate_sha256": "aa97f0b32a7fc99cb116784a710f66e298c7ccc916e6b08ecef52632fd321c8c",
+      "scene_sha256": "29a5ffbf14dd11a1f05298207189bfc29caa85c60d2a73e28fb09400a07969d4",
+      "world_sha256": "736de73e9809a36dca26ede8b100cd5196ba808b0a7893f810d2997e14c6983e",
+      "proposal_peak_kib": 51744,
+      "review": {
+        "wall_ms": 1160.466,
+        "cpu_ms": 1160.283
+      },
+      "audit_time": {
+        "wall_ms": 773.513,
+        "cpu_ms": 761.01
+      },
+      "steps": [
+        {
+          "action": "proposal",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 10128,
+              "target": 402752,
+              "matched": 10128,
+              "precision": 1.0,
+              "recall": 0.025147,
+              "span_recall": 0.9375,
+              "tracks": [
+                {
+                  "id": "rain",
+                  "direction": 0.130526,
+                  "pairs": 10042,
+                  "visible": 10128,
+                  "amplitude_p95": 40.0
+                }
+              ],
+              "direction": 0.130526
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 10557,
+              "target": 9506,
+              "matched": 9425,
+              "precision": 0.892773,
+              "recall": 0.991479,
+              "gain": 55.99,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 4.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 16638,
+              "target": 16776,
+              "matched": 15865,
+              "precision": 0.95354,
+              "recall": 0.945696,
+              "gain": 39.297,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 2.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 1.655,
+            "interior_p95": 1.6568,
+            "seam_ratio": 0.998947,
+            "jump_p99": 34.0
+          }
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 10128,
+          "target": 402752,
+          "matched": 10128,
+          "precision": 1.0,
+          "recall": 0.025147,
+          "span_recall": 0.9375,
+          "tracks": [
+            {
+              "id": "rain",
+              "direction": 0.130526,
+              "pairs": 10042,
+              "visible": 10128,
+              "amplitude_p95": 40.0
+            }
+          ],
+          "direction": 0.130526
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 10557,
+          "target": 9506,
+          "matched": 9425,
+          "precision": 0.892773,
+          "recall": 0.991479,
+          "gain": 55.99,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 4.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 16638,
+          "target": 16776,
+          "matched": 15865,
+          "precision": 0.95354,
+          "recall": 0.945696,
+          "gain": 39.297,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 2.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 1.655,
+        "interior_p95": 1.6568,
+        "seam_ratio": 0.998947,
+        "jump_p99": 34.0
+      },
+      "outcome": "accepted",
+      "first_pass": true,
+      "attempts": 0,
+      "retained": 0,
+      "record_sha256": "34ac862797fa22e73741658e43127e7e257a92986b27707cf968641ee8b843de",
+      "bytes": 878274,
+      "program_bytes": 102396,
+      "review_peak_kib": 105716,
+      "cpu_p50_ms": 1.568,
+      "cpu_p95_ms": 2.562
+    },
+    {
+      "scene": "sadevuoro",
+      "method": "reference",
+      "proposal": {
+        "wall_ms": 910.347,
+        "cpu_ms": 910.278
+      },
+      "diagnostics": {
+        "cycles": 4,
+        "phase_bins": 24,
+        "active_pixels": 6984,
+        "fundamental_energy": 0.72708,
+        "rgb_rmse": 2.253,
+        "phase_gradient_xy": [
+          0.21701,
+          0.25882
+        ],
+        "adjacent_pairs_xy": [
+          263,
+          6796
+        ],
+        "direction_xy": [
+          0,
+          1
+        ],
+        "observations_sha256": "3a4105fa582864da348b2bfe59dd5d93241da0f71eeac3e29c1e006200e9e6e7",
+        "sampled_pixels": 84282,
+        "local_samples": 96,
+        "transient_samples": 65,
+        "onset_ms": 4000,
+        "light_rgb_rmse": {
+          "source": 0.0,
+          "spill": 0.067
+        },
+        "simulation_ms": 210.741,
+        "fit_ms": 699.191
+      },
+      "plate_sha256": "aa97f0b32a7fc99cb116784a710f66e298c7ccc916e6b08ecef52632fd321c8c",
+      "scene_sha256": "27a66d6983682193254882fda67d3722ed7b4c8c1a1e788428f8c7378bad46c2",
+      "world_sha256": "ca4e60489a737fe940439de137eb3f86cd0c1a27c7ee085a8ab9a7656d76d779",
+      "proposal_peak_kib": 149688,
+      "review": {
+        "wall_ms": 1278.596,
+        "cpu_ms": 1267.559
+      },
+      "audit_time": {
+        "wall_ms": 1065.666,
+        "cpu_ms": 1065.613
+      },
+      "steps": [
+        {
+          "action": "proposal",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 6984,
+              "target": 402752,
+              "matched": 6984,
+              "precision": 1.0,
+              "recall": 0.017341,
+              "span_recall": 0.9375,
+              "tracks": [
+                {
+                  "id": "motion",
+                  "direction": 0.258815,
+                  "pairs": 6796,
+                  "visible": 6984,
+                  "amplitude_p95": 59.0
+                }
+              ],
+              "direction": 0.258815
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 10620,
+              "target": 9506,
+              "matched": 9506,
+              "precision": 0.895104,
+              "recall": 1.0,
+              "gain": 56.13,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 4.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 17337,
+              "target": 16776,
+              "matched": 16692,
+              "precision": 0.962796,
+              "recall": 0.994993,
+              "gain": 40.015,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 2.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 4.8319,
+            "interior_p95": 4.8339,
+            "seam_ratio": 0.999585,
+            "jump_p99": 15.0
+          }
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 6984,
+          "target": 402752,
+          "matched": 6984,
+          "precision": 1.0,
+          "recall": 0.017341,
+          "span_recall": 0.9375,
+          "tracks": [
+            {
+              "id": "motion",
+              "direction": 0.258815,
+              "pairs": 6796,
+              "visible": 6984,
+              "amplitude_p95": 59.0
+            }
+          ],
+          "direction": 0.258815
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 10620,
+          "target": 9506,
+          "matched": 9506,
+          "precision": 0.895104,
+          "recall": 1.0,
+          "gain": 56.13,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 4.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 17337,
+          "target": 16776,
+          "matched": 16692,
+          "precision": 0.962796,
+          "recall": 0.994993,
+          "gain": 40.015,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 2.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 4.8319,
+        "interior_p95": 4.8339,
+        "seam_ratio": 0.999585,
+        "jump_p99": 15.0
+      },
+      "outcome": "accepted",
+      "first_pass": true,
+      "attempts": 0,
+      "retained": 0,
+      "record_sha256": "584e201b5e7a544f6586cc9e61064e216bb6d8328bf9285e632e3123831ba116",
+      "bytes": 846386,
+      "program_bytes": 70505,
+      "review_peak_kib": 102540,
+      "cpu_p50_ms": 1.554,
+      "cpu_p95_ms": 2.599
+    },
+    {
+      "scene": "lasisyvyys",
+      "method": "layout",
+      "proposal": {
+        "wall_ms": 14.358,
+        "cpu_ms": 14.366
+      },
+      "diagnostics": {
+        "centre": 637,
+        "shafts": 3
+      },
+      "plate_sha256": "a34db1e3c1279c3f6fb059e39a9dc8d2360b05e5115258f0ae73c8372d8c79ce",
+      "scene_sha256": "5e3f0602884d302de8dec14c4f8ac5b4764f69b7df2a61b2c37347e51deab341",
+      "world_sha256": "863598bd45f4d8d6daec188bcb98e0b82495f90599792310efdca02e3c8a4044",
+      "proposal_peak_kib": 49060,
+      "review": {
+        "wall_ms": 1049.261,
+        "cpu_ms": 1044.106
+      },
+      "audit_time": {
+        "wall_ms": 708.225,
+        "cpu_ms": 708.199
+      },
+      "steps": [
+        {
+          "action": "proposal",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 2304,
+              "target": 70782,
+              "matched": 2304,
+              "precision": 1.0,
+              "recall": 0.032551,
+              "span_recall": 0.9375,
+              "tracks": [
+                {
+                  "id": "bubble-0",
+                  "direction": 0.065403,
+                  "pairs": 1086,
+                  "visible": 1152,
+                  "amplitude_p95": 78.0
+                },
+                {
+                  "id": "bubble-1",
+                  "direction": 0.065403,
+                  "pairs": 1086,
+                  "visible": 1152,
+                  "amplitude_p95": 46.0
+                }
+              ],
+              "direction": 0.065403
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 7282,
+              "target": 6019,
+              "matched": 6019,
+              "precision": 0.826559,
+              "recall": 1.0,
+              "gain": 60.792,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 4.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 5829,
+              "target": 5073,
+              "matched": 4970,
+              "precision": 0.852633,
+              "recall": 0.979696,
+              "gain": 48.675,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 1.235,
+            "interior_p95": 1.2354,
+            "seam_ratio": 0.999649,
+            "jump_p99": 54.34
+          }
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 2304,
+          "target": 70782,
+          "matched": 2304,
+          "precision": 1.0,
+          "recall": 0.032551,
+          "span_recall": 0.9375,
+          "tracks": [
+            {
+              "id": "bubble-0",
+              "direction": 0.065403,
+              "pairs": 1086,
+              "visible": 1152,
+              "amplitude_p95": 78.0
+            },
+            {
+              "id": "bubble-1",
+              "direction": 0.065403,
+              "pairs": 1086,
+              "visible": 1152,
+              "amplitude_p95": 46.0
+            }
+          ],
+          "direction": 0.065403
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 7282,
+          "target": 6019,
+          "matched": 6019,
+          "precision": 0.826559,
+          "recall": 1.0,
+          "gain": 60.792,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 4.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 5829,
+          "target": 5073,
+          "matched": 4970,
+          "precision": 0.852633,
+          "recall": 0.979696,
+          "gain": 48.675,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 1.235,
+        "interior_p95": 1.2354,
+        "seam_ratio": 0.999649,
+        "jump_p99": 54.34
+      },
+      "outcome": "accepted",
+      "first_pass": true,
+      "attempts": 0,
+      "retained": 0,
+      "record_sha256": "e9c630a6acaa6e39ca73a99920ae47d62fc917fc17eef2e61d3065f6ba0418a7",
+      "bytes": 790870,
+      "program_bytes": 27078,
+      "review_peak_kib": 95708,
+      "cpu_p50_ms": 0.868,
+      "cpu_p95_ms": 1.524
+    },
+    {
+      "scene": "lasisyvyys",
+      "method": "reference",
+      "proposal": {
+        "wall_ms": 462.683,
+        "cpu_ms": 452.959
+      },
+      "diagnostics": {
+        "cycles": 4,
+        "phase_bins": 24,
+        "active_pixels": 2064,
+        "fundamental_energy": 0.50009,
+        "rgb_rmse": 1.862,
+        "phase_gradient_xy": [
+          0.00011,
+          -0.25882
+        ],
+        "adjacent_pairs_xy": [
+          1032,
+          2040
+        ],
+        "direction_xy": [
+          0,
+          -1
+        ],
+        "observations_sha256": "5fdd457d7c29fd4c873bf9fee021858ade06e51a28ed4104c7a6789d83fe5e38",
+        "sampled_pixels": 46098,
+        "local_samples": 96,
+        "transient_samples": 65,
+        "onset_ms": 4000,
+        "light_rgb_rmse": {
+          "source": 0.0,
+          "spill": 0.088
+        },
+        "simulation_ms": 145.216,
+        "fit_ms": 317.15
+      },
+      "plate_sha256": "a34db1e3c1279c3f6fb059e39a9dc8d2360b05e5115258f0ae73c8372d8c79ce",
+      "scene_sha256": "1c6bd4c83bd98cb500d2f94f47c7b1b85fdf3db9529805174863544067b1aea8",
+      "world_sha256": "41e983e66672e0db246dc440e5beaed25f07f5257933b809c34b37df9005efaf",
+      "proposal_peak_kib": 99432,
+      "review": {
+        "wall_ms": 855.953,
+        "cpu_ms": 855.766
+      },
+      "audit_time": {
+        "wall_ms": 848.0,
+        "cpu_ms": 848.032
+      },
+      "steps": [
+        {
+          "action": "proposal",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 2064,
+              "target": 70782,
+              "matched": 2064,
+              "precision": 1.0,
+              "recall": 0.02916,
+              "span_recall": 0.9375,
+              "tracks": [
+                {
+                  "id": "motion",
+                  "direction": 0.258812,
+                  "pairs": 2040,
+                  "visible": 2064,
+                  "amplitude_p95": 45.0
+                }
+              ],
+              "direction": 0.258812
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 6729,
+              "target": 6019,
+              "matched": 6019,
+              "precision": 0.894487,
+              "recall": 1.0,
+              "gain": 60.792,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 4.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 5233,
+              "target": 5073,
+              "matched": 5045,
+              "precision": 0.964074,
+              "recall": 0.994481,
+              "gain": 48.799,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 3.605,
+            "interior_p95": 3.613,
+            "seam_ratio": 0.997765,
+            "jump_p99": 17.0
+          }
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 2064,
+          "target": 70782,
+          "matched": 2064,
+          "precision": 1.0,
+          "recall": 0.02916,
+          "span_recall": 0.9375,
+          "tracks": [
+            {
+              "id": "motion",
+              "direction": 0.258812,
+              "pairs": 2040,
+              "visible": 2064,
+              "amplitude_p95": 45.0
+            }
+          ],
+          "direction": 0.258812
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 6729,
+          "target": 6019,
+          "matched": 6019,
+          "precision": 0.894487,
+          "recall": 1.0,
+          "gain": 60.792,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 4.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 5233,
+          "target": 5073,
+          "matched": 5045,
+          "precision": 0.964074,
+          "recall": 0.994481,
+          "gain": 48.799,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 3.605,
+        "interior_p95": 3.613,
+        "seam_ratio": 0.997765,
+        "jump_p99": 17.0
+      },
+      "outcome": "accepted",
+      "first_pass": true,
+      "attempts": 0,
+      "retained": 0,
+      "record_sha256": "0c8ff3f8a449be610bc8179d2bdda980b9dcf0a07e9efe66683c98ef8eb36d2d",
+      "bytes": 786183,
+      "program_bytes": 22388,
+      "review_peak_kib": 95392,
+      "cpu_p50_ms": 1.054,
+      "cpu_p95_ms": 2.232
+    },
+    {
+      "scene": "lasisyvyys",
+      "method": "direct",
+      "proposal": {
+        "wall_ms": 18.307,
+        "cpu_ms": 18.312
+      },
+      "diagnostics": {
+        "tracks": 27,
+        "track_pixels": 3620
+      },
+      "plate_sha256": "a34db1e3c1279c3f6fb059e39a9dc8d2360b05e5115258f0ae73c8372d8c79ce",
+      "scene_sha256": "8b07cbc33f3a68cd8a1dfafcbdd1891e3458290722e3f081a7d681e50e4c0f57",
+      "world_sha256": "aab2a86729427c5ee1d13379e75029d0b160a8f802eddb84f4d07e58d3adda1d",
+      "proposal_peak_kib": 49760,
+      "review": {
+        "wall_ms": 1196.412,
+        "cpu_ms": 1190.271
+      },
+      "audit_time": {
+        "wall_ms": 1092.128,
+        "cpu_ms": 1091.735
+      },
+      "steps": [
+        {
+          "action": "proposal",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 3620,
+              "target": 70782,
+              "matched": 3620,
+              "precision": 1.0,
+              "recall": 0.051143,
+              "span_recall": 0.9375,
+              "tracks": [
+                {
+                  "id": "air-left-0-0",
+                  "direction": 0.065409,
+                  "pairs": 123,
+                  "visible": 135,
+                  "amplitude_p95": 68.0
+                },
+                {
+                  "id": "air-left-1-0",
+                  "direction": 0.0654,
+                  "pairs": 129,
+                  "visible": 142,
+                  "amplitude_p95": 65.0
+                },
+                {
+                  "id": "air-left-2-0",
+                  "direction": 0.065409,
+                  "pairs": 117,
+                  "visible": 127,
+                  "amplitude_p95": 60.0
+                },
+                {
+                  "id": "air-left-0-1",
+                  "direction": 0.065393,
+                  "pairs": 123,
+                  "visible": 135,
+                  "amplitude_p95": 85.0
+                },
+                {
+                  "id": "air-left-1-1",
+                  "direction": 0.065388,
+                  "pairs": 129,
+                  "visible": 142,
+                  "amplitude_p95": 81.0
+                },
+                {
+                  "id": "air-left-2-1",
+                  "direction": 0.065604,
+                  "pairs": 117,
+                  "visible": 127,
+                  "amplitude_p95": 75.0
+                },
+                {
+                  "id": "air-left-0-2",
+                  "direction": 0.065517,
+                  "pairs": 123,
+                  "visible": 135,
+                  "amplitude_p95": 75.0
+                },
+                {
+                  "id": "air-left-1-2",
+                  "direction": 0.065427,
+                  "pairs": 129,
+                  "visible": 142,
+                  "amplitude_p95": 73.0
+                },
+                {
+                  "id": "air-left-2-2",
+                  "direction": 0.065439,
+                  "pairs": 117,
+                  "visible": 127,
+                  "amplitude_p95": 68.0
+                },
+                {
+                  "id": "air-left-0-3",
+                  "direction": 0.065388,
+                  "pairs": 123,
+                  "visible": 135,
+                  "amplitude_p95": 51.0
+                },
+                {
+                  "id": "air-left-1-3",
+                  "direction": 0.065404,
+                  "pairs": 129,
+                  "visible": 142,
+                  "amplitude_p95": 49.0
+                },
+                {
+                  "id": "air-left-2-3",
+                  "direction": 0.065395,
+                  "pairs": 117,
+                  "visible": 127,
+                  "amplitude_p95": 45.0
+                },
+                {
+                  "id": "air-left-0-4",
+                  "direction": 0.065412,
+                  "pairs": 123,
+                  "visible": 135,
+                  "amplitude_p95": 43.0
+                },
+                {
+                  "id": "air-left-1-4",
+                  "direction": 0.065397,
+                  "pairs": 129,
+                  "visible": 142,
+                  "amplitude_p95": 40.0
+                },
+                {
+                  "id": "air-left-2-4",
+                  "direction": 0.0654,
+                  "pairs": 117,
+                  "visible": 127,
+                  "amplitude_p95": 37.0
+                },
+                {
+                  "id": "air-right-0-0",
+                  "direction": 0.065401,
+                  "pairs": 126,
+                  "visible": 138,
+                  "amplitude_p95": 54.0
+                },
+                {
+                  "id": "air-right-1-0",
+                  "direction": 0.065406,
+                  "pairs": 128,
+                  "visible": 142,
+                  "amplitude_p95": 51.0
+                },
+                {
+                  "id": "air-right-2-0",
+                  "direction": 0.065403,
+                  "pairs": 107,
+                  "visible": 120,
+                  "amplitude_p95": 50.0
+                },
+                {
+                  "id": "air-right-0-1",
+                  "direction": 0.065497,
+                  "pairs": 126,
+                  "visible": 138,
+                  "amplitude_p95": 69.0
+                },
+                {
+                  "id": "air-right-1-1",
+                  "direction": 0.065967,
+                  "pairs": 128,
+                  "visible": 142,
+                  "amplitude_p95": 63.0
+                },
+                {
+                  "id": "air-right-2-1",
+                  "direction": 0.065777,
+                  "pairs": 107,
+                  "visible": 120,
+                  "amplitude_p95": 62.0
+                },
+                {
+                  "id": "air-right-0-2",
+                  "direction": 0.065287,
+                  "pairs": 126,
+                  "visible": 138,
+                  "amplitude_p95": 48.0
+                },
+                {
+                  "id": "air-right-1-2",
+                  "direction": 0.064935,
+                  "pairs": 128,
+                  "visible": 142,
+                  "amplitude_p95": 44.0
+                },
+                {
+                  "id": "air-right-2-2",
+                  "direction": 0.066269,
+                  "pairs": 107,
+                  "visible": 120,
+                  "amplitude_p95": 44.0
+                },
+                {
+                  "id": "air-right-0-3",
+                  "direction": 0.065422,
+                  "pairs": 126,
+                  "visible": 138,
+                  "amplitude_p95": 34.0
+                },
+                {
+                  "id": "air-right-1-3",
+                  "direction": 0.065397,
+                  "pairs": 128,
+                  "visible": 142,
+                  "amplitude_p95": 31.0
+                },
+                {
+                  "id": "air-right-2-3",
+                  "direction": 0.0654,
+                  "pairs": 107,
+                  "visible": 120,
+                  "amplitude_p95": 31.0
+                }
+              ],
+              "direction": 0.064935
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 5843,
+              "target": 6019,
+              "matched": 5831,
+              "precision": 0.997946,
+              "recall": 0.968766,
+              "gain": 59.961,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 4.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 5092,
+              "target": 5073,
+              "matched": 5008,
+              "precision": 0.983504,
+              "recall": 0.987187,
+              "gain": 48.751,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 1.7498,
+            "interior_p95": 1.9388,
+            "seam_ratio": 0.902515,
+            "jump_p99": 43.0
+          }
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 3620,
+          "target": 70782,
+          "matched": 3620,
+          "precision": 1.0,
+          "recall": 0.051143,
+          "span_recall": 0.9375,
+          "tracks": [
+            {
+              "id": "air-left-0-0",
+              "direction": 0.065409,
+              "pairs": 123,
+              "visible": 135,
+              "amplitude_p95": 68.0
+            },
+            {
+              "id": "air-left-1-0",
+              "direction": 0.0654,
+              "pairs": 129,
+              "visible": 142,
+              "amplitude_p95": 65.0
+            },
+            {
+              "id": "air-left-2-0",
+              "direction": 0.065409,
+              "pairs": 117,
+              "visible": 127,
+              "amplitude_p95": 60.0
+            },
+            {
+              "id": "air-left-0-1",
+              "direction": 0.065393,
+              "pairs": 123,
+              "visible": 135,
+              "amplitude_p95": 85.0
+            },
+            {
+              "id": "air-left-1-1",
+              "direction": 0.065388,
+              "pairs": 129,
+              "visible": 142,
+              "amplitude_p95": 81.0
+            },
+            {
+              "id": "air-left-2-1",
+              "direction": 0.065604,
+              "pairs": 117,
+              "visible": 127,
+              "amplitude_p95": 75.0
+            },
+            {
+              "id": "air-left-0-2",
+              "direction": 0.065517,
+              "pairs": 123,
+              "visible": 135,
+              "amplitude_p95": 75.0
+            },
+            {
+              "id": "air-left-1-2",
+              "direction": 0.065427,
+              "pairs": 129,
+              "visible": 142,
+              "amplitude_p95": 73.0
+            },
+            {
+              "id": "air-left-2-2",
+              "direction": 0.065439,
+              "pairs": 117,
+              "visible": 127,
+              "amplitude_p95": 68.0
+            },
+            {
+              "id": "air-left-0-3",
+              "direction": 0.065388,
+              "pairs": 123,
+              "visible": 135,
+              "amplitude_p95": 51.0
+            },
+            {
+              "id": "air-left-1-3",
+              "direction": 0.065404,
+              "pairs": 129,
+              "visible": 142,
+              "amplitude_p95": 49.0
+            },
+            {
+              "id": "air-left-2-3",
+              "direction": 0.065395,
+              "pairs": 117,
+              "visible": 127,
+              "amplitude_p95": 45.0
+            },
+            {
+              "id": "air-left-0-4",
+              "direction": 0.065412,
+              "pairs": 123,
+              "visible": 135,
+              "amplitude_p95": 43.0
+            },
+            {
+              "id": "air-left-1-4",
+              "direction": 0.065397,
+              "pairs": 129,
+              "visible": 142,
+              "amplitude_p95": 40.0
+            },
+            {
+              "id": "air-left-2-4",
+              "direction": 0.0654,
+              "pairs": 117,
+              "visible": 127,
+              "amplitude_p95": 37.0
+            },
+            {
+              "id": "air-right-0-0",
+              "direction": 0.065401,
+              "pairs": 126,
+              "visible": 138,
+              "amplitude_p95": 54.0
+            },
+            {
+              "id": "air-right-1-0",
+              "direction": 0.065406,
+              "pairs": 128,
+              "visible": 142,
+              "amplitude_p95": 51.0
+            },
+            {
+              "id": "air-right-2-0",
+              "direction": 0.065403,
+              "pairs": 107,
+              "visible": 120,
+              "amplitude_p95": 50.0
+            },
+            {
+              "id": "air-right-0-1",
+              "direction": 0.065497,
+              "pairs": 126,
+              "visible": 138,
+              "amplitude_p95": 69.0
+            },
+            {
+              "id": "air-right-1-1",
+              "direction": 0.065967,
+              "pairs": 128,
+              "visible": 142,
+              "amplitude_p95": 63.0
+            },
+            {
+              "id": "air-right-2-1",
+              "direction": 0.065777,
+              "pairs": 107,
+              "visible": 120,
+              "amplitude_p95": 62.0
+            },
+            {
+              "id": "air-right-0-2",
+              "direction": 0.065287,
+              "pairs": 126,
+              "visible": 138,
+              "amplitude_p95": 48.0
+            },
+            {
+              "id": "air-right-1-2",
+              "direction": 0.064935,
+              "pairs": 128,
+              "visible": 142,
+              "amplitude_p95": 44.0
+            },
+            {
+              "id": "air-right-2-2",
+              "direction": 0.066269,
+              "pairs": 107,
+              "visible": 120,
+              "amplitude_p95": 44.0
+            },
+            {
+              "id": "air-right-0-3",
+              "direction": 0.065422,
+              "pairs": 126,
+              "visible": 138,
+              "amplitude_p95": 34.0
+            },
+            {
+              "id": "air-right-1-3",
+              "direction": 0.065397,
+              "pairs": 128,
+              "visible": 142,
+              "amplitude_p95": 31.0
+            },
+            {
+              "id": "air-right-2-3",
+              "direction": 0.0654,
+              "pairs": 107,
+              "visible": 120,
+              "amplitude_p95": 31.0
+            }
+          ],
+          "direction": 0.064935
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 5843,
+          "target": 6019,
+          "matched": 5831,
+          "precision": 0.997946,
+          "recall": 0.968766,
+          "gain": 59.961,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 4.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 5092,
+          "target": 5073,
+          "matched": 5008,
+          "precision": 0.983504,
+          "recall": 0.987187,
+          "gain": 48.751,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 1.7498,
+        "interior_p95": 1.9388,
+        "seam_ratio": 0.902515,
+        "jump_p99": 43.0
+      },
+      "outcome": "accepted",
+      "first_pass": true,
+      "attempts": 0,
+      "retained": 0,
+      "record_sha256": "1085c45fdf2973e36dd8bad8cb806403497bb929f53daa68856e0e4da89a14c0",
+      "bytes": 833325,
+      "program_bytes": 69533,
+      "review_peak_kib": 96984,
+      "cpu_p50_ms": 1.501,
+      "cpu_p95_ms": 3.384
+    },
+    {
+      "scene": "varjokuu",
+      "method": "reference",
+      "proposal": {
+        "wall_ms": 666.541,
+        "cpu_ms": 666.523
+      },
+      "diagnostics": {
+        "cycles": 4,
+        "phase_bins": 24,
+        "active_pixels": 3096,
+        "fundamental_energy": 0.63719,
+        "rgb_rmse": 0.853,
+        "phase_gradient_xy": [
+          0.25882,
+          -0.0
+        ],
+        "adjacent_pairs_xy": [
+          3093,
+          2064
+        ],
+        "direction_xy": [
+          1,
+          0
+        ],
+        "observations_sha256": "47e662199cafb99249c60d2a76d3f2421b01df4754d28786a102b26cfb739c93",
+        "sampled_pixels": 55901,
+        "local_samples": 96,
+        "transient_samples": 65,
+        "onset_ms": 4000,
+        "light_rgb_rmse": {
+          "source": 0.0,
+          "spill": 0.086
+        },
+        "simulation_ms": 197.16,
+        "fit_ms": 468.953
+      },
+      "plate_sha256": "bfccd78a367c60a114aa445533b9fe98e3d51a8618b47d2ee3564ba631d05a0d",
+      "scene_sha256": "9a9602f882bc47404284d7e7a9c8e2b3e59af331e122c0f1639a3f91c1db2a01",
+      "world_sha256": "c0f17260f0cbe59a36f1450d15548e799fcda2b174605764c571ce5a69098032",
+      "proposal_peak_kib": 112400,
+      "review": {
+        "wall_ms": 1974.559,
+        "cpu_ms": 1972.88
+      },
+      "audit_time": {
+        "wall_ms": 999.942,
+        "cpu_ms": 999.72
+      },
+      "steps": [
+        {
+          "action": "proposal",
+          "kept": true,
+          "metrics": {
+            "passed": false,
+            "failures": [
+              "source_precision"
+            ],
+            "audit": false,
+            "motion": {
+              "pixels": 3096,
+              "target": 22575,
+              "matched": 3096,
+              "precision": 1.0,
+              "recall": 0.137143,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "motion",
+                  "direction": 0.258598,
+                  "pairs": 3093,
+                  "visible": 3096,
+                  "amplitude_p95": 57.0
+                }
+              ],
+              "direction": 0.258598
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 17959,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.674314,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 12288,
+              "target": 10331,
+              "matched": 10331,
+              "precision": 0.840739,
+              "recall": 1.0,
+              "gain": 51.062,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 4.0166,
+            "interior_p95": 4.0173,
+            "seam_ratio": 0.999812,
+            "jump_p99": 16.0
+          }
+        },
+        {
+          "action": "adjust source mask",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 3096,
+              "target": 22575,
+              "matched": 3096,
+              "precision": 1.0,
+              "recall": 0.137143,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "motion",
+                  "direction": 0.258598,
+                  "pairs": 3093,
+                  "visible": 3096,
+                  "amplitude_p95": 57.0
+                }
+              ],
+              "direction": 0.258598
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 13648,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.887309,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 12288,
+              "target": 10331,
+              "matched": 10331,
+              "precision": 0.840739,
+              "recall": 1.0,
+              "gain": 51.062,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 4.0166,
+            "interior_p95": 4.0173,
+            "seam_ratio": 0.999812,
+            "jump_p99": 16.0
+          }
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 3096,
+          "target": 22575,
+          "matched": 3096,
+          "precision": 1.0,
+          "recall": 0.137143,
+          "span_recall": 1.0,
+          "tracks": [
+            {
+              "id": "motion",
+              "direction": 0.258598,
+              "pairs": 3093,
+              "visible": 3096,
+              "amplitude_p95": 57.0
+            }
+          ],
+          "direction": 0.258598
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 13648,
+          "target": 12110,
+          "matched": 12110,
+          "precision": 0.887309,
+          "recall": 1.0,
+          "gain": 36.593,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 5.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 12288,
+          "target": 10331,
+          "matched": 10331,
+          "precision": 0.840739,
+          "recall": 1.0,
+          "gain": 51.062,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 4.0166,
+        "interior_p95": 4.0173,
+        "seam_ratio": 0.999812,
+        "jump_p99": 16.0
+      },
+      "outcome": "accepted",
+      "first_pass": false,
+      "attempts": 1,
+      "retained": 1,
+      "record_sha256": "2d4bcbb2b7dcf81286e78e34766e75250261e65229460f870b022ad1076925c7",
+      "bytes": 591392,
+      "program_bytes": 32925,
+      "review_peak_kib": 99960,
+      "cpu_p50_ms": 1.362,
+      "cpu_p95_ms": 3.492
+    },
+    {
+      "scene": "varjokuu",
+      "method": "direct",
+      "proposal": {
+        "wall_ms": 13.054,
+        "cpu_ms": 13.061
+      },
+      "diagnostics": {
+        "tracks": 28,
+        "track_pixels": 1073
+      },
+      "plate_sha256": "bfccd78a367c60a114aa445533b9fe98e3d51a8618b47d2ee3564ba631d05a0d",
+      "scene_sha256": "51b7a7c2fb3f0b624d63be440426ade8cfaa72be86bff8403b261c3d3141d67f",
+      "world_sha256": "99f327873990361499a6303c15938b1d971cf3a52545d50158197a665790033b",
+      "proposal_peak_kib": 48712,
+      "review": {
+        "wall_ms": 989.843,
+        "cpu_ms": 989.756
+      },
+      "audit_time": {
+        "wall_ms": 986.667,
+        "cpu_ms": 982.574
+      },
+      "steps": [
+        {
+          "action": "proposal",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 1073,
+              "target": 22575,
+              "matched": 1073,
+              "precision": 1.0,
+              "recall": 0.04753,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "guide-0",
+                  "direction": 0.130547,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-1",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-2",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-3",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-4",
+                  "direction": 0.130528,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-5",
+                  "direction": 0.13048,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-6",
+                  "direction": 0.13051,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-7",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-8",
+                  "direction": 0.130547,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-9",
+                  "direction": 0.130517,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-10",
+                  "direction": 0.1305,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-11",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-12",
+                  "direction": 0.130481,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-13",
+                  "direction": 0.130553,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-14",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-15",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-16",
+                  "direction": 0.13051,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-17",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-18",
+                  "direction": 0.130572,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "rail-0",
+                  "direction": 0.130525,
+                  "pairs": 71,
+                  "visible": 72,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-2",
+                  "direction": 0.130447,
+                  "pairs": 71,
+                  "visible": 72,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-4",
+                  "direction": 0.130524,
+                  "pairs": 72,
+                  "visible": 73,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-6",
+                  "direction": 0.130525,
+                  "pairs": 68,
+                  "visible": 69,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-8",
+                  "direction": 0.130526,
+                  "pairs": 67,
+                  "visible": 68,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-10",
+                  "direction": 0.130523,
+                  "pairs": 69,
+                  "visible": 70,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-12",
+                  "direction": 0.13045,
+                  "pairs": 72,
+                  "visible": 73,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-14",
+                  "direction": 0.130524,
+                  "pairs": 67,
+                  "visible": 68,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-16",
+                  "direction": 0.130529,
+                  "pairs": 70,
+                  "visible": 71,
+                  "amplitude_p95": 24.0
+                }
+              ],
+              "direction": 0.130447
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 14982,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.808303,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 10123,
+              "target": 10331,
+              "matched": 10107,
+              "precision": 0.998419,
+              "recall": 0.978318,
+              "gain": 50.716,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 1.8046,
+            "interior_p95": 1.827,
+            "seam_ratio": 0.987757,
+            "jump_p99": 22.0
+          }
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 1073,
+          "target": 22575,
+          "matched": 1073,
+          "precision": 1.0,
+          "recall": 0.04753,
+          "span_recall": 1.0,
+          "tracks": [
+            {
+              "id": "guide-0",
+              "direction": 0.130547,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-1",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-2",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-3",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-4",
+              "direction": 0.130528,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-5",
+              "direction": 0.13048,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-6",
+              "direction": 0.13051,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-7",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-8",
+              "direction": 0.130547,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-9",
+              "direction": 0.130517,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-10",
+              "direction": 0.1305,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-11",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-12",
+              "direction": 0.130481,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-13",
+              "direction": 0.130553,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-14",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-15",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-16",
+              "direction": 0.13051,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-17",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-18",
+              "direction": 0.130572,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "rail-0",
+              "direction": 0.130525,
+              "pairs": 71,
+              "visible": 72,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-2",
+              "direction": 0.130447,
+              "pairs": 71,
+              "visible": 72,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-4",
+              "direction": 0.130524,
+              "pairs": 72,
+              "visible": 73,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-6",
+              "direction": 0.130525,
+              "pairs": 68,
+              "visible": 69,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-8",
+              "direction": 0.130526,
+              "pairs": 67,
+              "visible": 68,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-10",
+              "direction": 0.130523,
+              "pairs": 69,
+              "visible": 70,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-12",
+              "direction": 0.13045,
+              "pairs": 72,
+              "visible": 73,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-14",
+              "direction": 0.130524,
+              "pairs": 67,
+              "visible": 68,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-16",
+              "direction": 0.130529,
+              "pairs": 70,
+              "visible": 71,
+              "amplitude_p95": 24.0
+            }
+          ],
+          "direction": 0.130447
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 14982,
+          "target": 12110,
+          "matched": 12110,
+          "precision": 0.808303,
+          "recall": 1.0,
+          "gain": 36.593,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 5.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 10123,
+          "target": 10331,
+          "matched": 10107,
+          "precision": 0.998419,
+          "recall": 0.978318,
+          "gain": 50.716,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 1.8046,
+        "interior_p95": 1.827,
+        "seam_ratio": 0.987757,
+        "jump_p99": 22.0
+      },
+      "outcome": "accepted",
+      "first_pass": true,
+      "attempts": 0,
+      "retained": 0,
+      "record_sha256": "65c3d77a0d0cdfbd6afc1d0b07cca30ae66a4f0fbe6db8bab7a876790c0fb782",
+      "bytes": 590394,
+      "program_bytes": 31930,
+      "review_peak_kib": 98160,
+      "cpu_p50_ms": 1.604,
+      "cpu_p95_ms": 2.676
+    },
+    {
+      "scene": "varjokuu",
+      "method": "layout",
+      "proposal": {
+        "wall_ms": 14.302,
+        "cpu_ms": 14.309
+      },
+      "diagnostics": {
+        "lamps": 19,
+        "row": 521
+      },
+      "plate_sha256": "bfccd78a367c60a114aa445533b9fe98e3d51a8618b47d2ee3564ba631d05a0d",
+      "scene_sha256": "cc4447217886f9e1d6059ebeca0dc991f0575cee7d7591a3f17c6c8df93ec024",
+      "world_sha256": "d880644d85328b7ef7628528a5316a060533dfa88f9867e2a823eaa4672d7ead",
+      "proposal_peak_kib": 48396,
+      "review": {
+        "wall_ms": 1866.287,
+        "cpu_ms": 1859.007
+      },
+      "audit_time": {
+        "wall_ms": 1071.489,
+        "cpu_ms": 1070.012
+      },
+      "steps": [
+        {
+          "action": "proposal",
+          "kept": true,
+          "metrics": {
+            "passed": false,
+            "failures": [
+              "motion_precision",
+              "source_precision"
+            ],
+            "audit": false,
+            "motion": {
+              "pixels": 1064,
+              "target": 22575,
+              "matched": 912,
+              "precision": 0.857143,
+              "recall": 0.040399,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "diodes",
+                  "direction": 0.130526,
+                  "pairs": 931,
+                  "visible": 1064,
+                  "amplitude_p95": 180.0
+                }
+              ],
+              "direction": 0.130526
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 17957,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.674389,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 11306,
+              "target": 10331,
+              "matched": 9759,
+              "precision": 0.86317,
+              "recall": 0.944633,
+              "gain": 49.952,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 6.8637,
+            "interior_p95": 6.8932,
+            "seam_ratio": 0.995728,
+            "jump_p99": 16.0
+          }
+        },
+        {
+          "action": "clip motion, adjust source mask",
+          "kept": true,
+          "metrics": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 912,
+              "target": 22575,
+              "matched": 912,
+              "precision": 1.0,
+              "recall": 0.040399,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "diodes",
+                  "direction": 0.130526,
+                  "pairs": 798,
+                  "visible": 912,
+                  "amplitude_p95": 180.0
+                }
+              ],
+              "direction": 0.130526
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 13648,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.887309,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 11306,
+              "target": 10331,
+              "matched": 9759,
+              "precision": 0.86317,
+              "recall": 0.944633,
+              "gain": 49.952,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 6.8538,
+            "interior_p95": 6.8526,
+            "seam_ratio": 1.000181,
+            "jump_p99": 16.0
+          }
+        }
+      ],
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 912,
+          "target": 22575,
+          "matched": 912,
+          "precision": 1.0,
+          "recall": 0.040399,
+          "span_recall": 1.0,
+          "tracks": [
+            {
+              "id": "diodes",
+              "direction": 0.130526,
+              "pairs": 798,
+              "visible": 912,
+              "amplitude_p95": 180.0
+            }
+          ],
+          "direction": 0.130526
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 13648,
+          "target": 12110,
+          "matched": 12110,
+          "precision": 0.887309,
+          "recall": 1.0,
+          "gain": 36.593,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 5.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 11306,
+          "target": 10331,
+          "matched": 9759,
+          "precision": 0.86317,
+          "recall": 0.944633,
+          "gain": 49.952,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 6.8538,
+        "interior_p95": 6.8526,
+        "seam_ratio": 1.000181,
+        "jump_p99": 16.0
+      },
+      "outcome": "accepted",
+      "first_pass": false,
+      "attempts": 1,
+      "retained": 1,
+      "record_sha256": "e3a3cd2efb42f6968a7279d85679d2111900ff201faac283360fc8a639475b63",
+      "bytes": 569850,
+      "program_bytes": 11386,
+      "review_peak_kib": 103672,
+      "cpu_p50_ms": 1.111,
+      "cpu_p95_ms": 2.013
+    }
+  ]
+}

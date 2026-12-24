@@ -1,0 +1,2723 @@
+{
+  "schema": "listening-room.lr-t07-lamps/v1",
+  "critic_sha256": "b9cb4a18e5a8b7412020cae509e0f88c13e65e2100621e6c5920f593b24d3869",
+  "limits": {
+    "east_fraction": 0.8,
+    "coherence": 0.85,
+    "min_prominence": 10.0,
+    "max_prominence": 36.0,
+    "score_gain": 0.1
+  },
+  "summary": {
+    "direct": {
+      "outcome": "accepted",
+      "retained": true,
+      "attempts": 1
+    },
+    "layout": {
+      "outcome": "accepted",
+      "retained": true,
+      "attempts": 2
+    },
+    "reference": {
+      "outcome": "accepted",
+      "retained": true,
+      "attempts": 2
+    }
+  },
+  "runs": [
+    {
+      "centres": [
+        [
+          40,
+          512
+        ],
+        [
+          96,
+          512
+        ],
+        [
+          149,
+          512
+        ],
+        [
+          203,
+          512
+        ],
+        [
+          256,
+          512
+        ],
+        [
+          311,
+          512
+        ],
+        [
+          364,
+          512
+        ],
+        [
+          417,
+          512
+        ],
+        [
+          483,
+          512
+        ],
+        [
+          534,
+          512
+        ],
+        [
+          590,
+          512
+        ],
+        [
+          643,
+          512
+        ],
+        [
+          699,
+          512
+        ],
+        [
+          754,
+          512
+        ],
+        [
+          810,
+          512
+        ],
+        [
+          861,
+          512
+        ],
+        [
+          919,
+          512
+        ],
+        [
+          974,
+          512
+        ],
+        [
+          1026,
+          512
+        ]
+      ],
+      "before": {
+        "passed": false,
+        "failures": [
+          "min_prominence"
+        ],
+        "score": 0.0826,
+        "period_frames": 48,
+        "peaks": [
+          5,
+          11,
+          21,
+          27,
+          37,
+          45,
+          4,
+          11,
+          23,
+          25,
+          39,
+          44,
+          5,
+          11,
+          23,
+          26,
+          37,
+          43,
+          7
+        ],
+        "prominence": [
+          1.143,
+          1.143,
+          1.108,
+          1.142,
+          1.196,
+          1.188,
+          1.01,
+          0.979,
+          1.135,
+          1.181,
+          1.138,
+          1.116,
+          1.193,
+          1.118,
+          1.211,
+          1.148,
+          1.0,
+          0.998,
+          0.905
+        ],
+        "min_prominence": 0.905,
+        "max_prominence": 1.211,
+        "east_pairs": 18,
+        "pairs": 18,
+        "east_fraction": 1.0,
+        "delays": [
+          6,
+          10,
+          6,
+          10,
+          8,
+          7,
+          7,
+          12,
+          2,
+          14,
+          5,
+          9,
+          6,
+          12,
+          3,
+          11,
+          6,
+          12
+        ],
+        "coherence": 0.91251
+      },
+      "after": {
+        "passed": true,
+        "failures": [],
+        "score": 1.0,
+        "period_frames": 48,
+        "peaks": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          0
+        ],
+        "prominence": [
+          10.568,
+          13.747,
+          13.496,
+          13.848,
+          13.781,
+          13.76,
+          10.552,
+          13.732,
+          13.656,
+          14.143,
+          13.686,
+          13.779,
+          10.616,
+          13.646,
+          13.988,
+          13.798,
+          13.681,
+          13.656,
+          10.391
+        ],
+        "min_prominence": 10.391,
+        "max_prominence": 14.143,
+        "east_pairs": 18,
+        "pairs": 18,
+        "east_fraction": 1.0,
+        "delays": [
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "coherence": 1.0
+      },
+      "attempts": [
+        {
+          "opacity": 0.48,
+          "kept": true,
+          "lamps": {
+            "passed": true,
+            "failures": [],
+            "score": 1.0,
+            "period_frames": 48,
+            "peaks": [
+              0,
+              8,
+              16,
+              24,
+              32,
+              40,
+              0,
+              8,
+              16,
+              24,
+              32,
+              40,
+              0,
+              8,
+              16,
+              24,
+              32,
+              40,
+              0
+            ],
+            "prominence": [
+              10.568,
+              13.747,
+              13.496,
+              13.848,
+              13.781,
+              13.76,
+              10.552,
+              13.732,
+              13.656,
+              14.143,
+              13.686,
+              13.779,
+              10.616,
+              13.646,
+              13.988,
+              13.798,
+              13.681,
+              13.656,
+              10.391
+            ],
+            "min_prominence": 10.391,
+            "max_prominence": 14.143,
+            "east_pairs": 18,
+            "pairs": 18,
+            "east_fraction": 1.0,
+            "delays": [
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8
+            ],
+            "coherence": 1.0
+          },
+          "review": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 3377,
+              "target": 22575,
+              "matched": 3377,
+              "precision": 1.0,
+              "recall": 0.14959,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "guide-0",
+                  "direction": 0.130547,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-1",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-2",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-3",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-4",
+                  "direction": 0.130528,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-5",
+                  "direction": 0.13048,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-6",
+                  "direction": 0.13051,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-7",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-8",
+                  "direction": 0.130547,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-9",
+                  "direction": 0.130517,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-10",
+                  "direction": 0.1305,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-11",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-12",
+                  "direction": 0.130481,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-13",
+                  "direction": 0.130553,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-14",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-15",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-16",
+                  "direction": 0.13051,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-17",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-18",
+                  "direction": 0.130572,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "rail-0",
+                  "direction": 0.130525,
+                  "pairs": 71,
+                  "visible": 72,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-2",
+                  "direction": 0.130447,
+                  "pairs": 71,
+                  "visible": 72,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-4",
+                  "direction": 0.130524,
+                  "pairs": 72,
+                  "visible": 73,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-6",
+                  "direction": 0.130525,
+                  "pairs": 68,
+                  "visible": 69,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-8",
+                  "direction": 0.130526,
+                  "pairs": 67,
+                  "visible": 68,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-10",
+                  "direction": 0.130523,
+                  "pairs": 69,
+                  "visible": 70,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-12",
+                  "direction": 0.13045,
+                  "pairs": 72,
+                  "visible": 73,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-14",
+                  "direction": 0.130524,
+                  "pairs": 67,
+                  "visible": 68,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-16",
+                  "direction": 0.130529,
+                  "pairs": 70,
+                  "visible": 71,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "runway-inner",
+                  "direction": 0.246896,
+                  "pairs": 781,
+                  "visible": 1152,
+                  "amplitude_p95": 72.0
+                },
+                {
+                  "id": "runway-outer",
+                  "direction": 0.1034,
+                  "pairs": 657,
+                  "visible": 1152,
+                  "amplitude_p95": 39.0
+                }
+              ],
+              "direction": 0.1034
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 14982,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.808303,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 10123,
+              "target": 10331,
+              "matched": 10107,
+              "precision": 0.998419,
+              "recall": 0.978318,
+              "gain": 50.716,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 1.9819,
+            "interior_p95": 1.9888,
+            "seam_ratio": 0.996526,
+            "jump_p99": 11.0
+          },
+          "audit": {
+            "passed": true,
+            "failures": [],
+            "audit": true,
+            "motion": {
+              "pixels": 3377,
+              "target": 22575,
+              "matched": 3377,
+              "precision": 1.0,
+              "recall": 0.14959,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "guide-0",
+                  "direction": 0.130547,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-1",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-2",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-3",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-4",
+                  "direction": 0.130528,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-5",
+                  "direction": 0.13048,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-6",
+                  "direction": 0.13051,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-7",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-8",
+                  "direction": 0.130547,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-9",
+                  "direction": 0.130517,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-10",
+                  "direction": 0.1305,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-11",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-12",
+                  "direction": 0.130481,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-13",
+                  "direction": 0.130553,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 83.0
+                },
+                {
+                  "id": "guide-14",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-15",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "guide-16",
+                  "direction": 0.13051,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-17",
+                  "direction": 0.130526,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 79.0
+                },
+                {
+                  "id": "guide-18",
+                  "direction": 0.130572,
+                  "pairs": 22,
+                  "visible": 23,
+                  "amplitude_p95": 90.0
+                },
+                {
+                  "id": "rail-0",
+                  "direction": 0.130525,
+                  "pairs": 71,
+                  "visible": 72,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-2",
+                  "direction": 0.130447,
+                  "pairs": 71,
+                  "visible": 72,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-4",
+                  "direction": 0.130524,
+                  "pairs": 72,
+                  "visible": 73,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-6",
+                  "direction": 0.130525,
+                  "pairs": 68,
+                  "visible": 69,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-8",
+                  "direction": 0.130526,
+                  "pairs": 67,
+                  "visible": 68,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-10",
+                  "direction": 0.130523,
+                  "pairs": 69,
+                  "visible": 70,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-12",
+                  "direction": 0.13045,
+                  "pairs": 72,
+                  "visible": 73,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-14",
+                  "direction": 0.130524,
+                  "pairs": 67,
+                  "visible": 68,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "rail-16",
+                  "direction": 0.130529,
+                  "pairs": 70,
+                  "visible": 71,
+                  "amplitude_p95": 24.0
+                },
+                {
+                  "id": "runway-inner",
+                  "direction": 0.246896,
+                  "pairs": 781,
+                  "visible": 1152,
+                  "amplitude_p95": 72.0
+                },
+                {
+                  "id": "runway-outer",
+                  "direction": 0.1034,
+                  "pairs": 657,
+                  "visible": 1152,
+                  "amplitude_p95": 39.0
+                }
+              ],
+              "direction": 0.1034
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 25,
+            "source": {
+              "pixels": 14982,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.808303,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 10123,
+              "target": 10331,
+              "matched": 10107,
+              "precision": 0.998419,
+              "recall": 0.978318,
+              "gain": 50.716,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 1.9819,
+            "interior_p95": 1.9888,
+            "seam_ratio": 0.996526,
+            "jump_p99": 11.0
+          }
+        }
+      ],
+      "retained": true,
+      "reason": "passed both technical and lamp checks",
+      "review": {
+        "passed": true,
+        "failures": [],
+        "audit": false,
+        "motion": {
+          "pixels": 3377,
+          "target": 22575,
+          "matched": 3377,
+          "precision": 1.0,
+          "recall": 0.14959,
+          "span_recall": 1.0,
+          "tracks": [
+            {
+              "id": "guide-0",
+              "direction": 0.130547,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-1",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-2",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-3",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-4",
+              "direction": 0.130528,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-5",
+              "direction": 0.13048,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-6",
+              "direction": 0.13051,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-7",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-8",
+              "direction": 0.130547,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-9",
+              "direction": 0.130517,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-10",
+              "direction": 0.1305,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-11",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-12",
+              "direction": 0.130481,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-13",
+              "direction": 0.130553,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-14",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-15",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-16",
+              "direction": 0.13051,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-17",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-18",
+              "direction": 0.130572,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "rail-0",
+              "direction": 0.130525,
+              "pairs": 71,
+              "visible": 72,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-2",
+              "direction": 0.130447,
+              "pairs": 71,
+              "visible": 72,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-4",
+              "direction": 0.130524,
+              "pairs": 72,
+              "visible": 73,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-6",
+              "direction": 0.130525,
+              "pairs": 68,
+              "visible": 69,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-8",
+              "direction": 0.130526,
+              "pairs": 67,
+              "visible": 68,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-10",
+              "direction": 0.130523,
+              "pairs": 69,
+              "visible": 70,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-12",
+              "direction": 0.13045,
+              "pairs": 72,
+              "visible": 73,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-14",
+              "direction": 0.130524,
+              "pairs": 67,
+              "visible": 68,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-16",
+              "direction": 0.130529,
+              "pairs": 70,
+              "visible": 71,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "runway-inner",
+              "direction": 0.246896,
+              "pairs": 781,
+              "visible": 1152,
+              "amplitude_p95": 72.0
+            },
+            {
+              "id": "runway-outer",
+              "direction": 0.1034,
+              "pairs": 657,
+              "visible": 1152,
+              "amplitude_p95": 39.0
+            }
+          ],
+          "direction": 0.1034
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 14,
+        "source": {
+          "pixels": 14982,
+          "target": 12110,
+          "matched": 12110,
+          "precision": 0.808303,
+          "recall": 1.0,
+          "gain": 36.593,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 5.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 10123,
+          "target": 10331,
+          "matched": 10107,
+          "precision": 0.998419,
+          "recall": 0.978318,
+          "gain": 50.716,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 1.9819,
+        "interior_p95": 1.9888,
+        "seam_ratio": 0.996526,
+        "jump_p99": 11.0
+      },
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 3377,
+          "target": 22575,
+          "matched": 3377,
+          "precision": 1.0,
+          "recall": 0.14959,
+          "span_recall": 1.0,
+          "tracks": [
+            {
+              "id": "guide-0",
+              "direction": 0.130547,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-1",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-2",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-3",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-4",
+              "direction": 0.130528,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-5",
+              "direction": 0.13048,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-6",
+              "direction": 0.13051,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-7",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-8",
+              "direction": 0.130547,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-9",
+              "direction": 0.130517,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-10",
+              "direction": 0.1305,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-11",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-12",
+              "direction": 0.130481,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-13",
+              "direction": 0.130553,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 83.0
+            },
+            {
+              "id": "guide-14",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-15",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "guide-16",
+              "direction": 0.13051,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-17",
+              "direction": 0.130526,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 79.0
+            },
+            {
+              "id": "guide-18",
+              "direction": 0.130572,
+              "pairs": 22,
+              "visible": 23,
+              "amplitude_p95": 90.0
+            },
+            {
+              "id": "rail-0",
+              "direction": 0.130525,
+              "pairs": 71,
+              "visible": 72,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-2",
+              "direction": 0.130447,
+              "pairs": 71,
+              "visible": 72,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-4",
+              "direction": 0.130524,
+              "pairs": 72,
+              "visible": 73,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-6",
+              "direction": 0.130525,
+              "pairs": 68,
+              "visible": 69,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-8",
+              "direction": 0.130526,
+              "pairs": 67,
+              "visible": 68,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-10",
+              "direction": 0.130523,
+              "pairs": 69,
+              "visible": 70,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-12",
+              "direction": 0.13045,
+              "pairs": 72,
+              "visible": 73,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-14",
+              "direction": 0.130524,
+              "pairs": 67,
+              "visible": 68,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "rail-16",
+              "direction": 0.130529,
+              "pairs": 70,
+              "visible": 71,
+              "amplitude_p95": 24.0
+            },
+            {
+              "id": "runway-inner",
+              "direction": 0.246896,
+              "pairs": 781,
+              "visible": 1152,
+              "amplitude_p95": 72.0
+            },
+            {
+              "id": "runway-outer",
+              "direction": 0.1034,
+              "pairs": 657,
+              "visible": 1152,
+              "amplitude_p95": 39.0
+            }
+          ],
+          "direction": 0.1034
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 14982,
+          "target": 12110,
+          "matched": 12110,
+          "precision": 0.808303,
+          "recall": 1.0,
+          "gain": 36.593,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 5.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 10123,
+          "target": 10331,
+          "matched": 10107,
+          "precision": 0.998419,
+          "recall": 0.978318,
+          "gain": 50.716,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 1.9819,
+        "interior_p95": 1.9888,
+        "seam_ratio": 0.996526,
+        "jump_p99": 11.0
+      },
+      "method": "direct",
+      "outcome": "accepted",
+      "record_sha256": "631271111dd5cc92f775e9cc1437377b293a73b773518a173e8580b71f70d029",
+      "input_record_sha256": "65c3d77a0d0cdfbd6afc1d0b07cca30ae66a4f0fbe6db8bab7a876790c0fb782"
+    },
+    {
+      "centres": [
+        [
+          40,
+          512
+        ],
+        [
+          96,
+          512
+        ],
+        [
+          149,
+          512
+        ],
+        [
+          203,
+          512
+        ],
+        [
+          256,
+          512
+        ],
+        [
+          311,
+          512
+        ],
+        [
+          364,
+          512
+        ],
+        [
+          417,
+          512
+        ],
+        [
+          483,
+          512
+        ],
+        [
+          534,
+          512
+        ],
+        [
+          590,
+          512
+        ],
+        [
+          643,
+          512
+        ],
+        [
+          699,
+          512
+        ],
+        [
+          754,
+          512
+        ],
+        [
+          810,
+          512
+        ],
+        [
+          861,
+          512
+        ],
+        [
+          919,
+          512
+        ],
+        [
+          974,
+          512
+        ],
+        [
+          1026,
+          512
+        ]
+      ],
+      "before": {
+        "passed": false,
+        "failures": [
+          "min_prominence"
+        ],
+        "score": 0.16223,
+        "period_frames": 48,
+        "peaks": [
+          16,
+          24,
+          32,
+          40,
+          47,
+          8,
+          16,
+          24,
+          32,
+          40,
+          47,
+          8,
+          16,
+          24,
+          31,
+          40,
+          0,
+          8,
+          16
+        ],
+        "prominence": [
+          1.657,
+          1.647,
+          1.627,
+          1.652,
+          1.66,
+          1.635,
+          1.68,
+          1.662,
+          1.64,
+          1.683,
+          1.654,
+          1.651,
+          1.656,
+          1.629,
+          1.675,
+          1.647,
+          1.667,
+          1.654,
+          1.644
+        ],
+        "min_prominence": 1.627,
+        "max_prominence": 1.683,
+        "east_pairs": 18,
+        "pairs": 18,
+        "east_fraction": 1.0,
+        "delays": [
+          8,
+          8,
+          8,
+          7,
+          9,
+          8,
+          8,
+          8,
+          8,
+          7,
+          9,
+          8,
+          8,
+          7,
+          9,
+          8,
+          8,
+          8
+        ],
+        "coherence": 0.99715
+      },
+      "after": {
+        "passed": true,
+        "failures": [],
+        "score": 0.99715,
+        "period_frames": 48,
+        "peaks": [
+          1,
+          8,
+          16,
+          24,
+          32,
+          40,
+          1,
+          8,
+          16,
+          24,
+          32,
+          40,
+          1,
+          8,
+          16,
+          24,
+          32,
+          40,
+          1
+        ],
+        "prominence": [
+          11.164,
+          15.664,
+          15.477,
+          15.769,
+          15.777,
+          15.612,
+          11.307,
+          15.786,
+          15.615,
+          16.048,
+          15.697,
+          15.695,
+          11.162,
+          15.566,
+          15.951,
+          15.681,
+          15.845,
+          15.741,
+          11.114
+        ],
+        "min_prominence": 11.114,
+        "max_prominence": 16.048,
+        "east_pairs": 18,
+        "pairs": 18,
+        "east_fraction": 1.0,
+        "delays": [
+          7,
+          8,
+          8,
+          8,
+          8,
+          9,
+          7,
+          8,
+          8,
+          8,
+          8,
+          9,
+          7,
+          8,
+          8,
+          8,
+          8,
+          9
+        ],
+        "coherence": 0.99715
+      },
+      "attempts": [
+        {
+          "opacity": 0.48,
+          "kept": false,
+          "lamps": {
+            "passed": false,
+            "failures": [
+              "min_prominence"
+            ],
+            "score": 0.71219,
+            "period_frames": 48,
+            "peaks": [
+              1,
+              9,
+              17,
+              25,
+              33,
+              41,
+              1,
+              9,
+              17,
+              25,
+              33,
+              41,
+              1,
+              9,
+              17,
+              25,
+              33,
+              41,
+              1
+            ],
+            "prominence": [
+              7.171,
+              10.315,
+              10.17,
+              10.366,
+              10.351,
+              10.253,
+              7.247,
+              10.399,
+              10.276,
+              10.548,
+              10.327,
+              10.331,
+              7.156,
+              10.216,
+              10.492,
+              10.311,
+              10.418,
+              10.35,
+              7.122
+            ],
+            "min_prominence": 7.122,
+            "max_prominence": 10.548,
+            "east_pairs": 18,
+            "pairs": 18,
+            "east_fraction": 1.0,
+            "delays": [
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8
+            ],
+            "coherence": 1.0
+          }
+        },
+        {
+          "opacity": 0.68,
+          "kept": true,
+          "lamps": {
+            "passed": true,
+            "failures": [],
+            "score": 0.99715,
+            "period_frames": 48,
+            "peaks": [
+              1,
+              8,
+              16,
+              24,
+              32,
+              40,
+              1,
+              8,
+              16,
+              24,
+              32,
+              40,
+              1,
+              8,
+              16,
+              24,
+              32,
+              40,
+              1
+            ],
+            "prominence": [
+              11.164,
+              15.664,
+              15.477,
+              15.769,
+              15.777,
+              15.612,
+              11.307,
+              15.786,
+              15.615,
+              16.048,
+              15.697,
+              15.695,
+              11.162,
+              15.566,
+              15.951,
+              15.681,
+              15.845,
+              15.741,
+              11.114
+            ],
+            "min_prominence": 11.114,
+            "max_prominence": 16.048,
+            "east_pairs": 18,
+            "pairs": 18,
+            "east_fraction": 1.0,
+            "delays": [
+              7,
+              8,
+              8,
+              8,
+              8,
+              9,
+              7,
+              8,
+              8,
+              8,
+              8,
+              9,
+              7,
+              8,
+              8,
+              8,
+              8,
+              9
+            ],
+            "coherence": 0.99715
+          },
+          "review": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 3216,
+              "target": 22575,
+              "matched": 3216,
+              "precision": 1.0,
+              "recall": 0.142458,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "diodes",
+                  "direction": 0.130526,
+                  "pairs": 798,
+                  "visible": 912,
+                  "amplitude_p95": 180.0
+                },
+                {
+                  "id": "runway-inner",
+                  "direction": 0.204478,
+                  "pairs": 771,
+                  "visible": 1152,
+                  "amplitude_p95": 101.0
+                },
+                {
+                  "id": "runway-outer",
+                  "direction": 0.123659,
+                  "pairs": 653,
+                  "visible": 1152,
+                  "amplitude_p95": 55.0
+                }
+              ],
+              "direction": 0.123659
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 13648,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.887309,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 11306,
+              "target": 10331,
+              "matched": 9759,
+              "precision": 0.86317,
+              "recall": 0.944633,
+              "gain": 49.952,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 4.0424,
+            "interior_p95": 4.0445,
+            "seam_ratio": 0.999487,
+            "jump_p99": 15.0
+          },
+          "audit": {
+            "passed": true,
+            "failures": [],
+            "audit": true,
+            "motion": {
+              "pixels": 3216,
+              "target": 22575,
+              "matched": 3216,
+              "precision": 1.0,
+              "recall": 0.142458,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "diodes",
+                  "direction": 0.130526,
+                  "pairs": 798,
+                  "visible": 912,
+                  "amplitude_p95": 180.0
+                },
+                {
+                  "id": "runway-inner",
+                  "direction": 0.204478,
+                  "pairs": 771,
+                  "visible": 1152,
+                  "amplitude_p95": 101.0
+                },
+                {
+                  "id": "runway-outer",
+                  "direction": 0.123659,
+                  "pairs": 653,
+                  "visible": 1152,
+                  "amplitude_p95": 55.0
+                }
+              ],
+              "direction": 0.123659
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 25,
+            "source": {
+              "pixels": 13648,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.887309,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 11306,
+              "target": 10331,
+              "matched": 9759,
+              "precision": 0.86317,
+              "recall": 0.944633,
+              "gain": 49.952,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 4.0424,
+            "interior_p95": 4.0445,
+            "seam_ratio": 0.999487,
+            "jump_p99": 15.0
+          }
+        }
+      ],
+      "retained": true,
+      "reason": "passed both technical and lamp checks",
+      "review": {
+        "passed": true,
+        "failures": [],
+        "audit": false,
+        "motion": {
+          "pixels": 3216,
+          "target": 22575,
+          "matched": 3216,
+          "precision": 1.0,
+          "recall": 0.142458,
+          "span_recall": 1.0,
+          "tracks": [
+            {
+              "id": "diodes",
+              "direction": 0.130526,
+              "pairs": 798,
+              "visible": 912,
+              "amplitude_p95": 180.0
+            },
+            {
+              "id": "runway-inner",
+              "direction": 0.204478,
+              "pairs": 771,
+              "visible": 1152,
+              "amplitude_p95": 101.0
+            },
+            {
+              "id": "runway-outer",
+              "direction": 0.123659,
+              "pairs": 653,
+              "visible": 1152,
+              "amplitude_p95": 55.0
+            }
+          ],
+          "direction": 0.123659
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 14,
+        "source": {
+          "pixels": 13648,
+          "target": 12110,
+          "matched": 12110,
+          "precision": 0.887309,
+          "recall": 1.0,
+          "gain": 36.593,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 5.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 11306,
+          "target": 10331,
+          "matched": 9759,
+          "precision": 0.86317,
+          "recall": 0.944633,
+          "gain": 49.952,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 4.0424,
+        "interior_p95": 4.0445,
+        "seam_ratio": 0.999487,
+        "jump_p99": 15.0
+      },
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 3216,
+          "target": 22575,
+          "matched": 3216,
+          "precision": 1.0,
+          "recall": 0.142458,
+          "span_recall": 1.0,
+          "tracks": [
+            {
+              "id": "diodes",
+              "direction": 0.130526,
+              "pairs": 798,
+              "visible": 912,
+              "amplitude_p95": 180.0
+            },
+            {
+              "id": "runway-inner",
+              "direction": 0.204478,
+              "pairs": 771,
+              "visible": 1152,
+              "amplitude_p95": 101.0
+            },
+            {
+              "id": "runway-outer",
+              "direction": 0.123659,
+              "pairs": 653,
+              "visible": 1152,
+              "amplitude_p95": 55.0
+            }
+          ],
+          "direction": 0.123659
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 13648,
+          "target": 12110,
+          "matched": 12110,
+          "precision": 0.887309,
+          "recall": 1.0,
+          "gain": 36.593,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 5.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 11306,
+          "target": 10331,
+          "matched": 9759,
+          "precision": 0.86317,
+          "recall": 0.944633,
+          "gain": 49.952,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 4.0424,
+        "interior_p95": 4.0445,
+        "seam_ratio": 0.999487,
+        "jump_p99": 15.0
+      },
+      "method": "layout",
+      "outcome": "accepted",
+      "record_sha256": "9e05b631e716c84096a60fecfdb2ffde0a9640d8c6f6d902c749377c8f39233b",
+      "input_record_sha256": "e3a3cd2efb42f6968a7279d85679d2111900ff201faac283360fc8a639475b63"
+    },
+    {
+      "centres": [
+        [
+          40,
+          512
+        ],
+        [
+          96,
+          512
+        ],
+        [
+          149,
+          512
+        ],
+        [
+          203,
+          512
+        ],
+        [
+          256,
+          512
+        ],
+        [
+          311,
+          512
+        ],
+        [
+          364,
+          512
+        ],
+        [
+          417,
+          512
+        ],
+        [
+          483,
+          512
+        ],
+        [
+          534,
+          512
+        ],
+        [
+          590,
+          512
+        ],
+        [
+          643,
+          512
+        ],
+        [
+          699,
+          512
+        ],
+        [
+          754,
+          512
+        ],
+        [
+          810,
+          512
+        ],
+        [
+          861,
+          512
+        ],
+        [
+          919,
+          512
+        ],
+        [
+          974,
+          512
+        ],
+        [
+          1026,
+          512
+        ]
+      ],
+      "before": {
+        "passed": false,
+        "failures": [
+          "coherence",
+          "min_prominence"
+        ],
+        "score": 0.09804,
+        "period_frames": 24,
+        "peaks": [
+          14,
+          22,
+          3,
+          9,
+          14,
+          21,
+          2,
+          7,
+          1,
+          4,
+          12,
+          17,
+          1,
+          8,
+          16,
+          19,
+          5,
+          12,
+          16
+        ],
+        "prominence": [
+          1.337,
+          1.404,
+          1.354,
+          1.462,
+          1.412,
+          1.347,
+          1.526,
+          1.358,
+          1.358,
+          1.744,
+          1.453,
+          1.447,
+          1.39,
+          1.345,
+          1.51,
+          1.488,
+          1.481,
+          1.413,
+          1.452
+        ],
+        "min_prominence": 1.337,
+        "max_prominence": 1.744,
+        "east_pairs": 17,
+        "pairs": 18,
+        "east_fraction": 0.94444,
+        "delays": [
+          8,
+          5,
+          6,
+          5,
+          7,
+          5,
+          5,
+          18,
+          3,
+          8,
+          5,
+          8,
+          7,
+          8,
+          3,
+          10,
+          7,
+          4
+        ],
+        "coherence": 0.77658
+      },
+      "after": {
+        "passed": true,
+        "failures": [],
+        "score": 0.9986,
+        "period_frames": 48,
+        "peaks": [
+          47,
+          8,
+          16,
+          24,
+          32,
+          40,
+          0,
+          8,
+          16,
+          25,
+          33,
+          40,
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          0
+        ],
+        "prominence": [
+          11.391,
+          15.798,
+          15.456,
+          16.038,
+          17.296,
+          17.497,
+          14.353,
+          18.851,
+          16.212,
+          18.319,
+          17.907,
+          18.767,
+          14.204,
+          18.623,
+          19.176,
+          17.55,
+          18.405,
+          17.975,
+          12.241
+        ],
+        "min_prominence": 11.391,
+        "max_prominence": 19.176,
+        "east_pairs": 18,
+        "pairs": 18,
+        "east_fraction": 1.0,
+        "delays": [
+          9,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          9,
+          8,
+          7,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "coherence": 0.9986
+      },
+      "attempts": [
+        {
+          "opacity": 0.48,
+          "kept": false,
+          "lamps": {
+            "passed": false,
+            "failures": [
+              "min_prominence"
+            ],
+            "score": 0.73868,
+            "period_frames": 48,
+            "peaks": [
+              47,
+              7,
+              16,
+              25,
+              33,
+              41,
+              0,
+              8,
+              17,
+              25,
+              33,
+              40,
+              0,
+              8,
+              16,
+              23,
+              31,
+              39,
+              0
+            ],
+            "prominence": [
+              7.411,
+              10.547,
+              10.195,
+              10.677,
+              11.962,
+              12.217,
+              10.244,
+              13.484,
+              10.88,
+              12.981,
+              12.645,
+              13.394,
+              10.219,
+              13.292,
+              13.668,
+              12.299,
+              13.199,
+              12.703,
+              8.284
+            ],
+            "min_prominence": 7.411,
+            "max_prominence": 13.668,
+            "east_pairs": 18,
+            "pairs": 18,
+            "east_fraction": 1.0,
+            "delays": [
+              8,
+              9,
+              9,
+              8,
+              8,
+              7,
+              8,
+              9,
+              8,
+              8,
+              7,
+              8,
+              8,
+              8,
+              7,
+              8,
+              8,
+              9
+            ],
+            "coherence": 0.9967
+          }
+        },
+        {
+          "opacity": 0.68,
+          "kept": true,
+          "lamps": {
+            "passed": true,
+            "failures": [],
+            "score": 0.9986,
+            "period_frames": 48,
+            "peaks": [
+              47,
+              8,
+              16,
+              24,
+              32,
+              40,
+              0,
+              8,
+              16,
+              25,
+              33,
+              40,
+              0,
+              8,
+              16,
+              24,
+              32,
+              40,
+              0
+            ],
+            "prominence": [
+              11.391,
+              15.798,
+              15.456,
+              16.038,
+              17.296,
+              17.497,
+              14.353,
+              18.851,
+              16.212,
+              18.319,
+              17.907,
+              18.767,
+              14.204,
+              18.623,
+              19.176,
+              17.55,
+              18.405,
+              17.975,
+              12.241
+            ],
+            "min_prominence": 11.391,
+            "max_prominence": 19.176,
+            "east_pairs": 18,
+            "pairs": 18,
+            "east_fraction": 1.0,
+            "delays": [
+              9,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              9,
+              8,
+              7,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8
+            ],
+            "coherence": 0.9986
+          },
+          "review": {
+            "passed": true,
+            "failures": [],
+            "audit": false,
+            "motion": {
+              "pixels": 5400,
+              "target": 22575,
+              "matched": 5400,
+              "precision": 1.0,
+              "recall": 0.239203,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "motion",
+                  "direction": 0.258598,
+                  "pairs": 3093,
+                  "visible": 3096,
+                  "amplitude_p95": 57.0
+                },
+                {
+                  "id": "runway-inner",
+                  "direction": 0.151915,
+                  "pairs": 794,
+                  "visible": 1152,
+                  "amplitude_p95": 101.0
+                },
+                {
+                  "id": "runway-outer",
+                  "direction": 0.10774,
+                  "pairs": 711,
+                  "visible": 1152,
+                  "amplitude_p95": 55.0
+                }
+              ],
+              "direction": 0.10774
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 14,
+            "source": {
+              "pixels": 13648,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.887309,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 12288,
+              "target": 10331,
+              "matched": 10331,
+              "precision": 0.840739,
+              "recall": 1.0,
+              "gain": 51.062,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 3.5535,
+            "interior_p95": 3.5537,
+            "seam_ratio": 0.999948,
+            "jump_p99": 16.0
+          },
+          "audit": {
+            "passed": true,
+            "failures": [],
+            "audit": true,
+            "motion": {
+              "pixels": 5400,
+              "target": 22575,
+              "matched": 5400,
+              "precision": 1.0,
+              "recall": 0.239203,
+              "span_recall": 1.0,
+              "tracks": [
+                {
+                  "id": "motion",
+                  "direction": 0.258598,
+                  "pairs": 3093,
+                  "visible": 3096,
+                  "amplitude_p95": 57.0
+                },
+                {
+                  "id": "runway-inner",
+                  "direction": 0.151915,
+                  "pairs": 794,
+                  "visible": 1152,
+                  "amplitude_p95": 101.0
+                },
+                {
+                  "id": "runway-outer",
+                  "direction": 0.10774,
+                  "pairs": 711,
+                  "visible": 1152,
+                  "amplitude_p95": 55.0
+                }
+              ],
+              "direction": 0.10774
+            },
+            "protected_pixels": 0,
+            "visible_protected_pixels": 0,
+            "quiet_errors": 0,
+            "reunion_errors": 0,
+            "premature_spill_pixels": 0,
+            "history_samples": 25,
+            "source": {
+              "pixels": 13648,
+              "target": 12110,
+              "matched": 12110,
+              "precision": 0.887309,
+              "recall": 1.0,
+              "gain": 36.593,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 5.0,
+              "shape_error": 0.0
+            },
+            "spill": {
+              "pixels": 12288,
+              "target": 10331,
+              "matched": 10331,
+              "precision": 0.840739,
+              "recall": 1.0,
+              "gain": 51.062,
+              "gain_rgb_mae": 0.0,
+              "jump_p99": 3.0,
+              "shape_error": 0.0
+            },
+            "seam_rgb_mae": 3.5535,
+            "interior_p95": 3.5537,
+            "seam_ratio": 0.999948,
+            "jump_p99": 16.0
+          }
+        }
+      ],
+      "retained": true,
+      "reason": "passed both technical and lamp checks",
+      "review": {
+        "passed": true,
+        "failures": [],
+        "audit": false,
+        "motion": {
+          "pixels": 5400,
+          "target": 22575,
+          "matched": 5400,
+          "precision": 1.0,
+          "recall": 0.239203,
+          "span_recall": 1.0,
+          "tracks": [
+            {
+              "id": "motion",
+              "direction": 0.258598,
+              "pairs": 3093,
+              "visible": 3096,
+              "amplitude_p95": 57.0
+            },
+            {
+              "id": "runway-inner",
+              "direction": 0.151915,
+              "pairs": 794,
+              "visible": 1152,
+              "amplitude_p95": 101.0
+            },
+            {
+              "id": "runway-outer",
+              "direction": 0.10774,
+              "pairs": 711,
+              "visible": 1152,
+              "amplitude_p95": 55.0
+            }
+          ],
+          "direction": 0.10774
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 14,
+        "source": {
+          "pixels": 13648,
+          "target": 12110,
+          "matched": 12110,
+          "precision": 0.887309,
+          "recall": 1.0,
+          "gain": 36.593,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 5.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 12288,
+          "target": 10331,
+          "matched": 10331,
+          "precision": 0.840739,
+          "recall": 1.0,
+          "gain": 51.062,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 3.5535,
+        "interior_p95": 3.5537,
+        "seam_ratio": 0.999948,
+        "jump_p99": 16.0
+      },
+      "audit": {
+        "passed": true,
+        "failures": [],
+        "audit": true,
+        "motion": {
+          "pixels": 5400,
+          "target": 22575,
+          "matched": 5400,
+          "precision": 1.0,
+          "recall": 0.239203,
+          "span_recall": 1.0,
+          "tracks": [
+            {
+              "id": "motion",
+              "direction": 0.258598,
+              "pairs": 3093,
+              "visible": 3096,
+              "amplitude_p95": 57.0
+            },
+            {
+              "id": "runway-inner",
+              "direction": 0.151915,
+              "pairs": 794,
+              "visible": 1152,
+              "amplitude_p95": 101.0
+            },
+            {
+              "id": "runway-outer",
+              "direction": 0.10774,
+              "pairs": 711,
+              "visible": 1152,
+              "amplitude_p95": 55.0
+            }
+          ],
+          "direction": 0.10774
+        },
+        "protected_pixels": 0,
+        "visible_protected_pixels": 0,
+        "quiet_errors": 0,
+        "reunion_errors": 0,
+        "premature_spill_pixels": 0,
+        "history_samples": 25,
+        "source": {
+          "pixels": 13648,
+          "target": 12110,
+          "matched": 12110,
+          "precision": 0.887309,
+          "recall": 1.0,
+          "gain": 36.593,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 5.0,
+          "shape_error": 0.0
+        },
+        "spill": {
+          "pixels": 12288,
+          "target": 10331,
+          "matched": 10331,
+          "precision": 0.840739,
+          "recall": 1.0,
+          "gain": 51.062,
+          "gain_rgb_mae": 0.0,
+          "jump_p99": 3.0,
+          "shape_error": 0.0
+        },
+        "seam_rgb_mae": 3.5535,
+        "interior_p95": 3.5537,
+        "seam_ratio": 0.999948,
+        "jump_p99": 16.0
+      },
+      "method": "reference",
+      "outcome": "accepted",
+      "record_sha256": "60a73967d0307bf78390977c0568108cfdd8c2f6909419722f1dbd04373118d6",
+      "input_record_sha256": "2d4bcbb2b7dcf81286e78e34766e75250261e65229460f870b022ad1076925c7"
+    }
+  ]
+}

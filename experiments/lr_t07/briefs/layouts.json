@@ -1,0 +1,134 @@
+[
+  {
+    "id": "sadevuoro",
+    "title": "Sadevuoro",
+    "brief": "Rain falls across the open track. The station lamp and its reflection brighten when a train is due.",
+    "material": [
+      0.09,
+      0.22,
+      0.52,
+      0.76
+    ],
+    "source": [
+      0.715,
+      0.35,
+      0.79,
+      0.53
+    ],
+    "spill": [
+      0.64,
+      0.66,
+      0.85,
+      0.85
+    ],
+    "direction": [
+      0,
+      1
+    ],
+    "protectedBox": [
+      0.57,
+      0.32,
+      0.615,
+      0.83
+    ],
+    "color": [
+      199,
+      225,
+      249
+    ],
+    "delta": [
+      90,
+      48,
+      14
+    ],
+    "prompt": "Create one original finished still background for a premium nostalgic Amiga-era listening room. Ultra-wide cinematic landscape, aspect 2.39:1. Fill every edge. Pixel art at a fine visible square pixel grid, intricate hand-placed clusters of controlled stepped colors, small broken dithering patterns, dark articulated silhouettes, atmospheric scale. Gorgeous restrained painterly colour ramps, readable shapes. Neither photorealistic nor vector. No humans, lettering, signage, logos, numerals, HUD, border or panels. The middle 70% vertically is safe for all important content, outer top and bottom can crop. This is a fixed camera plate for later programmatic animation. A tiny remote Finnish railway halt around midnight, film noir ultramarine and teal, after a heavy shower. Standing on a deserted wet platform, looking obliquely down parallel rails disappearing far left to misty pine trees beneath rolling rainclouds. The left 55% is spacious quiet open air and dark distant trees, rain-streaked, very few thin streaks almost straight down. A timber waiting shelter is on the right, a single post at 60% width. The focal point is a hanging luminous amber rectangular lantern centered at x75% y44%, large enough to see the brass frame, with a vivid vertical broken amber reflection in a broad blue puddle centered x75% y76% directly below. An unlit worn oxblood wooden bench at the right edge. Rich high-contrast highlights on cold blue rails. No train. "
+  },
+  {
+    "id": "lasisyvyys",
+    "title": "Lasisyvyys",
+    "brief": "Bubbles rise through a kelp tank. A maintenance lamp sends a warm pulse across a copper sill.",
+    "material": [
+      0.365,
+      0.22,
+      0.515,
+      0.735
+    ],
+    "source": [
+      0.755,
+      0.32,
+      0.835,
+      0.49
+    ],
+    "spill": [
+      0.68,
+      0.64,
+      0.88,
+      0.8
+    ],
+    "direction": [
+      0,
+      -1
+    ],
+    "protectedBox": [
+      0.6,
+      0.13,
+      0.656,
+      0.85
+    ],
+    "color": [
+      144,
+      248,
+      244
+    ],
+    "delta": [
+      95,
+      52,
+      10
+    ],
+    "prompt": "Create one original finished still background for a premium nostalgic Amiga-era listening room. Ultra-wide cinematic landscape, aspect 2.39:1. Fill every edge. Pixel art at a fine visible square pixel grid, intricate hand-placed clusters of controlled stepped colors, small broken dithering patterns, dark articulated silhouettes, atmospheric scale. Gorgeous restrained painterly colour ramps, readable shapes. Neither photorealistic nor vector. No humans, lettering, signage, logos, numerals, HUD, border or panels. The middle 70% vertically is safe for all important content, outer top and bottom can crop. This is a fixed camera plate for later programmatic animation. An intimate dark vintage public aquarium gallery after closing, viewed straight on. Huge turquoise illuminated glass observation tank fills the LEFT 61% from top to bottom. Show a tiny delicate trail of small air bubbles rising VERTICALLY in open deep cyan water near 43% width from bottom to top. Large ochre kelp fronds curve only from the far left edge. Faint shafts of teal light, shadow of distant tiny fish, scattered gravel, exotic anemones at the bottom. A heavy riveted structural column at x63% divides tank and gallery. At x79%, y40%, an oval brass caged warm orange maintenance lamp is the only amber light on a dark ribbed wall. Directly below it at x79%, y72%, its reflection catches a curved polished copper pipe and ledge. Foreground at the far right a heavy dark round valve wheel. A submerged art deco Jules Verne mood."
+  },
+  {
+    "id": "varjokuu",
+    "title": "Varjokuu",
+    "brief": "Runway markers chase east along the lunar apron. A docking signal and its spill come alive during approach.",
+    "material": [
+      0.07,
+      0.62,
+      0.605,
+      0.72
+    ],
+    "source": [
+      0.736,
+      0.32,
+      0.825,
+      0.493
+    ],
+    "spill": [
+      0.706,
+      0.56,
+      0.86,
+      0.735
+    ],
+    "direction": [
+      1,
+      0
+    ],
+    "protectedBox": [
+      0.632,
+      0.18,
+      0.7,
+      0.785
+    ],
+    "color": [
+      161,
+      246,
+      255
+    ],
+    "delta": [
+      117,
+      35,
+      20
+    ],
+    "prompt": "Create one original finished still background for a premium nostalgic Amiga-era listening room. Ultra-wide cinematic landscape, aspect 2.39:1. Fill every edge. Pixel art at a fine visible square pixel grid, intricate hand-placed clusters of controlled stepped colors, small broken dithering patterns, dark articulated silhouettes, atmospheric scale. Gorgeous restrained painterly colour ramps, readable shapes. Neither photorealistic nor vector. No humans, lettering, signage, logos, numerals, HUD, border or panels. The middle 70% vertically is safe for all important content, outer top and bottom can crop. This is a fixed camera plate for later programmatic animation. A brutalist retro-futurist lunar freight outpost on a desolate violet moon at sunset. Crisp plum shadows, lavender mountains, coral rim light, black indigo starfield, an immense pale cream crescent planet low in the sky in the left third. Straight-on side view. Across the lower left of the scene a completely horizontal strip of evenly spaced cyan runway guidance diodes forms a single line from the left edge to x60%, at about y67%, set into a dark raised metal causeway with trusses below. No perspective diagonal on that strip, strictly horizontal. On the right a squat detailed industrial landing tower, white and ochre armour, antennae, ducts. Its large glowing red-orange rectangular docking signal at x78% y40% lights a small rust-coloured slatted awning at x78% y65%. A dark vertical support at x66%. No vehicle. No motion streaks. "
+  }
+]

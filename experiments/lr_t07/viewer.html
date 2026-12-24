@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Listening Room · Nine studies</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d141a;color:#ecf0f1;--mint:#8fe5ce;--dim:#a6bbc4;--line:#293a43;--panel:#17222b;font:15px/1.5 system-ui,sans-serif;color-scheme:dark}main{width:min(94%,1430px);margin:0 auto 34px}
+header,section,.row,.group,nav,footer{display:flex;gap:12px;align-items:center}header,section,footer{justify-content:space-between}header{padding:18px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}header strong{font-size:16px;letter-spacing:-.02em}svg{vertical-align:middle;fill:var(--mint);margin-right:8px}button,select{cursor:pointer;background:var(--panel);border:1px solid #334651;border-radius:8px;padding:8px 14px;font:inherit;font-size:14px;font-weight:550;color:#d4dfe3}button:hover,select:hover{border-color:var(--mint)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:3px}button[aria-pressed=true],#play{background:var(--mint);color:#082420;border-color:transparent}.group,nav{gap:6px}label,small,.muted,footer{color:var(--dim)}.mono,output{font:14px/1.5 ui-monospace,monospace;font-variant-numeric:tabular-nums}h1{font-size:clamp(28px,3vw,40px);font-weight:550;letter-spacing:-.04em;line-height:1.14;margin:0}#title{padding:17px 0 15px}#brief{margin:5px 0 0;color:#c1d0d6}#choices button{min-width:50px}#stage{aspect-ratio:1720/720;width:100%;position:relative;overflow:hidden;border-radius:10px;background:#05090c;box-shadow:0 12px 28px #0004}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated;transform-origin:var(--origin,center);transform:scale(var(--zoom,1))}
+#mist{position:absolute;inset:0;display:grid;place-items:center;background:#101b22de;text-align:center;padding:20px}
+#caption{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:12px 0;flex-wrap:wrap}#detail{color:var(--mint);font-size:14px}#clock{font-size:15px;min-width:53px;color:#dcebed}#player{background:var(--panel);border:1px solid var(--line);padding:13px 15px 9px;border-radius:10px}#bar{display:flex;align-items:center;gap:15px}#play{min-width:79px}#scrub{min-width:50px;flex:1;margin:0;accent-color:var(--mint);cursor:pointer}#player .group{gap:4px}#player .group button{font:20px/1.2 system-ui;padding:4px 11px}#cues{display:flex;justify-content:center;gap:5%;padding-top:7px;flex-wrap:wrap}#cues button{color:var(--dim);font-size:13px;background:none;border:none;padding:5px}#cues button:hover{color:var(--mint)}#options{gap:8px;flex-wrap:wrap}#options .row{gap:7px;flex-wrap:wrap}footer{margin-top:16px;font-size:13px;flex-wrap:wrap}footer p{margin:0;max-width:740px}[hidden]{display:none!important}#review{padding:14px 0;border-top:1px solid var(--line);margin-top:14px;align-items:flex-start;flex-wrap:wrap}#review .row{gap:8px;flex-wrap:wrap}#note{background:#121f26;border:1px solid #334651;padding:10px;border-radius:7px;color:#ecf0f1;font:inherit;min-width:240px;flex:1}#playback{font-size:13px}
+@media(max-width:850px){header{padding:14px 0}#title{display:block}#brief{margin-bottom:13px}#brief,body{font-size:14px}nav{width:100%}nav button{flex:1;font-size:13px;padding:8px}#choices button{flex:1}#options{gap:10px}button,select{font-size:13px;padding:7px 10px}#cues{gap:4px;justify-content:space-around}#bar{gap:10px}#player{padding:11px 9px 6px}#play{min-width:57px}#player .group button{padding:3px 8px}#clock{font-size:13px}#review .row,#options{width:100%}#note{flex-basis:100%}#caption{margin:9px 0}#detail{font-size:13px}}
+</style>
+<main>
+<header><strong><svg width="26" height="24" viewBox="0 0 26 24" aria-hidden="true"><path d="M1 9h3v7H1zM6 4h3v16H6zM11 1h3v22h-3zM16 6h3v13h-3zM21 9h3v7h-3z"/></svg>Listening Room <span class="muted"> / Nine studies</span></strong>
+<nav aria-label="Painting" id="scenes"></nav></header>
+<section id="title"><div><h1 id="name"></h1><p id="brief"></p></div><div class="group" id="choices" role="group" aria-label="Candidate"></div></section>
+<div id="stage"><canvas id="canvas" width="1720" height="720" aria-label="Animated pixel painting"></canvas><div id="mist">Loading the indexed plates…</div></div>
+<div id="caption"><div id="options" class="row"><div class="group" id="zoom"><button>Full painting</button><button>Motion</button><button>Light</button></div><div class="row">
+<select aria-label="History" id="branch"><option value="active">Cue on</option><option value="quiet">Quiet</option></select>
+<select aria-label="Revision" id="revision"><option value="final">Reviewed</option><option value="first">First attempt</option><option value="extra">Lamp follow-up</option></select></div></div>
+<div id="detail" aria-live="polite"></div></div>
+<div id="player"><div id="bar"><button id="play">Play</button><div class="group"><button id="prev" aria-label="Previous frame">‹</button><button id="next" aria-label="Next frame">›</button></div>
+<input type="range" min="0" max="383" step="1" value="36" id="scrub" aria-label="Frame"><output id="clock" for="scrub"></output></div>
+<div id="cues"><button data-t="0">00s · At rest</button><button data-t="96">04s · Cue</button><button data-t="108">04.5s · Spill starts</button><button data-t="168">07s · Peak</button><button data-t="276">11.5s · Reunion</button></div></div>
+<section id="review"><div class="row"><button id="reveal">Reveal methods</button>
+<select aria-label="Preference" id="vote"><option value="">Your choice</option><option>A</option><option>B</option><option>C</option><option>No preference</option><option>Reject all</option></select></div>
+<input id="note" placeholder="What caught your eye?" maxlength="1000" aria-label="Reason for your choice"><button id="save">Export decisions</button></section>
+<footer><p>Switch A, B and C at the same instant. The order changes with each painting. Try Motion to see the travelling details, then Light at the peak. The lamp follow-up is a separate experiment on Varjokuu.</p><span id="playback">Local only · 16 seconds · 24 fps</span></footer>
+</main>
+<script>
+const data=/*RENDER_DATA*/[],$=s=>document.getElementById(s),names={direct:'One-shot',layout:'Layout first',reference:'Reference fit'}
+const ctx=$('canvas').getContext('2d',{alpha:false}), frame=ctx.createImageData(1720,720),px=frame.data,words=new Uint32Array(px.buffer)
+const letters=['A','B','C'],feedback=data.map(s=>({scene:s.slug,choice:'',note:'',revealed:false}))
+let scene=0,choice=0,zoom=0,playing=false,anchor=0,tick=36,ready=false
+function button(parent,text,cb){let b=document.createElement('button');b.textContent=text;b.onclick=cb;$(parent).appendChild(b)}
+function pressed(parent,value){Array.from($(parent).children).forEach((el,k)=>el.setAttribute('aria-pressed',k===value))}
+async function inflate(str){
+ const bytes=Uint8Array.from(atob(str),ch=>ch.charCodeAt(0))
+ return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer())
+}
+async function load(s){
+ const indices=await inflate(s.plate)
+ s.pixels=new Uint32Array(indices.length)
+ const tmp=new Uint8ClampedArray(s.pixels.buffer)
+ for(let i=0;i<indices.length;i++){const c=s.palette[indices[i]];tmp.set(c,i*4);tmp[i*4+3]=255}
+ for(const a of s.choices)for(const rev of ['first','final','extra']){
+  if(!a[rev])continue
+  const p=a[rev]=JSON.parse(new TextDecoder().decode(await inflate(a[rev])))
+  for(const l of p.layers){
+   l.at=Int32Array.from(l.path,([x,y])=>y*1720+x);delete l.path
+   l.original=Array.from(l.at,i=>s.palette[indices[i]])
+  }
+ }
+}
+function draw(){
+ if(!ready)return
+ const s=data[scene],a=s.choices[choice],p=a[$('revision').value]||a.final
+ words.set(s.pixels)
+ for(const l of p.layers){
+   const alpha=l.opacity??1,n=l.colors.length,offset=Math.floor((tick%96)*l.cycles*n/96)
+   for(let j=0;j<l.at.length;j++){
+    const i=l.at[j]*4,c=l.colors[(j-offset+n*l.cycles)%n],bg=l.original[j]
+    for(let k=0;k<3;k++)px[i+k]=bg[k]*(1-alpha)+c[k]*alpha
+   }
+ }
+ if($('branch').value==='active')for(const e of p.effects){
+   const gain=e.levels[tick];if(!gain)continue
+   const d=e.delta.map(x=>gain*x)
+   for(const at of e.at)for(let k=0;k<3;k++)px[4*at+k]+=d[k]
+ }
+ ctx.putImageData(frame,0,0)
+ $('scrub').value=tick
+ $('clock').textContent=(tick/24).toFixed(2).padStart(5,'0')+'s'
+}
+function select(){
+ if(!ready)return
+ const s=data[scene],a=s.choices[choice],review=feedback[scene]
+ $('name').textContent=s.title;$('brief').textContent=s.brief
+ $('canvas').setAttribute('aria-label',s.brief)
+ $('revision').options[2].hidden=!a.extra
+ if(!a.extra&&$('revision').value==='extra')$('revision').value='final'
+ pressed('scenes',scene);pressed('choices',choice);pressed('zoom',zoom)
+ const origins=[['27% 36%','76% 52%'],['37% 40%','81% 45%'],['31% 73%','80% 53%']]
+ $('canvas').style.setProperty('--origin',zoom?origins[scene][zoom-1]:'center')
+ $('canvas').style.setProperty('--zoom',zoom===1?[2.4,3.8,2.6][scene]:zoom===2?[1.3,1.9,2][scene]:1)
+ $('reveal').textContent=review.revealed?'Hide methods':'Reveal methods'
+ Array.from($('choices').children).forEach((b,k)=>b.textContent=letters[k]+(review.revealed?'  ·  '+names[s.choices[k].method]:''))
+ const rev=$('revision').value
+ $('detail').textContent=rev==='extra'?'Follow-up · lamp sequence':review.revealed?(rev==='first'?(a.first?'Flagged on first pass':'Passed on first attempt'):a.actions.length?a.actions.join(' · '):'No repair needed'):'Candidate '+letters[choice]+' of 3'
+ $('vote').value=review.choice;$('note').value=review.note
+ draw()
+}
+function transport(){
+ $('play').textContent=playing?'Pause':'Play'
+ if(playing)anchor=performance.now()-tick*1000/24
+}
+function seek(n){playing=false;tick=(n+384)%384;transport();draw()}
+function animate(now){if(playing&&ready){const n=Math.floor(Math.max(0,now-anchor)*.024)%384;if(tick!==n){tick=n;draw()}}requestAnimationFrame(animate)}
+data.forEach((s,i)=>button('scenes',s.title,()=>{scene=i;choice=0;select()}))
+letters.forEach((s,i)=>button('choices',s,()=>{choice=i;select()}))
+Array.from($('zoom').children).forEach((b,i)=>b.onclick=()=>{zoom=i;select()})
+Array.from($('cues').children).forEach(b=>b.onclick=()=>seek(+b.dataset.t))
+$('next').onclick=()=>seek(tick+1);$('prev').onclick=()=>seek(tick-1)
+$('branch').onchange=draw;$('revision').onchange=select
+$('scrub').oninput=e=>seek(+e.target.value)
+$('play').onclick=()=>{playing=!playing;transport()}
+$('vote').onchange=e=>Object.assign(feedback[scene],{choice:e.target.value,view:$('revision').value,priorReveal:!!feedback[scene].seen})
+$('note').oninput=e=>feedback[scene].note=e.target.value
+$('reveal').onclick=()=>{let f=feedback[scene];f.revealed=!f.revealed;f.seen=true;select()}
+$('save').onclick=()=>{
+ const result=feedback.map((x,i)=>({...x,order:data[i].choices.map(a=>a.method),selected:data[i].choices[letters.indexOf(x.choice)]?.method||null}))
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({schema:'lr-t07.preferences/v1',decisions:result},null,2)],{type:'application/json'}))
+ a.download='listening-room-choices.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+Promise.all(data.map(load)).then(()=>{
+ ready=true;$('mist').hidden=true;select()
+ playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;transport();requestAnimationFrame(animate)
+}).catch(e=>{$('mist').textContent='Could not load the studies. Use a current offline browser. '+e.message})
+</script></html>
