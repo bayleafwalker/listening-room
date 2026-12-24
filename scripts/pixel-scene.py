@@ -95,6 +95,23 @@ def export(scene, path, scale, frames):
         raise ValueError('ffmpeg could not finish the silent export')
 
 
+def corrections(args):
+    import pixel_corrections
+    if args.command == 'capture-correction':
+        path = pixel_corrections.compare(args.directory, args.reviewed, args.parent, method=args.method,
+                                         brief=args.brief, outcome=args.outcome, note=args.note)
+        print(path)
+    elif args.command == 'replay-correction':
+        path = pixel_corrections.replay(args.directory, args.record, args.parent, step=args.step, title=args.title)
+        print(path)
+    elif args.command == 'verify-correction':
+        record = pixel_corrections.verify(args.record, pixel_scene.load(args.directory))
+        report = {key: record[key] for key in ('sha256', 'origin', 'method', 'outcome', 'elapsed_ms', 'proofs')}
+        print(json.dumps(dict(report, edits=len(record['edits'])), indent=2, ensure_ascii=False))
+    else:
+        print(json.dumps(pixel_corrections.summary(args.records), indent=2, ensure_ascii=False))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -115,6 +132,30 @@ def main():
     inspect = command('check', 'validate the scene and count mask pixels')
     inspect.add_argument('--at', type=int, nargs=2, metavar=('X', 'Y'))
     command('masks', 'write one binary PNG per mask').add_argument('output', type=Path)
+    capture = command('capture-correction', 'record two editable packs sharing one plate as an untimed review')
+    capture.add_argument('reviewed', type=Path)
+    capture.add_argument('parent', type=Path, help='folder to receive a fresh correction JSON')
+    capture.add_argument('--method', default='manual')
+    capture.add_argument('--brief', default='')
+    capture.add_argument('--outcome', choices=('accepted', 'rejected'), default='accepted')
+    capture.add_argument('--note', default='')
+    verify = command('verify-correction', 'check the edit sequence, plate and every rendered sample')
+    verify.add_argument('record', type=Path)
+    replay = command('replay-correction', 'verify a correction and publish a new editable scene copy')
+    replay.add_argument('record', type=Path)
+    replay.add_argument('parent', type=Path, help='folder to receive the new pack')
+    replay.add_argument('--step', type=int, help='0 is the first proposal, default is the final revision')
+    replay.add_argument('--title')
+    corpus = commands.add_parser('correction-corpus', help='verify and split a private corpus by plate and outcome')
+    corpus.add_argument('output', type=Path)
+    corpus.add_argument('--pair', nargs=2, action='append', required=True, metavar=('PACK', 'RECORD'), type=Path)
+    corpus.add_argument('--holdout', nargs='+', action='extend', default=[], metavar='PACK', type=Path)
+    summary = commands.add_parser('correction-summary', help='aggregate distinct reviews without loading a plate')
+    summary.add_argument('records', nargs='+', type=Path)
+    explain = command('explain', 'trace one pixel through the selected history')
+    explain.add_argument('x', type=int)
+    explain.add_argument('y', type=int)
+    explain.add_argument('--no-snow', action='store_true')
     state = command('state', 'inspect the world at a reproducible instant as JSON')
     preview = command('preview', 'render one loop frame or world instant into a PNG')
     clock = preview.add_mutually_exclusive_group()
@@ -122,10 +163,10 @@ def main():
     movie = command('export', 'encode one silent loop or a bounded world interval with ffmpeg')
     movie.add_argument('--duration-ms', type=int, help='required with --time-ms, at most one world duration')
     movie.add_argument('--scale', type=int, choices=(1, 2), default=1)
-    for child in (state, preview, movie):
+    for child in (state, explain, preview, movie):
         (clock if child is preview else child).add_argument(
-            '--time-ms', type=int, default=0 if child is state else None,
-            help='elapsed milliseconds on the world clock (default 0)' if child is state else
+            '--time-ms', type=int, default=0 if child in (state, explain) else None,
+            help='elapsed milliseconds on the world clock (default 0)' if child in (state, explain) else
                  'elapsed milliseconds on the world clock instead of the loop')
         child.add_argument('--branch', help='history ID from check (defaults to the authored branch)')
         for axis in AXES:
@@ -136,6 +177,13 @@ def main():
         child.add_argument('--no-snow', action='store_true')
     args = parser.parse_args()
     try:
+        if args.command == 'correction-corpus':
+            import pixel_corpus
+            manifest = pixel_corpus.export(args.output, args.pair, args.holdout)
+            print(json.dumps(dict(records=len(manifest['records']), samples=manifest['samples'])))
+            return
+        if args.command in ('capture-correction', 'verify-correction', 'replay-correction', 'correction-summary'):
+            return corrections(args)
         if args.command == 'trace':
             spec = trace(args.directory)
             if args.check:
@@ -144,6 +192,14 @@ def main():
                 return
         elif args.command != 'new':
             scene = pixel_scene.load(args.directory)
+            if args.command == 'explain':
+                import pixel_trace
+                if args.time_ms < 0:
+                    raise ValueError('--time-ms must be nonnegative')
+                report = pixel_trace.explain(scene, args.x, args.y, args.time_ms, branch=args.branch,
+                                             snow=not args.no_snow, **{k: getattr(args, k) for k in AXES})
+                print(json.dumps(report, indent=2, ensure_ascii=False))
+                return
             if args.command == 'check':
                 return check(scene, args.at)
             if args.command in ('state', 'preview', 'export'):

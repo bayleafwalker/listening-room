@@ -174,7 +174,7 @@ def _copy_identity(parent, title):
         number += 1
 
 
-def export_copy(directory, source, title, parent):
+def export_copy(directory, source, title, parent, *, world=...):
     """Publish a complete new pack inside parent. Never edit an existing pack."""
     directory, parent = Path(directory), Path(parent)
     if not isinstance(title, str) or not title.strip() or not title.isprintable():
@@ -190,7 +190,16 @@ def export_copy(directory, source, title, parent):
         raise ValueError('Expected a regular plate.png')
     if notes.is_symlink() or (notes.exists() and not notes.is_file()):
         raise ValueError('Expected a regular ARTWORK.md')
-    world = pixel_world.source(directory)
+    original = pixel_world.source(directory)
+    if world is ...:
+        world = original
+    elif world is not None:
+        raw = pixel_world.encode(world)
+        if original is not None:
+            opened = json.loads(original.decode('utf-8'), object_pairs_hook=pixel_catalogue._unique)
+            if raw == pixel_world.encode(opened):
+                raw = original
+        world = raw
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     # An unlisted temporary parent lets the normal loader check the real
     # directory slug and plate together before any reader can see this copy.
@@ -222,6 +231,6 @@ def export_copy(directory, source, title, parent):
             shutil.rmtree(stage)
 
 
-def save_copy(directory, source, title):
+def save_copy(directory, source, title, *, world=...):
     """Save a new selectable painting in this listener's own catalogue."""
-    return export_copy(directory, source, title, pixel_catalogue.personal_root())
+    return export_copy(directory, source, title, pixel_catalogue.personal_root(), world=world)

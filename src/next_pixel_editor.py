@@ -15,6 +15,8 @@ from next_pixel_canvas import Canvas
 from next_pixel_controls import Inspector, Ruler, rgb, row, spin, stack, stretch, title
 from next_pixel_preview import Preview
 from next_pixel_world import WorldControls
+from next_pixel_studio import Studio
+from next_pixel_review import Review
 from next_widgets import icon_button, install_css, label, menu_item, name_it
 
 CSS = '''
@@ -23,8 +25,8 @@ CSS = '''
 .scene-editor .editor-bar { border-bottom: 1px solid #30363c; padding: 8px 10px 8px 14px; }
 .scene-editor .editor-bar .brand { font-size: 15px; font-weight: 700; }
 .scene-editor .editor-bar .brand-icon { color: #78e2ca; margin-right: 2px; }
-.scene-editor .editor-bar .save, .scene-editor .play { color: #0a2825; background: #76ddc4; font-weight: 700; }
-.scene-editor .editor-bar .save:hover, .scene-editor .play:hover { background: #a0efde; }
+.scene-editor .editor-bar .save, .scene-editor .play, .scene-editor button.suggested-action { color: #0a2825; background: #76ddc4; font-weight: 700; }
+.scene-editor .editor-bar .save:hover, .scene-editor .play:hover, .scene-editor button.suggested-action:hover { background: #a0efde; }
 .scene-editor .editor-bar .chooser > button { font-weight: 600; }
 .scene-editor .section { font-size: 10px; font-weight: 750; letter-spacing: 1.15px; color: #a1b0ba; }
 .scene-editor .muted, .scene-editor .note { color: #a8b5bf; }
@@ -117,6 +119,7 @@ class SceneEditor(Adw.Window):
         self.toasts.set_child(self.shell)
         self.canvas = Canvas(self.edited, self.point_selected, self.hover, self.zoomed)
         self.inspector = Inspector(self)
+        self.review = Review(self)
         self.build_header()
         self.build_layers()
         self.build_stage()
@@ -161,7 +164,7 @@ class SceneEditor(Adw.Window):
         self.header_status = label('', ['note'], ellipsize=True)
         bar = row(Gtk.Image(icon_name='document-edit-symbolic', css_classes=['brand-icon']),
                   label('Scene editor', ['brand']), rule(), self.choose, self.metadata_button,
-                  stretch(self.header_status), self.undo_button, self.redo_button, rule(), self.export_button,
+                  stretch(self.header_status), self.undo_button, self.redo_button, rule(), self.review.button, self.export_button,
                   self.save_button, Gtk.WindowControls(side=Gtk.PackType.END), gap=7)
         bar.add_css_class('editor-bar')
         self.shell.append(Gtk.WindowHandle(child=bar))
@@ -221,6 +224,7 @@ class SceneEditor(Adw.Window):
                       flat('zoom-in-symbolic', 'Zoom in', lambda: self.canvas.zoom_by(1.25)), self.fit_button, gap=3)
         toolbar.add_css_class('bar')
         self.stage.append(toolbar)
+        self.stage.append(self.review.bar)
         self.error_label = label('', ['problem'], wrap=True)
         self.error_label.set_visible(False)
         self.stage.append(self.error_label)
@@ -234,7 +238,7 @@ class SceneEditor(Adw.Window):
         self.clock = label('', ['clock'])
         self.length = label('', ['muted', 'numeric'])
         self.ruler = Ruler(self.scrub)
-        self.world = WorldControls(self.scrub, self.request_preview, self.ruler)
+        self.world = WorldControls(self.scrub, self.transport, self.ruler)
         self.step_back = flat('media-skip-backward-symbolic', 'Previous frame', lambda: self.step(-1))
         self.step_next = flat('media-skip-forward-symbolic', 'Next frame', lambda: self.step(1))
         self.frame_label = label('', ['numeric'])
@@ -254,7 +258,10 @@ class SceneEditor(Adw.Window):
         self.properties.set_hexpand(False)
         self.properties.add_css_class('panel')
         self.properties.add_css_class('properties')
+        self.studio = Studio(self)
+        self.properties.append(self.studio.tabs)
         self.properties.append(self.inspector)
+        self.properties.append(self.studio.scroll)
         self.dimensions = label('', ['numeric'], xalign=.5)
         self.dimensions.add_css_class('bar')
         self.properties.append(self.dimensions)
@@ -280,12 +287,15 @@ class SceneEditor(Adw.Window):
     def sensitive(self, busy):
         self.busy = busy
         self.choose.set_sensitive(not busy)
-        for widget in (self.workspace, self.export_button, self.save_button, self.metadata_button):
+        for widget in (self.workspace, self.export_button, self.save_button, self.metadata_button, self.review.button):
             widget.set_sensitive(not busy and self.doc is not None)
+        if self.review.full:
+            self.workspace.set_sensitive(False)
+            self.metadata_button.set_sensitive(False)
         self.history_state()
 
     def history_state(self):
-        active = self.doc and not self.busy
+        active = self.doc and not self.busy and not self.review.full
         self.undo_button.set_sensitive(bool(active and self.doc.undo_stack))
         self.redo_button.set_sensitive(bool(active and self.doc.redo_stack))
         if self.doc:
@@ -328,14 +338,20 @@ class SceneEditor(Adw.Window):
         if self.scratch:
             self.scratch.cleanup()
         self.scratch, self.directory = scratch, Path(directory)
-        self.doc, self.engine = Document(source), engine
+        world = engine.world
+        self.doc, self.engine = Document(source, world.spec if world else None, on_edit=self.review.edited), engine
         self.problem('')
         self.canvas.set_layer(None)
         if not keep_view:
             self.canvas.set_frame(None)
         self.preview.set_scene(engine, source)
-        self.world.install(getattr(engine, 'world', None), engine.fps, keep_view)
         self.updating = True
+        self.world.install(world, engine.fps, keep_view)
+        if not keep_view:
+            self.studio.reset()
+        else:
+            self.studio.node = None
+            self.studio.refresh()
         self.mask.set_active(False)
         self.original.set_active(False)
         self.updating = False
@@ -384,7 +400,10 @@ class SceneEditor(Adw.Window):
                  lambda result: self.install(directory, result, scratch), 'Preparing…')
 
     def save_dialog(self, parent=None, then=None):
-        if not self.doc or self.busy:
+        if not self.doc or self.busy or self.studio.form_pending():
+            return
+        if self.review.capture is not None:
+            self.review.dialog(lambda: self.save_dialog(parent, then))
             return
         heading = 'Export scene pack' if parent else 'Save a personal scene'
         body = ('Create a portable folder with the painting and editable source.' if parent else
@@ -413,12 +432,12 @@ class SceneEditor(Adw.Window):
         self.save_entry.select_region(0, -1)
 
     def save(self, name, parent=None, then=None):
-        directory, source = self.directory, self.doc.source
+        directory, source, world = self.directory, self.doc.source, self.doc.world
         def write():
             if parent:
-                target = pixel_documents.export_copy(directory, source, name, parent)
+                target = pixel_documents.export_copy(directory, source, name, parent, world=world)
             else:
-                target = pixel_documents.save_copy(directory, source, name)
+                target = pixel_documents.save_copy(directory, source, name, world=world)
             return target, pixel_documents.open_scene(target), pixel_catalogue.presets()
         def saved(output):
             target, result, self.scenes = output
@@ -459,11 +478,12 @@ class SceneEditor(Adw.Window):
 
     def layer_selected(self, box, chosen):
         if not self.updating and chosen:
-            if self.unfinished():
+            if not self.studio.can_leave():
                 self.updating = True
                 box.select_row(box.get_row_at_index(self.doc.index))
                 self.updating = False
                 return
+            self.studio.buttons['layer'].set_active(True)
             self.select_layer(self.doc.source['layers'][chosen.get_index()]['id'])
 
     def select_layer(self, key, selection=None):
@@ -475,8 +495,6 @@ class SceneEditor(Adw.Window):
         self.delete_layer.set_sensitive(last > 0)
         self.copy_layer.set_sensitive(last < 31)
         self.tools['edit'].set_active(True)
-        for mode in ('area', 'exclude', 'strokes', 'path'):
-            self.tools[mode].set_visible(mode in layer if layer['kind'] == 'cycle' else mode in ('area', 'exclude'))
         self.changed(inspect=True, force=True)
         self.inspector.get_vadjustment().set_value(0)
 
@@ -488,7 +506,7 @@ class SceneEditor(Adw.Window):
 
     def changed(self, inspect=False, force=False):
         self.dimensions.set_text('%d × %d   ·   %d fps' % (*self.doc.source['size'], self.doc.source['fps']))
-        self.canvas.set_layer(self.doc.layer, self.doc.selection)
+        self.studio.set_canvas()
         if inspect:
             self.inspector.show_layer()
         self.history_state()
@@ -496,10 +514,11 @@ class SceneEditor(Adw.Window):
         self.request_preview(force)
 
     def action(self, operation):
-        if self.busy or not self.doc or self.original.get_active() or self.unfinished():
+        if self.busy or not self.doc or self.original.get_active() or not self.studio.can_leave():
             return
         try:
             operation()
+            self.studio.sync()
         except ValueError as exc:
             self.toast(str(exc))
             return
@@ -553,12 +572,14 @@ class SceneEditor(Adw.Window):
 
     def tool_changed(self, widget, mode):
         if widget.get_active():
-            if mode != self.canvas.tool and self.unfinished():
+            drawing = mode not in ('edit', 'pan')
+            if mode != self.canvas.tool and (self.unfinished() or (drawing and self.studio.form_pending())):
                 self.tools[self.canvas.tool].set_active(True)
                 return
             self.canvas.set_tool(mode)
+            self.studio.scroll.set_sensitive(not drawing)
             self.hint.set_text(HINTS[mode])
-            self.done.set_visible(mode not in ('edit', 'pan'))
+            self.done.set_visible(drawing)
             self.cancel_drawing.set_visible(self.done.get_visible())
             if mode not in ('edit', 'pan'):
                 self.guides.set_active(True)
@@ -578,10 +599,16 @@ class SceneEditor(Adw.Window):
             self.toast('Place at least three points for an area or two for a stroke or path.')
 
     def point_selected(self, selection):
+        if self.studio.region:
+            self.studio.node = selection
+            return
         self.doc.select(self.doc.active, selection)
         self.inspector.show_layer()
 
     def edited(self, layer, selection, final):
+        if self.studio.region:
+            self.studio.geometry(layer, selection, final)
+            return
         if not final:
             self.request_preview(source=self.doc.with_layer(layer))
             return
@@ -599,10 +626,15 @@ class SceneEditor(Adw.Window):
     def zoomed(self, ratio):
         self.zoom_label.set_text(f'{ratio:.0%}')
 
-    def request_preview(self, force=False, source=None):
+    def transport(self, force):
+        self.studio.transport_changed()
+        self.request_preview(force)
+
+    def request_preview(self, force=False, source=None, provisional=None):
         if self.updating or self.closed or not self.doc:
             return
         self.pending_source = source or self.doc.source
+        self.studio.pending = provisional
         now = GLib.get_monotonic_time()
         remaining = (self.last_update + 80000 - now) // 1000
         if not force and remaining > 0:
@@ -617,16 +649,26 @@ class SceneEditor(Adw.Window):
         self.render_timer = 0
         self.last_update = GLib.get_monotonic_time()
         if self.original.get_active():
-            self.preview.update(self.doc.base, world=self.world.options())
+            self.preview.update(self.doc.base, world=self.world.options(), history=self.engine.world,
+                                timeline=self.world.world)
         else:
-            mask = self.doc.active if self.mask.get_active() else None
-            self.preview.update(self.pending_source, self.doc.hidden, mask, world=self.world.options())
+            mask = self.mask.get_active()
+            region = self.studio.region if mask else None
+            layer = self.doc.active if mask and self.studio.mode == 'layer' else None
+            point = self.studio.point if self.studio.mode == 'trace' and not self.preview.playing else None
+            baseline = self.review.baseline if self.review.delta.get_active() else None
+            self.preview.update(self.pending_source, self.doc.hidden, layer, world=self.world.options(),
+                                history=self.studio.pending or self.world.world, timeline=self.world.world,
+                                region=region, trace=point, baseline=baseline)
         return False
 
     def compare(self, active, update=True):
         if self.updating:
             return
-        for widget in (self.rail, self.inspector, self.mask, self.guides, self.canvas, self.metadata_button,
+        if active:
+            self.review.delta.set_active(False)
+        for widget in (self.rail, self.properties, self.mask, self.guides, self.canvas, self.metadata_button,
+                       self.review.button, self.review.bar, self.studio.events,
                        self.undo_button, self.redo_button, self.done, self.cancel_drawing, *self.tools.values()):
             widget.set_sensitive(not active)
         self.canvas.set_guides(self.guides.get_active() and not active)
@@ -638,12 +680,15 @@ class SceneEditor(Adw.Window):
     def frame_ready(self, texture, tick, mask):
         self.canvas.set_frame(texture, mask)
         comparison = self.original.get_active()
-        fps, frames = self.engine.fps if comparison else self.doc.source['fps'], self.engine.frames
+        # A review from another score on this plate can change both clocks.
+        score = self.engine.spec if comparison else self.doc.source
+        fps, frames = score['fps'], score['frames']
         def stamp(ms):
             seconds, fraction = divmod(ms, 1000)
             return f'{seconds//60:02d}:{seconds%60:02d}.{fraction//10:02d}'
+        self.studio.frame(tick, fps)
         self.clock.set_text(stamp(tick * 1000 // fps))
-        duration = self.engine.world.duration_ms if self.world.active else frames * 1000 // fps
+        duration = self.world.world.duration_ms if self.world.active else frames * 1000 // fps
         self.length.set_text('/ ' + stamp(duration))
         self.frame_label.set_text(f'Frame {self.preview.position % frames + 1} / {frames}')
         if self.world.active:
@@ -659,7 +704,13 @@ class SceneEditor(Adw.Window):
         self.error_label.set_visible(bool(message))
 
     def play(self, playing):
-        self.preview.play(playing)
+        if self.studio.mode == 'trace' and playing != self.preview.playing:
+            if playing:
+                self.studio.trace.clear('Pause to inspect the selected pixel.')
+            self.preview.play(playing)
+            self.request_preview(True)
+        else:
+            self.preview.play(playing)
         self.play_button.set_icon_name('media-playback-pause-symbolic' if playing else 'media-playback-start-symbolic')
         name_it(self.play_button, 'Pause preview' if playing else 'Play preview')
 
@@ -676,8 +727,10 @@ class SceneEditor(Adw.Window):
     def key(self, controller, key, code, mods):
         if self.busy or not self.doc or self.get_visible_dialog() or self.open_popover.get_visible():
             return False
+        if self.review.full:
+            return False
         focus = self.get_focus()
-        if key == Gdk.KEY_Escape and self.canvas.draft:
+        if key == Gdk.KEY_Escape and (self.canvas.draft or self.canvas.tool not in ('edit', 'pan')):
             self.cancel_shape()
             return True
         if mods & Gdk.ModifierType.CONTROL_MASK:
@@ -695,16 +748,25 @@ class SceneEditor(Adw.Window):
                 self.toggle_play()
                 return True
             if focus is self.canvas:
-                if key == Gdk.KEY_Delete and self.doc.selection:
+                if key == Gdk.KEY_Delete and self.studio.region and self.studio.node:
+                    self.studio.remove_point(bool(mods & Gdk.ModifierType.SHIFT_MASK))
+                    return True
+                if key == Gdk.KEY_Delete and self.studio.mode == 'layer' and self.doc.selection:
                     self.remove_point()
                     return True
-                if not self.doc.selection and key in (Gdk.KEY_Left, Gdk.KEY_Right):
+                if not self.canvas.selection and key in (Gdk.KEY_Left, Gdk.KEY_Right):
                     self.step(1 if key == Gdk.KEY_Right else -1)
                     return True
         return False
 
     def guard(self, callback):
-        if self.busy:
+        if self.busy or self.studio.form_pending():
+            return
+        if self.review.capture is not None:
+            if self.canvas.draft:
+                self.toast('Finish or cancel the current shape before ending the review.')
+                return
+            self.review.dialog(lambda: self.guard(callback))
             return
         if not self.doc or not (self.doc.dirty or self.scratch or self.canvas.draft):
             callback()
@@ -726,7 +788,9 @@ class SceneEditor(Adw.Window):
         dialog.present(self)
 
     def close_requested(self, *_):
-        if self.busy or (self.doc and (self.doc.dirty or self.scratch or self.canvas.draft)):
+        if self.studio.form_pending():
+            return True
+        if self.busy or self.review.capture is not None or (self.doc and (self.doc.dirty or self.scratch or self.canvas.draft)):
             def leave():
                 # Another close request while the dialog is disappearing can
                 # be consumed by the dialog itself. We already have consent.

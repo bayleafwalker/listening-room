@@ -15,8 +15,9 @@ them. The desktop can play an accepted version indefinitely offline.
 
 [Try both histories](../runbooks/pixel-scenes.md#compare-histories).
 [Local motion and the v1 pack](listening-room-pixel-scenes.md) remain the
-foundation. LR-T01 through LR-T03 are implemented here. Everything after
-them is a design target with an explicit qualification step.
+foundation. LR-T01 through LR-T04 and the [correction capture and replay
+portion of LR-T07](../runbooks/pixel-reviews.md) are implemented. The
+comparative trials, alternate artwork and shared history remain open.
 
 ## Runtime architecture
 
@@ -144,9 +145,9 @@ registered additional art in LR-T05.
 Compile a candidate outside the catalogue. Review both forks at the same
 instant and compare only authorised regions. Save into a new directory,
 validate the compiled score, world and plate together, then rename into
-place. The editor preserves the world bytes on copy and export. Branch
-selection and sliders belong to the preview. To author a new default or
-event today, change the sidecar in a working copy and reopen it.
+place. The editor preserves unchanged world bytes on copy and export. Branch
+selection and sliders belong to the preview. Changes to **History** become
+part of the next copy. A review decision and publication are separate actions.
 
 Test the timeline independently, then assert exact output pixels, direction
 of propagation, isolation of protected areas, prefix equality before a fork,
@@ -165,7 +166,24 @@ ignores the extra file but may omit it when saving a new copy. Keep the
 versioned source. Revert the integration commit to roll back the reader.
 No database, listening history, room or audio migration is involved.
 
-## The authoring system to build next
+## Authoring architecture
+
+The [studio](../../src/next_pixel_studio.py) submits one candidate history
+per form or gesture. It checks the graph and spatial bindings before
+committing to the same undo stack as the drawing. Immutable masks can be
+reused on the same indexed plate. A drag can render before commit.
+The [pixel trace](../../src/pixel_trace.py) observes the compositor in draw
+order, then follows contributing signals back to events and axes. The
+player has no dependency on the editor or the review store.
+
+An opt-in [capture](../../src/pixel_corrections.py) freezes the current
+proposal, records ordered edits and the final decision, and renders
+proofs at known instants. A reviewer can inspect intermediate revisions
+or restore one as a single edit. The [corpus exporter](../../src/pixel_corpus.py)
+replays each input before publishing separate accepted and rejected rows.
+One plate belongs to one split, including all its copies. The two bundled
+paintings are regression fixtures. A comparison of methods still requires
+unseen painting families and independent reviewers.
 
 Keep three objects independent. The **spatial graph** relates regions,
 boundaries, occlusion and illumination sources. The **behaviour graph**
@@ -282,10 +300,10 @@ Use the IDs below for cross-references. Priorities are 1 (foundation),
 | LR-T01 | 1 · engine · implemented | v1 reader | Pure snapshots, independent clocks and bounded graph validation. Seek out of order with exact replay |
 | LR-T02 | 1 · art and renderer · implemented | T01 | Both branch pairs, mask isolation, causal effects, convergence and original local frames verified |
 | LR-T03 | 1 · editor, CLI and Now · implemented | T02 | A private comparison and live edits survive save and reopen. A late join follows the authored default. Proof export stays silent |
-| LR-T04 | 2 · visual authoring | T03 | Edit events, region bindings, dependencies and branch defaults with undo. Trace one pixel to a cause, reject a cycle and reopen a saved fork with equal samples |
+| LR-T04 | 2 · visual authoring · implemented | T03 | Edit events, region bindings, dependencies and branch defaults with undo. Trace one pixel to a cause, reject a cycle and reopen a saved fork with equal samples |
 | LR-T05 | 2 · art pipeline | T02 | Ship a fully cold hearth backing and a shoreline or ice variant with registered occlusion. Reject a shifted plate and restore the previous pack |
 | LR-T06 | 2 · session and clock | T03 | Two clients agree on state and sampled frames after a late join, interruption, replay and a correction. Prove a stale grant cannot change shared history |
-| LR-T07 | 2 · evaluation | T03 | Reproducible corpus, immutable first attempts and correction log. Compare one-shot, layout-first and clip fitting with the same briefs and holdouts |
+| LR-T07 | 2 · evaluation · capture implemented | T03 | Verified first attempts, correction log, replay and plate-disjoint corpus implemented. Compare one-shot, layout-first and clip fitting with the same briefs and holdouts |
 | LR-T08 | 3 · local learning | T04, T07 | Compare rules, Jev-style ranking, a small specialist and graph refinement. Require lower held-out correction time with zero protected-pixel violations |
 | LR-T09 | 3 · sequence research | T06, T07 | Compare timers, duration modelling and event tokens. Validate quiet spans, calibrated forks, human preference and deterministic replay after removing the model |
 

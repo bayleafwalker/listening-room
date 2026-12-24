@@ -77,7 +77,9 @@ def cycle_limit(layer, frames):
 
 class Document:
     """Track authoring changes only. View state and temporary layer mutes never enter a save."""
-    def __init__(self, source):
+    def __init__(self, source, world=None, *, on_edit=None):
+        self.base_world = self.world = world
+        self.on_edit = on_edit
         self.base = self.source = source
         self.active = source['layers'][0]['id']
         self.selection = None
@@ -87,7 +89,7 @@ class Document:
 
     @property
     def dirty(self):
-        return self.source is not self.base and self.source != self.base
+        return self.source != self.base or self.world != self.base_world
 
     @property
     def index(self):
@@ -104,17 +106,31 @@ class Document:
         self.end_group()
         self.active, self.selection = layer_id, selection
 
-    def replace(self, source, group=None, active=None, selection=None):
-        if source == self.source:
+    def _snapshot(self):
+        return self.source, self.world, self.active, self.selection
+
+    def _notify(self, action):
+        if self.on_edit is not None:
+            self.on_edit(self.source, self.world, action)
+
+    def set_world(self, world, action='Edit history'):
+        """The caller validates and compiles a candidate before publishing it."""
+        self.replace(self.source, selection=self.selection, world=world, action=action)
+
+    def replace(self, source, group=None, active=None, selection=None, *, world=..., action=None):
+        if world is ...:
+            world = self.world
+        if source == self.source and world == self.world:
             return
         now = time.monotonic()
         if group is None or group != self.group or now - self.updated > .55:
-            self.undo_stack.append((self.source, self.active, self.selection))
+            self.undo_stack.append(self._snapshot())
             del self.undo_stack[:-80]
         self.redo_stack.clear()
         self.group, self.updated = group, now
-        self.source, self.active, self.selection = source, active or self.active, selection
+        self.source, self.world, self.active, self.selection = source, world, active or self.active, selection
         self.hidden.intersection_update(layer['id'] for layer in source['layers'])
+        self._notify(action or f'Edit drawing · {self.active}')
 
     def with_layer(self, layer):
         layers = self.source['layers'].copy()
@@ -147,18 +163,19 @@ class Document:
             raise ValueError('Choose an existing signal or make a new one.')
         self.replace(dict(self.with_layer(layer), signals=signals), selection=self.selection)
 
-    def _restore(self, previous, following):
+    def _restore(self, previous, following, action):
         self.end_group()
         if previous:
-            following.append((self.source, self.active, self.selection))
-            self.source, self.active, self.selection = previous.pop()
+            following.append(self._snapshot())
+            self.source, self.world, self.active, self.selection = previous.pop()
             self.hidden.intersection_update(layer['id'] for layer in self.source['layers'])
+            self._notify(action)
 
     def undo(self):
-        self._restore(self.undo_stack, self.redo_stack)
+        self._restore(self.undo_stack, self.redo_stack, 'Undo')
 
     def redo(self):
-        self._restore(self.redo_stack, self.undo_stack)
+        self._restore(self.redo_stack, self.undo_stack, 'Redo')
 
     def add(self, kind, center=None):
         if len(self.source['layers']) >= 32:

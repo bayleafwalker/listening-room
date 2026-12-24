@@ -159,6 +159,7 @@ def _snow(layer, scene, rng):
             at, alpha = at[keep], alpha[keep]
         pixels = out[at].view(np.uint8).reshape(-1, 4)[:, :3]
         out[at] = _packed(pixels*(1-alpha) + ink*alpha)
+        return at  # Actual flake locations, used only by the pixel inspector.
     return apply
 
 
@@ -210,7 +211,8 @@ class Scene:
     def rgba(self, frame_index, *, snow=True, hidden=()):
         return self._render(frame_index % self.frames, snow, hidden)
 
-    def rgba_at(self, elapsed_ms, *, branch=None, daylight=None, season=None, weather=None, snow=True, hidden=()):
+    def rgba_at(self, elapsed_ms, *, branch=None, daylight=None, season=None, weather=None,
+                snow=True, hidden=(), trace=None):
         """Select a local frame and an independent world state at one integer timestamp."""
         if type(elapsed_ms) is not int:
             raise ValueError('elapsed_ms must be an integer')
@@ -219,10 +221,12 @@ class Scene:
             state = self.world.at(elapsed_ms, branch, daylight, season, weather)
         elif any(v is not None for v in (branch, daylight, season, weather)):
             raise ValueError('This painting has no world')
-        return self._render(self.frame_at(elapsed_ms), snow, hidden, state)
+        return self._render(self.frame_at(elapsed_ms), snow, hidden, state, trace)
 
-    def _render(self, tick, snow, hidden, state=None):
+    def _render(self, tick, snow, hidden, state=None, trace=None):
         out = self.base.copy()
+        if trace is not None:
+            trace.begin(tick, state)
         # Keep foreground flakes above surface lighting. Interleaved snow
         # continues to respect the artist's original stacking order.
         split = len(self.layers)
@@ -234,15 +238,18 @@ class Scene:
                 intensity = state.values[self.world.snow_gain]
         for i, (layer, (kind, apply)) in enumerate(zip(self.spec['layers'], self.layers)):
             if state is not None and i == split:
-                self.world.paint(out, state)
-            if layer['id'] in hidden:
-                continue
-            if kind != 'snow':
-                apply(out, tick)
-            elif snow and intensity:
-                apply(out, tick, intensity)
+                self.world.paint(out, state, trace)
+            muted = layer['id'] in hidden
+            flakes = None
+            if not muted:
+                if kind != 'snow':
+                    apply(out, tick)
+                elif snow and intensity:
+                    flakes = apply(out, tick, intensity)
+            if trace is not None:
+                trace.layer(layer, out, muted, flakes)
         if state is not None and split == len(self.layers):
-            self.world.paint(out, state)
+            self.world.paint(out, state, trace)
         return out.tobytes()
 
 

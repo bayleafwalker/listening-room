@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- [History editing and local reviews](docs/runbooks/pixel-reviews.md).
+  Follow a pixel back to its event, fork a branch, reshape a region and
+  change the signal driving it. Replay a recorded review, restore any
+  valid revision or export verified examples grouped by painting and decision.
 - [World mode](docs/runbooks/pixel-scenes.md#compare-histories) in the scene
   editor. Compare two 16-minute histories in Talvisatama and Kipinäkoski.
   Scrub to a marker or adjust daylight, season and weather. Now plays the

@@ -27,6 +27,13 @@ def source(directory):
     return raw
 
 
+def encode(spec):
+    """Use one representation for preflight and publication of an edited sidecar."""
+    raw = (json.dumps(spec, ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n').encode()
+    _require(len(raw) <= MAX_BYTES, 'world.json is too large')
+    return raw
+
+
 def read(directory, scene):
     raw = source(directory)
     if raw is None:
@@ -123,11 +130,17 @@ def _wave(effect, at, width, height):
         level = profile[age - delay[first:end]] * state.values[signal]
         rgb = pixels[addresses, :3] + ink[first:end] * level[:, None]
         pixels[addresses, :3] = np.rint(rgb).clip(0, 255)
+        return addresses  # The active front is a small part of the full mask.
     return apply
 
 
 class World(Timeline):
-    def __init__(self, spec, scene):
+    def __init__(self, spec, scene, *, previous=None):
+        # The input snapshot stays immutable. Reuse geometry only on this plate.
+        self.spec = spec
+        self._plate = scene.base
+        if previous is not None and previous._plate is not scene.base:
+            previous = None
         _keys(spec, {'schema', 'size', 'timeline', 'markers', 'regions', 'effects'}, 'world', {'snow_gain'})
         _require(spec['schema'] == SCHEMA and spec['size'] == scene.spec['size'] and
                  all(type(v) is int for v in spec['size']), 'invalid world schema or plate size')
@@ -150,21 +163,23 @@ class World(Timeline):
         regions, effects = spec['regions'], spec['effects']
         _require(isinstance(regions, dict) and len(regions) <= 32 and
                  isinstance(effects, list) and len(effects) <= 64, 'invalid world regions or effects')
-        masks = {}
+        masks = self._masks = {}
         remaining = MAX_SAMPLES
         for name, region in regions.items():
             _require(_slug(name), 'invalid region name')
             _keys(region, {'area'}, name, REGION)
             validate_region(region, name, spec['size'])
-            mask = scene.mask(dict(region, id=name))
-            remaining -= np.count_nonzero(mask)
+            if previous and region == previous.spec['regions'].get(name):
+                masks[name] = previous._masks[name]
+            else:
+                masks[name] = np.flatnonzero(scene.mask(dict(region, id=name))).astype(np.int32)
+            remaining -= len(masks[name])
             _require(remaining >= 0, 'too many world region pixels')
-            masks[name] = np.flatnonzero(mask).astype(np.int32)
         fields = {'add': {'delta', 'neutral'}, 'tint': {'color', 'strength'},
                   'patch': {'offset', 'rows'}, 'wave': {'event', 'color', 'origin', 'speed', 'depth_ms'}}
         self._effects = []
         remaining = MAX_SAMPLES
-        for effect in effects:
+        for index, effect in enumerate(effects):
             op = effect.get('op') if isinstance(effect, dict) else None
             _require(isinstance(op, str) and op in fields, 'unknown world effect')
             _keys(effect, {'op', 'signal', 'region'} | fields[op], op)
@@ -176,6 +191,10 @@ class World(Timeline):
             _require(remaining >= 0, 'too many world effect pixels')
             if op == 'wave':
                 _require(_slug(effect['event']) and effect['event'] in self.event_ids, 'unknown wave event')
+            if (previous and index < len(previous._effects) and at is previous._masks.get(name)
+                    and encode(effect) == encode(previous.spec['effects'][index])):
+                program = previous._effects[index]
+            elif op == 'wave':
                 program = _wave(effect, at, scene.width, scene.height)
             elif op == 'patch':
                 program = _patch(effect, at, scene)
@@ -183,7 +202,9 @@ class World(Timeline):
                 program = _colour(effect, at)
             self._effects.append(program)
 
-    def paint(self, out, state):
+    def paint(self, out, state, trace=None):
         pixels = out.view(np.uint8).reshape(-1, 4)
-        for effect in self._effects:
-            effect(pixels, state)
+        for index, effect in enumerate(self._effects):
+            front = effect(pixels, state)
+            if trace is not None:
+                trace.effect(index, pixels, front)

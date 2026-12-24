@@ -216,6 +216,12 @@ to the fire and the light on the kettle. Each 16-minute history plays
 over the original 24-second motion. The player follows the default history.
 The editor lets you try another branch, daylight, season or weather privately.
 
+Choose **Explain** and click the wake to see which event put it there.
+In **History**, fork the schedule and take the crossing out of just that
+branch. [Start a review](docs/runbooks/pixel-reviews.md) first to keep the
+proposal, scrub through your edits and compare the results pixel by pixel.
+Reviews stay on this device, separate from the painting.
+
 The desktop draws the moving pixels from an indexed painting and a
 [scene file](src/pixel_scenes/talvisatama/scene.json). You can also
 [work from the command line](docs/runbooks/pixel-scenes.md#look-at-talvisatama) or
