@@ -40,6 +40,8 @@ def _plate(engine):
     identity = sha256(_encode([engine.width, engine.height]))
     identity.update(engine.indices.tobytes())
     identity.update(engine.palette.astype('<i2', copy=False).tobytes())
+    if engine.artwork is not None:
+        identity.update(engine.artwork.identity)
     return identity.hexdigest()
 
 
@@ -121,6 +123,9 @@ def _compile(snapshot, engine):
     if world is not None:
         pixel_world.encode(world)
         scene.world = pixel_world.World(world, scene)
+    if engine.artwork is not None:
+        engine.artwork.validate(scene.world)
+        scene.artwork = engine.artwork
     return scene
 
 

@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 
 import pixel_catalogue
 import pixel_world
+import scene_artwork
 
 # A little-endian word lets us scatter a whole colour with one array assignment.
 WORD = np.dtype('<u4')
@@ -176,10 +177,12 @@ class Scene:
         if indices.shape != (self.height, self.width):
             raise ValueError('The drawing and the plate must have the same size')
         self.world = None
+        self.artwork = None
         reuse = {}
         if previous is not None and previous.indices is indices and previous.palette is palette:
             self.base = previous.base
             self.world = previous.world
+            self.artwork = previous.artwork
             if self.frames == previous.frames and spec['seed'] == previous.spec['seed']:
                 for layer, program in zip(previous.spec['layers'], previous.layers):
                     link = layer.get('signal')
@@ -223,6 +226,11 @@ class Scene:
             raise ValueError('This painting has no world')
         return self._render(self.frame_at(elapsed_ms), snow, hidden, state, trace)
 
+    def _paint_world(self, out, state, trace):
+        self.world.paint(out, state, trace)
+        if self.artwork is not None:
+            self.artwork.paint(out, state, trace)
+
     def _render(self, tick, snow, hidden, state=None, trace=None):
         out = self.base.copy()
         if trace is not None:
@@ -238,7 +246,7 @@ class Scene:
                 intensity = state.values[self.world.snow_gain]
         for i, (layer, (kind, apply)) in enumerate(zip(self.spec['layers'], self.layers)):
             if state is not None and i == split:
-                self.world.paint(out, state, trace)
+                self._paint_world(out, state, trace)
             muted = layer['id'] in hidden
             flakes = None
             if not muted:
@@ -249,7 +257,7 @@ class Scene:
             if trace is not None:
                 trace.layer(layer, out, muted, flakes)
         if state is not None and split == len(self.layers):
-            self.world.paint(out, state, trace)
+            self._paint_world(out, state, trace)
         return out.tobytes()
 
 
@@ -268,4 +276,5 @@ def load(directory):
         palette[:len(colors)] = colors
     scene = Scene(spec, indices, palette)
     scene.world = pixel_world.read(directory, scene)
+    scene.artwork = scene_artwork.read(directory, scene)
     return scene
