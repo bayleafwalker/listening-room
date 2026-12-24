@@ -239,6 +239,11 @@ nineteen runway lamps. The follow-up measures each lamp before deciding
 whether to add a local halo. Keep this experiment separate from the original
 scores. Recheck it on another row of lights before applying it by default.
 
+The [method-blind study](../../experiments/lr_t07/human/README.md) now
+has six fresh procedural plates, separate preview and editing cohorts,
+native correction verification and cost reporting. Only simulated inputs
+have run. Natural references, real decisions and billed evidence remain open.
+
 Collect independent human review and time measurements before fitting
 human preferences. A technical critic can first learn from synthetic controls.
 Use synthetic labelled variations for direction, phase, speed, occlusion and
