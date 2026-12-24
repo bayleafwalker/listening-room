@@ -182,7 +182,8 @@ class Scene:
         if previous is not None and previous.indices is indices and previous.palette is palette:
             self.base = previous.base
             self.world = previous.world
-            self.artwork = previous.artwork
+            if previous.artwork is not None:
+                self.artwork = previous.artwork.rebind(self)
             if self.frames == previous.frames and spec['seed'] == previous.spec['seed']:
                 for layer, program in zip(previous.spec['layers'], previous.layers):
                     link = layer.get('signal')
