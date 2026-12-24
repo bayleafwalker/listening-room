@@ -1,0 +1,106 @@
+{
+  "schema": "listening-room.pixel-world/v1",
+  "size": [1720, 720],
+  "timeline": {
+    "duration_ms": 960000,
+    "default_branch": "tended",
+    "branches": {"tended": "Fire tended", "unattended": "Unattended"},
+    "axes": {"daylight": 0.5, "season": 0.5, "weather": 0.2},
+    "events": [
+      {"id": "kindle", "at_ms": 0},
+      {"id": "gust", "at_ms": 150000},
+      {"id": "log", "at_ms": 450000, "branches": ["tended"]},
+      {"id": "rekindle", "at_ms": 900000}
+    ],
+    "signals": {
+      "fuel": {
+        "op": "curve",
+        "event": "kindle",
+        "idle": 1,
+        "keys": [[0, 1], [210000, 0.92], [450000, 0.54], [690000, 0.11], [810000, 0.04], [960000, 0.04]]
+      },
+      "boost": {
+        "op": "curve",
+        "event": "log",
+        "idle": 0,
+        "keys": [[0, 0], [8000, 0.26], [24000, 1], [240000, 0.83], [450000, 0.48], [510000, 0.36]]
+      },
+      "fresh": {"op": "curve", "event": "rekindle", "idle": 0, "keys": [[0, 0], [7500, 0.47], [36000, 1]]},
+      "spent": {"op": "invert", "input": "fuel"},
+      "no-log": {"op": "invert", "input": "boost"},
+      "no-kindling": {"op": "invert", "input": "fresh"},
+      "cold": {"op": "product", "inputs": ["spent", "no-log", "no-kindling"]},
+      "heat": {"op": "invert", "input": "cold"},
+      "gust-front": {"op": "curve", "event": "gust", "idle": 0, "keys": [[0, 0], [780, 1], [2700, 0.35], [4100, 0.62], [7200, 0]]},
+      "flare": {"op": "product", "inputs": ["gust-front", "heat"]},
+      "damp": {"op": "product", "inputs": ["weather", "heat"]}
+    }
+  },
+  "markers": [
+    {"at_ms": 0, "title": "Fresh fire"},
+    {"at_ms": 151000, "title": "Gust over the coals"},
+    {"at_ms": 450000, "title": "Time to add a log"},
+    {"at_ms": 475000, "title": "The new log catches"},
+    {"at_ms": 690000, "title": "Compare the two fires"},
+    {"at_ms": 810000, "title": "Lowest embers"},
+    {"at_ms": 900000, "title": "Rekindling"},
+    {"at_ms": 937000, "title": "Fire restored"}
+  ],
+  "regions": {
+    "sky": {
+      "area": [[[0, 0], [1719, 0], [1719, 270], [0, 270]]],
+      "exclude": [[[427, 106], [712, 106], [712, 270], [427, 270]]],
+      "select": {"blue": [90, 255], "red_minus_blue": [-255, 98]}
+    },
+    "moss": {
+      "area": [[[0, 0], [1719, 0], [1719, 719], [0, 719]]],
+      "select": {"green": [48, 255], "red_minus_green": [-255, -6], "red_minus_blue": [0, 255]}
+    },
+    "pool": {
+      "area": [
+        [[66, 498], [237, 492], [237, 482], [313, 480], [315, 465], [488, 465], [499, 461], [788, 455], [920, 451], [1150, 448], [1203, 450], [1203, 529], [1182, 530], [1154, 536], [1137, 552], [1104, 546], [1090, 551], [1075, 563], [1070, 573], [1015, 560], [977, 572], [969, 581], [955, 558], [905, 562], [897, 602], [857, 582], [803, 577], [755, 585], [722, 600], [699, 648], [659, 632], [578, 644], [393, 545], [377, 622], [349, 593], [289, 569], [251, 560], [166, 554], [127, 572], [96, 620], [82, 560]]
+      ],
+      "select": {"blue": [44, 255], "red_minus_blue": [-255, -19]}
+    },
+    "hearth": {
+      "area": [
+        [[801, 581], [851, 581], [912, 616], [989, 588], [1005, 569], [1036, 566], [1065, 584], [1096, 558], [1159, 534], [1397, 505], [1472, 520], [1510, 483], [1668, 510], [1643, 563], [1556, 624], [1466, 642], [1327, 686], [1154, 690], [997, 673], [905, 652]],
+        [[1346, 441], [1370, 431], [1474, 438], [1463, 530], [1358, 518]],
+        [[1528, 474], [1597, 462], [1676, 473], [1671, 532], [1534, 508]],
+        [[1485, 365], [1512, 329], [1514, 200], [1544, 141], [1585, 213], [1598, 336], [1547, 402], [1473, 414]]
+      ],
+      "select": {"red_minus_blue": [15, 255]}
+    },
+    "coals": {
+      "area": [[[1183, 553], [1224, 548], [1287, 522], [1339, 547], [1368, 572], [1342, 586], [1221, 583], [1180, 569]]],
+      "select": {"red": [99, 255]}
+    },
+    "sparks": {"area": [[[1204, 280], [1360, 280], [1360, 510], [1204, 510]]], "select": {"red": [0, 39]}},
+    "treeline": {"area": [[[1240, 280], [1360, 280], [1360, 421], [1240, 421]]], "select": {"red": [40, 255]}},
+    "waterline": {
+      "area": [[[1223, 422], [1344, 422], [1344, 527], [1312, 532], [1290, 518], [1262, 532], [1208, 533], [1206, 502]]],
+      "select": {"red": [40, 255]}
+    },
+    "flames": {
+      "area": [
+        [[1198, 548], [1216, 458], [1231, 324], [1299, 271], [1349, 273], [1343, 474], [1349, 550], [1309, 536], [1290, 521], [1211, 564]]
+      ],
+      "select": {"red": [50, 255]}
+    }
+  },
+  "effects": [
+    {"op": "add", "region": "sky", "signal": "daylight", "delta": [112, 97, 76], "neutral": 0.5},
+    {"op": "add", "region": "pool", "signal": "daylight", "delta": [17, 26, 38], "neutral": 0.5},
+    {"op": "add", "region": "moss", "signal": "season", "delta": [80, 11, -22], "neutral": 0.5},
+    {"op": "add", "region": "pool", "signal": "weather", "delta": [-14, -8, 19], "neutral": 0.2},
+    {"op": "tint", "region": "hearth", "signal": "cold", "color": [17, 29, 44], "strength": 0.73},
+    {"op": "tint", "region": "flames", "signal": "cold", "color": [132, 40, 5], "strength": 0.61},
+    {"op": "tint", "region": "coals", "signal": "cold", "color": [122, 32, 8], "strength": 0.77},
+    {"op": "tint", "region": "flames", "signal": "damp", "color": [89, 43, 32], "strength": 0.24},
+    {"op": "add", "region": "flames", "signal": "flare", "delta": [34, 72, 37], "neutral": 0},
+    {"op": "add", "region": "hearth", "signal": "flare", "delta": [38, 19, 6], "neutral": 0},
+    {"op": "patch", "region": "sparks", "signal": "cold", "offset": [0, 0], "rows": [280, 535]},
+    {"op": "patch", "region": "treeline", "signal": "cold", "offset": [97, -55], "rows": [280, 535]},
+    {"op": "patch", "region": "waterline", "signal": "cold", "offset": [-390, 46], "rows": [280, 535]}
+  ]
+}

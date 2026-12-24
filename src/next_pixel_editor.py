@@ -14,6 +14,7 @@ from next_async import error_text, pool, run_async
 from next_pixel_canvas import Canvas
 from next_pixel_controls import Inspector, Ruler, rgb, row, spin, stack, stretch, title
 from next_pixel_preview import Preview
+from next_pixel_world import WorldControls
 from next_widgets import icon_button, install_css, label, menu_item, name_it
 
 CSS = '''
@@ -55,6 +56,7 @@ CSS = '''
 .scene-editor .bar button:checked { background: #284842; color: #97efd6; }
 .scene-editor .rail-head { padding: 8px 10px 8px 15px; }
 .scene-editor .transport { border-top: 1px solid #303841; padding: 10px 16px 8px; }
+.scene-editor .transport scale highlight { background: #70dbc5; }
 .scene-editor .clock { font-family: monospace; font-weight: 600; font-size: 15px; color: #a3eddb; }
 .scene-editor .status { padding: 6px 12px; background: #12171d; font-size: 11px; }
 .scene-editor .problem { color: #ffccae; background: #50291e; padding: 8px; }
@@ -232,17 +234,19 @@ class SceneEditor(Adw.Window):
         self.clock = label('', ['clock'])
         self.length = label('', ['muted', 'numeric'])
         self.ruler = Ruler(self.scrub)
+        self.world = WorldControls(self.scrub, self.request_preview, self.ruler)
         self.step_back = flat('media-skip-backward-symbolic', 'Previous frame', lambda: self.step(-1))
         self.step_next = flat('media-skip-forward-symbolic', 'Next frame', lambda: self.step(1))
         self.frame_label = label('', ['numeric'])
         self.frame_label.set_width_chars(14)
         controls = row(self.step_back, self.play_button, self.step_next, self.clock, self.length,
-                       stretch(Gtk.Box()), self.frame_label, rule(), self.original, gap=5)
+                       self.world.modes, stretch(Gtk.Box()), self.frame_label, rule(), self.original, gap=5)
         controls.add_css_class('bar')
         band = stack(6)
         band.add_css_class('transport')
         band.append(controls)
         band.append(self.ruler)
+        band.append(self.world.panel)
         self.stage.append(band)
 
     def build_inspector(self):
@@ -319,7 +323,7 @@ class SceneEditor(Adw.Window):
             self.notice.dismiss()
             self.notice = None
         previously = self.doc.active if self.doc and keep_view else None
-        tick = self.preview.tick if keep_view else 0
+        tick = self.preview.position if keep_view else 0
         playing = self.preview.playing if self.doc else self.prefer_motion
         if self.scratch:
             self.scratch.cleanup()
@@ -330,7 +334,7 @@ class SceneEditor(Adw.Window):
         if not keep_view:
             self.canvas.set_frame(None)
         self.preview.set_scene(engine, source)
-        self.preview.seek(tick)
+        self.world.install(getattr(engine, 'world', None), engine.fps, keep_view)
         self.updating = True
         self.mask.set_active(False)
         self.original.set_active(False)
@@ -343,6 +347,7 @@ class SceneEditor(Adw.Window):
         initial = initial or next((l for l in layers if l['kind'] == 'light'), layers[0])
         self.doc.select(initial['id'])
         self.rebuild()
+        self.preview.seek(tick)
         self.play(playing)
         self.sensitive(False)
 
@@ -386,6 +391,8 @@ class SceneEditor(Adw.Window):
                 'This copy will appear in Mix → Scene. Your original stays intact.')
         if self.doc.hidden:
             body += ' Hidden layers are included.'
+        if self.world.active:
+            body += ' The saved copy keeps the authored branch and axis defaults.'
         if self.canvas.draft:
             self.toast('Finish or cancel the shape before saving.')
             return
@@ -610,10 +617,10 @@ class SceneEditor(Adw.Window):
         self.render_timer = 0
         self.last_update = GLib.get_monotonic_time()
         if self.original.get_active():
-            self.preview.update(self.doc.base)
+            self.preview.update(self.doc.base, world=self.world.options())
         else:
             mask = self.doc.active if self.mask.get_active() else None
-            self.preview.update(self.pending_source, self.doc.hidden, mask)
+            self.preview.update(self.pending_source, self.doc.hidden, mask, world=self.world.options())
         return False
 
     def compare(self, active, update=True):
@@ -632,13 +639,16 @@ class SceneEditor(Adw.Window):
         self.canvas.set_frame(texture, mask)
         comparison = self.original.get_active()
         fps, frames = self.engine.fps if comparison else self.doc.source['fps'], self.engine.frames
-        def stamp(t):
-            seconds, fraction = divmod(t, fps)
-            return f'{seconds//60:02d}:{seconds%60:02d}.{fraction*100//fps:02d}'
-        self.clock.set_text(stamp(tick))
-        self.length.set_text('/ ' + stamp(frames))
-        self.frame_label.set_text(f'Frame {tick+1} / {frames}')
-        self.ruler.tick = tick
+        def stamp(ms):
+            seconds, fraction = divmod(ms, 1000)
+            return f'{seconds//60:02d}:{seconds%60:02d}.{fraction//10:02d}'
+        self.clock.set_text(stamp(tick * 1000 // fps))
+        duration = self.engine.world.duration_ms if self.world.active else frames * 1000 // fps
+        self.length.set_text('/ ' + stamp(duration))
+        self.frame_label.set_text(f'Frame {self.preview.position % frames + 1} / {frames}')
+        if self.world.active:
+            self.world.show(tick, fps)
+        self.ruler.tick = self.preview.position % frames
         self.ruler.queue_draw()
         if self.problem_text:
             self.problem('')
@@ -661,7 +671,7 @@ class SceneEditor(Adw.Window):
         self.preview.seek(tick)
 
     def step(self, delta):
-        self.scrub(self.preview.tick + delta)
+        self.scrub(self.preview.position + delta)
 
     def key(self, controller, key, code, mods):
         if self.busy or not self.doc or self.get_visible_dialog() or self.open_popover.get_visible():

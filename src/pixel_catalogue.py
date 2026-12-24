@@ -52,16 +52,30 @@ def _slug(value):
     return isinstance(value, str) and len(value) <= 64 and ID.fullmatch(value)
 
 
+def _inside(p, size):
+    return _pair(p) and all(_number(v, 0, limit - 1, True) for v, limit in zip(p, size))
+
+
+def validate_region(layer, name, size):
+    for key in ('area', 'exclude'):
+        if key in layer:
+            shapes = layer[key]
+            _require(isinstance(shapes, list) and shapes and all(
+                isinstance(p, list) and len(p) >= 3 and all(_inside(v, size) for v in p) for p in shapes),
+                name + ' expected polygons inside the plate for ' + key)
+    if 'select' in layer:
+        _keys(layer['select'], set(), name + ' select', CHANNELS)
+        for channel, limits in layer['select'].items():
+            low = -255 if '_minus_' in channel else 0
+            _require(_pair(limits) and all(_number(n, low, 255, True) for n in limits) and limits[0] <= limits[1],
+                     name + ' invalid channel interval for ' + channel)
+
+
 def _validate_layer(layer, spec):
     _require(isinstance(layer, dict) and _slug(layer.get('id')), 'expected a layer with an id')
     name, kind = layer['id'], layer.get('kind')
     _require(isinstance(kind, str) and kind in FIELDS, name + ' has unknown kind')
     _keys(layer, {'id', 'kind'} | FIELDS[kind], name, EXTRAS[kind])
-    width, height = spec['size']
-
-    def point(p):
-        return _pair(p) and _number(p[0], 0, width - 1, True) and _number(p[1], 0, height - 1, True)
-
     for key in ('color', 'delta', 'dim'):
         if key in layer:
             _require(_rgb(layer[key]), name + ' needs an RGB triple for ' + key)
@@ -73,26 +87,16 @@ def _validate_layer(layer, spec):
     if 'signal' in layer or 'dim' in layer:
         _require(_slug(layer.get('signal')) and layer['signal'] in spec['signals'] and 'dim' in layer,
                  name + ' needs a declared signal and dim together')
-    for key in ('area', 'exclude'):
-        if key in layer:
-            shapes = layer[key]
-            _require(isinstance(shapes, list) and shapes and all(
-                isinstance(p, list) and len(p) >= 3 and all(map(point, p)) for p in shapes),
-                name + ' expected polygons inside the plate for ' + key)
-    if 'select' in layer:
-        _keys(layer['select'], set(), name + ' select', CHANNELS)
-        for channel, limits in layer['select'].items():
-            low = -255 if '_minus_' in channel else 0
-            _require(_pair(limits) and all(_number(n, low, 255, True) for n in limits) and limits[0] <= limits[1],
-                     name + ' invalid channel interval for ' + channel)
+    validate_region(layer, name, spec['size'])
     if kind == 'cycle':
         path, colors = layer['path'], layer['colors']
-        _require(isinstance(path, list) and len(path) >= 2 and all(map(point, path))
+        _require(isinstance(path, list) and len(path) >= 2 and all(_inside(p, spec['size']) for p in path)
                  and len(set(map(tuple, path))) == len(path), name + ' needs distinct path pixels inside the plate')
         _require(isinstance(colors, list) and 2 <= len(colors) <= 256 and all(map(_rgb, colors)),
                  name + ' needs 2 to 256 cycle colors')
         _require(len(colors) * layer['cycles'] <= spec['frames'], name + ' skips cycle colors')
     if kind == 'snow':
+        width, height = spec['size']
         for key, low, high in [('count', 1, 4096), ('fall', 1, 2 * height), ('drift', -width, width), ('size', 1, 4)]:
             _require(_number(layer[key], low, high, True), name + ' invalid ' + key)
         _require(8 * layer['cycles'] <= spec['frames'], name + ' needs at least eight frames per path')

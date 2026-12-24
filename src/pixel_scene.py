@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import pixel_catalogue
+import pixel_world
 
 # A little-endian word lets us scatter a whole colour with one array assignment.
 WORD = np.dtype('<u4')
@@ -26,7 +27,7 @@ def _packed(rgb):
 
 def _region(spec, indices, palette):
     h, w = indices.shape
-    if spec['kind'] == 'cycle':
+    if spec.get('kind') == 'cycle':
         mask = np.zeros((h, w), dtype=bool)
         x, y = np.array(spec['path']).T
         mask[y, x] = True
@@ -141,7 +142,7 @@ def _snow(layer, scene, rng):
     w, h = scene.width, scene.height
     frames = scene.frames
 
-    def apply(out, tick):
+    def apply(out, tick, intensity=1):
         u = tick / frames
         p = (u*layer['cycles'] + start) % 1
         wind = .32*np.sin(math.tau*(p*3+bend)) + .2*np.sin(math.tau*u*2)
@@ -152,7 +153,7 @@ def _snow(layer, scene, rng):
         rows = np.rint(y[:, None] + dy).astype(np.int32) % h
         at = (rows*w + columns).ravel()
         strength = amplitude * np.minimum(1, np.minimum(p, 1-p)*12)
-        alpha = (strength[:, None]*gain).reshape(-1, 1)
+        alpha = (strength[:, None]*intensity*gain).reshape(-1, 1)
         if mask is not None:
             keep = mask[at]
             at, alpha = at[keep], alpha[keep]
@@ -173,9 +174,11 @@ class Scene:
         self.indices, self.palette = indices, palette
         if indices.shape != (self.height, self.width):
             raise ValueError('The drawing and the plate must have the same size')
+        self.world = None
         reuse = {}
         if previous is not None and previous.indices is indices and previous.palette is palette:
             self.base = previous.base
+            self.world = previous.world
             if self.frames == previous.frames and spec['seed'] == previous.spec['seed']:
                 for layer, program in zip(previous.spec['layers'], previous.layers):
                     link = layer.get('signal')
@@ -205,11 +208,41 @@ class Scene:
         return (time_ms * self.fps // 1000) % self.frames
 
     def rgba(self, frame_index, *, snow=True, hidden=()):
-        tick = frame_index % self.frames
+        return self._render(frame_index % self.frames, snow, hidden)
+
+    def rgba_at(self, elapsed_ms, *, branch=None, daylight=None, season=None, weather=None, snow=True, hidden=()):
+        """Select a local frame and an independent world state at one integer timestamp."""
+        if type(elapsed_ms) is not int:
+            raise ValueError('elapsed_ms must be an integer')
+        state = None
+        if self.world is not None:
+            state = self.world.at(elapsed_ms, branch, daylight, season, weather)
+        elif any(v is not None for v in (branch, daylight, season, weather)):
+            raise ValueError('This painting has no world')
+        return self._render(self.frame_at(elapsed_ms), snow, hidden, state)
+
+    def _render(self, tick, snow, hidden, state=None):
         out = self.base.copy()
-        for layer, (kind, apply) in zip(self.spec['layers'], self.layers):
-            if layer['id'] not in hidden and (snow or kind != 'snow'):
+        # Keep foreground flakes above surface lighting. Interleaved snow
+        # continues to respect the artist's original stacking order.
+        split = len(self.layers)
+        intensity = 1
+        if state is not None:
+            while split and self.layers[split - 1][0] == 'snow':
+                split -= 1
+            if self.world.snow_gain:
+                intensity = state.values[self.world.snow_gain]
+        for i, (layer, (kind, apply)) in enumerate(zip(self.spec['layers'], self.layers)):
+            if state is not None and i == split:
+                self.world.paint(out, state)
+            if layer['id'] in hidden:
+                continue
+            if kind != 'snow':
                 apply(out, tick)
+            elif snow and intensity:
+                apply(out, tick, intensity)
+        if state is not None and split == len(self.layers):
+            self.world.paint(out, state)
         return out.tobytes()
 
 
@@ -226,4 +259,6 @@ def load(directory):
         if indices.max() >= len(colors):
             raise ValueError('plate contains an undefined colour')
         palette[:len(colors)] = colors
-    return Scene(spec, indices, palette)
+    scene = Scene(spec, indices, palette)
+    scene.world = pixel_world.read(directory, scene)
+    return scene

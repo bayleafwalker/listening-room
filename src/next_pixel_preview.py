@@ -30,7 +30,12 @@ def _texture(engine, data):
                                  GLib.Bytes.new(data), engine.width * 4)
 
 
-def _render(previous, source, hidden, mask_id, tick):
+def world_ticks(world, fps):
+    """Include every frame starting before the end of the history."""
+    return (world.duration_ms * fps + 999) // 1000
+
+
+def _render(previous, source, hidden, mask_id, world, tick):
     """Worker only. Snapshots and compiled programs are immutable once handed over."""
     engine = previous.engine
     if source is not None and source != previous.source:
@@ -46,8 +51,18 @@ def _render(previous, source, hidden, mask_id, tick):
             tint = np.zeros((engine.height, engine.width, 4), dtype=np.uint8)
             tint[engine.mask(layer)] = [27, 247, 215, 143]
             mask = _texture(engine, tint.tobytes())
-    tick %= engine.frames
-    return _Prepared(engine, source, key, mask), _texture(engine, engine.rgba(tick, hidden=hidden)), tick
+    if world is None:
+        tick %= engine.frames
+        rgba = engine.rgba(tick, hidden=hidden)
+    else:
+        if engine.fps != previous.engine.fps:
+            # Keep elapsed time when an edit or Original changes the rate.
+            tick = tick * engine.fps // previous.engine.fps
+        # Round up to the first whole millisecond in this tick. Rounding
+        # down would repeat the previous frame at most non-integral rates.
+        elapsed_ms = (tick * 1000 + engine.fps - 1) // engine.fps
+        rgba = engine.rgba_at(elapsed_ms, hidden=hidden, **world)
+    return _Prepared(engine, source, key, mask), _texture(engine, rgba), tick
 
 
 class Preview:
@@ -56,37 +71,60 @@ class Preview:
     def __init__(self, on_frame, on_error):
         self._on_frame, self._on_error = on_frame, on_error
         self._prepared = self._source = self._mask_id = None
+        self._world = None
         self._hidden = frozenset()
         self._visible = True
         self._closed = self._busy = self.playing = False
-        self._version = self._timer = self.tick = 0
+        self._version = self._timer = self.tick = self.position = 0
 
     def set_scene(self, engine, source=None):
         """Install the engine and optional matching drawable snapshot from open_scene."""
         self._prepared = _Prepared(engine, source) if engine is not None else None
         self._source, self._mask_id = source, None
+        self._world = None
         self._hidden = frozenset()
         self.seek(0)
 
-    def update(self, source, hidden=(), mask_id=None):
+    def update(self, source, hidden=(), mask_id=None, *, world=None):
+        """None selects the short loop. An options mapping samples the world."""
         self._source, self._hidden, self._mask_id = source, frozenset(hidden), mask_id
-        self._change()
+        switched = (world is None) != (self._world is None)
+        self._world = None if world is None else dict(world)
+        if switched:
+            self.seek(self.position)
+        else:
+            self._change()
 
     def play(self, playing):
         if self.playing != playing:
             self.playing = bool(playing)
-            self.seek(self.tick)
+            self.seek(self.position)
+
+    def _display_tick(self, position):
+        if self._world is None:
+            return position
+        engine = self._prepared.engine
+        ms = (position * 1000 + engine.fps - 1) // engine.fps
+        return (ms % engine.world.duration_ms) * engine.fps // 1000
 
     def seek(self, tick):
-        self.tick = int(tick) % self._prepared.engine.frames if self._prepared else 0
-        self._anchor_tick = self.tick
+        if self._prepared:
+            engine = self._prepared.engine
+            frames = engine.frames if self._world is None else world_ticks(engine.world, engine.fps)
+            # A history need not contain an integral number of short loops.
+            # Only wrap the ruler. Keep the local phase through play and pause.
+            self.position = int(tick) if self._world is not None and tick >= 0 else int(tick) % frames
+            self.tick = self._display_tick(self.position)
+        else:
+            self.tick = self.position = 0
+        self._anchor_tick = self.position
         self._anchor_time = GLib.get_monotonic_time()
         self._change()
 
     def set_visible(self, visible):
         if self._visible != visible:
             self._visible = bool(visible)
-            self.seek(self.tick)
+            self.seek(self.position)
 
     def close(self):
         self._closed = True
@@ -106,7 +144,7 @@ class Preview:
         if self._closed or self._busy or not self._visible or self._prepared is None:
             return False
         version, prepared, source = self._version, self._prepared, self._source
-        mask_id, hidden, tick = self._mask_id, self._hidden, self.tick
+        mask_id, hidden, world, tick = self._mask_id, self._hidden, self._world, self.position
         # Always sample the current tick. Slow rendering skips frames without
         # stretching the animation or building a queue of obsolete requests.
         fps = prepared.engine.fps
@@ -116,7 +154,7 @@ class Preview:
         if self.playing:
             tick = self._anchor_tick + steps
         self._busy = True
-        run_async(lambda: _render(prepared, source, hidden, mask_id, tick),
+        run_async(lambda: _render(prepared, source, hidden, mask_id, world, tick),
                   lambda result: self._ready(version, due, result),
                   lambda error: self._ready(version, due, None, error), _workers)
         return False
@@ -133,11 +171,12 @@ class Preview:
             self._on_error(error_text(error))
             return
         old_rate = self._prepared.engine.fps
-        self._prepared, texture, self.tick = result
+        self._prepared, texture, self.position = result
+        self.tick = self._display_tick(self.position)
         if self.playing and old_rate != self._prepared.engine.fps:
             # Changing speed starts a new clock at this frame, without applying
             # the new speed retroactively to the whole preview session.
-            self._anchor_tick = self.tick
+            self._anchor_tick = self.position
             self._anchor_time = GLib.get_monotonic_time()
             due = self._anchor_time + 1_000_000 // self._prepared.engine.fps
         self._on_frame(texture, self.tick, self._prepared.mask)

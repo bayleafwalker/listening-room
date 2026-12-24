@@ -18,6 +18,7 @@ from PIL import Image
 
 import pixel_catalogue
 import pixel_scene
+import pixel_world
 
 
 def new(directory, plate, title, description):
@@ -189,6 +190,7 @@ def export_copy(directory, source, title, parent):
         raise ValueError('Expected a regular plate.png')
     if notes.is_symlink() or (notes.exists() and not notes.is_file()):
         raise ValueError('Expected a regular ARTWORK.md')
+    world = pixel_world.source(directory)
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     # An unlisted temporary parent lets the normal loader check the real
     # directory slug and plate together before any reader can see this copy.
@@ -200,6 +202,8 @@ def export_copy(directory, source, title, parent):
             stage = Path(temp) / slug
             stage.mkdir(mode=0o700)
             shutil.copyfile(plate, stage / 'plate.png')
+            if world is not None:
+                (stage / 'world.json').write_bytes(world)
             if notes.is_file():
                 shutil.copyfile(notes, stage / 'ARTWORK.md')
             if any('strokes' in layer for layer in drawing['layers']):
