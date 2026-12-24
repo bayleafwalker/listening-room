@@ -78,7 +78,7 @@ def _read(pack):
 def _save(pack, base, snapshot):
     """Write an exact snapshot. In particular keep the ID for correction replay."""
     pack.mkdir(mode=0o700)
-    for name in ('plate.png', 'ARTWORK.md'):
+    for name in ('plate.png', 'ARTWORK.md', 'artwork.json'):
         item = base / name
         if name == 'plate.png' or os.path.lexists(item):
             _require(item.is_file() and not item.is_symlink(), 'Expected a regular ' + name)
