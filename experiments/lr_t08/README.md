@@ -1,5 +1,9 @@
 # LR-T08 · When should the editor leave a motion alone?
 
+[Phase transfer and abstention](phase/README.md) compares five methods on
+six new procedural paintings. The read-only inspector and archived study
+are separate from the frozen trial.
+
 **Keep the trained critic advisory.** It chose every available reference
 repair, as did the brief-aware rules and a blind Jev-style reviewer. Its
 only advantage over those rules came when no clean option was available.
