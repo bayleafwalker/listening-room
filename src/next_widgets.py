@@ -150,6 +150,9 @@ window.next button.mini-return:focus:focus-visible
   { outline: 3px solid #111114; outline-offset: -6px; }
 .next .scrim-top { background-image: linear-gradient(rgba(8,8,10,.66), rgba(8,8,10,0)); }
 .next .scrim-bottom { background-image: linear-gradient(rgba(8,8,10,0), rgba(8,8,10,.82) 50%, rgba(8,8,10,.95)); }
+.next .scrim-bottom.title-only {
+  background-image: radial-gradient(ellipse farthest-side at 0% 100%, rgba(8,8,10,.94), rgba(8,8,10,.82) 62%, rgba(8,8,10,0) 92%);
+}
 .next .scene-fallback { background: #0b0c0f; }
 .next .room-name { font-family: "Newsreader", "Source Serif 4", "Noto Serif", Georgia, serif; font-size: 64px; font-weight: 400; color: #ffffff; }
 .next.compact .room-name { font-size: 40px; }

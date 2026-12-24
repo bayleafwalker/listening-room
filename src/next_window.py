@@ -20,6 +20,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 import listening_hub as hub
 import living_light
+import pixel_catalogue
 import session_client
 import next_model as model
 from next_actions import RoomActions, Ticket, when_finished
@@ -451,7 +452,7 @@ class NextWindow(Adw.ApplicationWindow):
         top = Gtk.Box(valign=Gtk.Align.START)
         top.add_css_class('scrim-top')
         top.set_size_request(-1, 140)
-        bottom = Gtk.Box(valign=Gtk.Align.END)
+        bottom = self.now_shade = Gtk.Box(valign=Gtk.Align.END)
         bottom.add_css_class('scrim-bottom')
         bottom.set_size_request(-1, 420)
         overlay.add_overlay(top)
@@ -1477,6 +1478,7 @@ class NextWindow(Adw.ApplicationWindow):
             GLib.source_remove(self.idle_timer)
             self.idle_timer = None
         self.set_cursor_from_name(None)
+        self.now_shade.remove_css_class('title-only')
         self.controls.set_opacity(1)
         self.header.set_opacity(1)
         if self.current_page() == 'now' and self.fades():
@@ -1500,11 +1502,23 @@ class NextWindow(Adw.ApplicationWindow):
 
     # ---- polling and lifecycle -----------------------------------------------------------------
 
+    def shade_for_title(self, width):
+        # Once the controls fade, cover only the title side of wide pixel paintings.
+        # Keep the full band for long track names, large type and narrow windows.
+        shade = self.now_shade
+        local = (width >= BREAKPOINT and self.scene.key and pixel_catalogue.focal(self.scene.key[0])
+                 and self.get_direction() == Gtk.TextDirection.LTR
+                 and self.now_text.measure(Gtk.Orientation.HORIZONTAL, -1)[1] + 40 <= width * .45)
+        if bool(local) != shade.has_css_class('title-only'):
+            (shade.add_css_class if local else shade.remove_css_class)('title-only')
+
     def adapt(self, widget, _clock):
         width = widget.get_width()
         compact = width < BREAKPOINT
         if compact != widget.has_css_class('compact'):
             (widget.add_css_class if compact else widget.remove_css_class)('compact')
+        if self.controls.get_opacity() == 0 and self.current_page() == 'now':
+            self.shade_for_title(width)
         self.fit_controls(width)
         self.place_toasts()
         self.place_pending()

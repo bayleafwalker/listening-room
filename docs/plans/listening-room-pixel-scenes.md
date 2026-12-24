@@ -10,11 +10,21 @@ a red signal and its reflection share a pulse, and four depths of snow cross
 the view. The whole score lasts 24 seconds. The 1720 × 720 painting fills a
 3440 × 1440 display at two physical pixels per painted pixel on each axis.
 
+[Kipinäkoski](../../src/pixel_scenes/kipinakoski/ARTWORK.md) exercises the
+same renderer with a waterfall and campfire. Ten palette cycles drive
+30,325 path entries across the falling water, spray, flames and sparks.
+The [stroke drawing](../../src/pixel_scenes/kipinakoski/strokes.json)
+is optional authoring input. The offline compiler expands it into the
+existing path representation. The renderer and version 1 format are
+unchanged. An ordinary composition test follows the motion in rendered
+pixels, including the last-to-first frame transition.
+
 ## From painting to room
 
 1. **Author** a complete still and a small set of changes with the
    [offline tools](../runbooks/pixel-scenes.md). A pack lives in
    `src/pixel_scenes/<id>/`. Commit `plate.png` and `scene.json` together.
+   If you used `trace`, also commit the editable `strokes.json`.
    A silent export is a review copy. The desktop runs directly from the pair.
 2. **Discover** packs once per process. [pixel_catalogue.py](../../src/pixel_catalogue.py)
    reads the metadata with the standard library. The preset id is
@@ -145,7 +155,7 @@ Reduced motion and the still controls use the plate without starting
 a renderer. The session can keep playing even if the picture fails.
 
 To stop an effect, choose still artwork or change the scene. To undo
-a pack revision, restore both files, rebuild and restart the window.
+a pack revision, restore the entire directory, rebuild and restart the window.
 Before removing a pack entirely, save affected mixes with a different
 scene. There is no database migration. Bump the schema for incompatible
 interpretation changes and keep the old reader until its packs migrate.

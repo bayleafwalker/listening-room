@@ -191,11 +191,18 @@ The room art and scene inputs are **AI-generated** and released under
 
 ![Talvisatama at blue hour, with a red waiting room and golden reflections on the harbour](src/pixel_scenes/talvisatama/plate.png)
 
-Open **Mix → Scene → Change…** and choose **Talvisatama**. If the scene is
-closed, use **Open scene**. The music keeps playing as snow crosses the
-harbour, the windows shimmer on the water and a red beacon pulses at the
-end of the pier. **Save as my room…** remembers the combination. With
-reduced motion the painting stays still.
+**Talvisatama** looks out over a snowy harbour. A red beacon pulses at
+the end of the pier, and its reflection flickers on the water.
+
+![Kipinäkoski at dusk, with a waterfall and campfire beside a forest pool](src/pixel_scenes/kipinakoski/plate.png)
+
+**Kipinäkoski** brings the view down to a forest pool. Water tumbles
+over a mossy cliff while sparks lift from the fire. Watch the light
+change on the copper kettle as the flames rise.
+
+Choose either painting in **Mix → Scene → Change…**. If the scene is
+closed, use **Open scene**. The music keeps playing. **Save as my room…**
+remembers the combination. Reduced motion keeps the painting still.
 
 The desktop draws the moving pixels from an indexed painting and a
 [scene file](src/pixel_scenes/talvisatama/scene.json). You can

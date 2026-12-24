@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- Kipinäkoski, a summer waterfall and campfire under *Mix → Scene*.
+  On wide windows the shade behind the controls recedes to the title
+  when a pixel scene is idle and the text fits. The new offline
+  [stroke tool](docs/runbooks/pixel-scenes.md#trace-a-waterfall-or-a-flame)
+  converts traced ribbons into ordinary palette cycles.
 - Talvisatama, an animated winter harbour under *Mix → Scene*, works with
   any source. The desktop draws snow, water and a shared beacon pulse from
   one indexed painting. Saved mixes retain the view and reduced motion
