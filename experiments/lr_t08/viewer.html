@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Motion studies · Listening Room</title>
+<style>
+:root{color-scheme:dark;--ink:#f3eede;--muted:#a9b5b4;--line:#364144;--gold:#ffbf7e;--mint:#9ce3ce}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#111719;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{width:min(94%,1560px);margin:0 auto 2em}
+.row,nav,header,footer,.group,.transport{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:15px 0}
+header{border-bottom:1px solid var(--line)}
+header strong{display:flex;align-items:center;gap:12px}
+svg{fill:var(--gold)}
+h1{font:normal clamp(30px,3vw,48px)/1.1 Georgia,serif;letter-spacing:-.03em;margin:0}
+.meta,figcaption,output{font:12px/1.35 ui-monospace,monospace;letter-spacing:.07em;text-transform:uppercase}
+.meta,footer,small{color:var(--muted)}
+small,footer{font-size:13px}
+button,select{border:1px solid var(--line);border-radius:5px;color:inherit;background:#1a2225;font:inherit;font-weight:550;font-size:14px;padding:8px 13px;cursor:pointer}
+button:disabled,select:disabled{opacity:.5;cursor:default}
+button:hover:enabled,select:hover:enabled{border-color:var(--gold)}
+button[aria-pressed=true],.action{color:#241809;background:var(--gold);border-color:var(--gold)}
+:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+nav button{background:none;border-color:transparent;color:var(--muted)}
+nav button[aria-pressed=true]{color:var(--gold);border-color:var(--line);background:#222a2c}
+nav{gap:4px}
+.intro{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:20px 0 15px}
+p{margin:6px 0 0;color:#d0d5cf}
+.group{gap:4px}
+.stage{display:grid;grid-template-columns:2fr 1fr;gap:9px}
+figure{margin:0;position:relative;background:#0b0f10;overflow:hidden;border-radius:4px}
+canvas{display:block;width:100%;image-rendering:pixelated}
+#painting{cursor:crosshair}
+#window{border:1px solid #fff9;box-shadow:0 0 0 1px #0006;position:absolute;pointer-events:none}
+.crops{display:grid;gap:9px;grid-template-rows:1fr 1fr}
+.crops canvas{position:absolute;height:100%;object-fit:contain}
+.details .stage{grid-template-columns:1fr}
+.details .stage>figure,.details #move{display:none}
+.portrait .crops,.details .crops{grid-template-columns:1fr 1fr;grid-template-rows:auto}
+.details .crops figure{aspect-ratio:var(--ratio)}
+.details.portrait .crops{width:min(100%,90vh);justify-self:center}
+figcaption{position:absolute;top:8px;left:8px;padding:5px 8px;background:#0b1014db;border-radius:3px;pointer-events:none}
+#second{color:var(--gold)}
+.transport{padding:12px 0}
+#play{min-width:76px}
+#scrub{flex:1;min-width:80px;accent-color:var(--gold);cursor:pointer}
+.focus,.review{padding:12px 0;border-top:1px solid var(--line);justify-content:space-between}
+.review{padding:15px 0}
+#status{color:var(--mint)}
+#answers{background:#1b2425;padding:16px;border-radius:4px}
+#methods{display:flex;gap:12px;flex-wrap:wrap}
+#methods button{display:grid;min-width:130px;flex:1;gap:4px;text-align:left}
+#methods button:last-child{color:var(--mint)}
+footer{border-top:1px solid var(--line);align-items:flex-start}
+footer div{max-width:85ch}
+@media(max-width:850px){
+ main{width:94%}header{gap:8px}nav{width:100%;order:3}nav button{padding:7px;flex:1}
+ .stage{grid-template-columns:1fr}.crops{grid-template-columns:1fr 1fr;grid-template-rows:auto}
+ .details .crops{grid-template-columns:1fr}
+ .details.portrait .crops{width:min(100%,47vh)}
+ .crops figure{aspect-ratio:var(--ratio)}
+ .intro{margin-top:12px}figcaption{font-size:10px;top:4px;left:4px;padding:3px 6px}
+ .transport{gap:6px}#scrub{order:4;flex-basis:100%}output{margin-left:auto}
+ #branch{font-size:12px;padding:8px 3px}button{padding:8px 11px}
+}
+</style>
+<main>
+<header>
+<strong><svg width="26" height="25" viewBox="0 0 26 25" aria-hidden="true"><path d="M0 10h4v5H0zM7 5h4v15H7zM14 0h4v25h-4zM21 7h4v11h-4z"/></svg> Listening Room</strong>
+<nav aria-label="Scenes"></nav>
+<button id="export" disabled>Export reviews</button>
+</header>
+<p id="loading" role="status">Decoding the paintings…</p>
+<article hidden>
+<div class="intro">
+<div><h1 id="title"></h1><p id="intent"></p></div>
+<div class="row"><span class="meta">Preview</span>
+<div class="group" id="preview" role="group" aria-label="Full painting preview">
+<button>A</button><button>B</button><button>C</button><button>D</button></div></div>
+</div>
+<div class="stage">
+<figure><canvas id="painting" aria-label="Full painting. Click to move both detail views."></canvas><div id="window"></div></figure>
+<div class="crops">
+<figure><canvas id="left" aria-label="Incoming detail"></canvas><figcaption>A · Incoming</figcaption></figure>
+<figure><canvas id="right" aria-label="Preview detail"></canvas><figcaption id="second"></figcaption></figure>
+</div>
+</div>
+<div class="transport">
+<div class="group"><button id="play">Play</button><button id="prev" aria-label="Previous frame">‹</button><button id="next" aria-label="Next frame">›</button></div>
+<input type="range" min="0" step="1" value="0" id="scrub" aria-label="Frame"><output id="time" for="scrub"></output>
+<select aria-label="Light cue" id="branch"><option value="active">Cue on</option><option value="quiet">Quiet</option></select>
+</div>
+<div class="row focus">
+<div class="row"><span id="track" class="meta"></span><small id="move">Click the painting to move both details.</small></div>
+<div class="group"><button id="layout">Enlarge details</button><button id="reset">Fit track</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button></div>
+</div>
+<div class="row review">
+<div><strong id="status" role="status"></strong><br><small id="hint"></small></div>
+<div class="row">
+<select id="vote" aria-label="Preferred version">
+<option value="">Choose a version</option><option value="A">Keep A</option><option value="B">Use B</option>
+<option value="C">Use C</option><option value="D">Use D</option><option value="pass">Leave unresolved</option>
+</select>
+<button id="lock" class="action">Lock choice</button><button id="reveal">Skip &amp; reveal</button>
+</div>
+</div>
+<section id="answers" hidden><div id="methods"></div>
+<p><small>Click a decision to preview it. Pass sends A back for manual review. The injected answer comes from the test setup and is independent of your preference.</small></p></section>
+</article>
+<footer>
+<div>These disagreements were selected after scoring. Visible review time runs from first display to lock, including pauses. It measures a choice between previews, excluding work in the editor. Only Export reviews saves choices and times. Reloading clears them.</div>
+<span class="meta">LR-T08 · Offline</span>
+</footer>
+</main>
+<script>
+'use strict'
+const cases=/*DATA*/null, digest='/*DIGEST*/'
+const $=id=>document.getElementById(id)
+const painting=$('painting'), inputs=document.querySelectorAll('#preview button')
+const full=painting.getContext('2d',{alpha:false})
+const crops=[$('left'),$('right')].map(c=>c.getContext('2d',{alpha:false}))
+const reviews=new Map(), answers=[]
+let scene, review, frame, tick, count, playing=false, anchor, started=null, crop, cropWidth
+async function inflate(str){
+ const bytes=Uint8Array.from(atob(str),ch=>ch.charCodeAt(0))
+ return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
+}
+async function addresses(data){
+ const arr=new Uint32Array(await inflate(data))
+ for(let i=1;i<arr.length;i++)arr[i]+=arr[i-1]
+ return arr
+}
+async function decode(s){
+ const index=new Uint8Array(await inflate(s.plate))
+ s.base=new Uint8ClampedArray(index.length*4)
+ for(let i=0;i<index.length;i++){
+  s.base.set(s.palette[index[i]],4*i);s.base[4*i+3]=255
+ }
+ for(const v of Object.values(s.versions)){
+  const m=v.motion
+  m.address=await addresses(m.address)
+  m.ids=new Uint32Array(await inflate(m.ids))
+  m.bank=new Uint8Array(await inflate(m.bank))
+  for(const e of v.effects)e.address=await addresses(e.address)
+ }
+}
+// Same sampled palette sequences and piecewise-linear light curves as the native proof.
+function level(e,ms,branch){
+ const t=ms-e.start
+ if(!e.branches.includes(branch)||t<e.keys[0][0])return e.idle
+ let [a,y]=e.keys[0]
+ for(let i=1;i<e.keys.length;i++){
+  const [b,z]=e.keys[i]
+  if(t<b)return y+(z-y)*((t-a)/(b-a))
+  a=b;y=z
+ }
+ return y
+}
+function render(v,ms,branch){
+ const px=frame.data,m=v.motion,size=96*m.count,t=Math.floor(ms*24/1000)%96
+ px.set(scene.base)
+ for(let i=0;i<m.ids.length;i++){
+  const p=4*m.address[i],j=m.ids[i]*96+t
+  px[p]=m.bank[j];px[p+1]=m.bank[j+size];px[p+2]=m.bank[j+size*2]
+ }
+ for(const e of v.effects){
+  const gain=level(e,ms,branch)-e.neutral
+  if(gain===0)continue
+  const [r,g,b]=e.delta.map(x=>gain*x)
+  for(const p of e.address){px[4*p]+=r;px[4*p+1]+=g;px[4*p+2]+=b}
+ }
+}
+function draw(){
+ const [x,y,w,h]=crop,ms=Math.ceil(tick*1000/24)
+ render(scene.versions.A,ms,$('branch').value)
+ crops[0].putImageData(frame,-x,-y,x,y,w,h)
+ if(review.preview!=='A')render(scene.versions[review.preview],ms,$('branch').value)
+ full.putImageData(frame,0,0)
+ crops[1].putImageData(frame,-x,-y,x,y,w,h)
+ $('scrub').value=tick
+ $('time').textContent=(ms/1000).toFixed(2)+' / '+(scene.duration/1000).toFixed(2)+' s'
+}
+function zoom(x,y,scale){
+ const {width:w,height:h}=scene
+ scale=Math.max(1,Math.min(16,scale))
+ const a=Math.max(1,Math.round(cropWidth/scale)), b=Math.max(1,Math.round(h/scale))
+ x=Math.max(0,Math.min(w-a,Math.round(x-a/2))); y=Math.max(0,Math.min(h-b,Math.round(y-b/2)))
+ crop=[x,y,a,b]
+ for(const ctx of crops){ctx.canvas.width=a;ctx.canvas.height=b}
+ Object.assign($('window').style,{left:x/w*100+'%',top:y/h*100+'%',width:a/w*100+'%',height:b/h*100+'%'})
+ $('minus').disabled=scale<=1;$('plus').disabled=scale>=16
+ draw()
+}
+function fit(){
+ const [x,y,r,b]=scene.box
+ zoom((x+r+1)/2,(y+b+1)/2,.94*Math.min(cropWidth/(r-x+1),scene.height/(b-y+1)))
+}
+function magnify(by){
+ const [x,y,w,h]=crop
+ zoom(x+w/2,y+h/2,by*scene.height/h)
+}
+function play(on){
+ playing=on;$('play').textContent=on?'Pause':'Play'
+ if(on)anchor=performance.now()-tick*1000/24
+}
+function seek(n){play(false);tick=(n+count)%count;draw()}
+function animate(now){
+ if(playing){
+  const n=Math.floor(Math.max(0,now-anchor)*.024)%count
+  if(n!==tick){tick=n;draw()}
+ }
+ requestAnimationFrame(animate)
+}
+function stopClock(){
+ if(started!==null){review.ms+=performance.now()-started;started=null}
+}
+function startClock(){
+ if(!document.hidden&&!review.locked&&!review.revealed&&started===null)started=performance.now()
+}
+function decision(v){return v==='pass'?'Pass':v==='A'?'Keep A':'Use '+v}
+function update(){
+ const done=review.locked||review.revealed
+ $('vote').disabled=done
+ $('lock').hidden=done
+ $('lock').disabled=!$('vote').value
+ $('status').textContent=review.locked?decision(review.locked)+' · '+(review.ms/1000).toFixed(1)+' s':
+  review.revealed?'Skipped · No choice recorded':'Blind review'
+ $('hint').textContent=review.locked?'Choice locked in this session.':review.revealed?'The methods are now visible.':
+  'Compare A with B, C and D. Revealing first skips this review.'
+ $('reveal').textContent=review.locked?'Reveal methods':'Skip & reveal'
+ $('reveal').hidden=review.revealed
+ $('answers').hidden=!review.revealed
+ $('methods').replaceChildren()
+ if(review.revealed){
+  for(const [name,value] of [...Object.entries(scene.picks),['Injected answer',scene.truth]]){
+   const el=document.createElement('button'),label=document.createElement('small')
+   label.textContent=name;el.append(label,decision(value));$('methods').append(el)
+   el.onclick=()=>preview(value==='pass'?'A':value)
+  }
+ }
+ $('export').disabled=!answers.length
+ $('export').textContent='Export reviews'+(answers.length?' ('+answers.length+')':'')
+}
+function preview(label){
+ review.preview=label
+ if(!review.locked&&!review.revealed)review.seen.add(label)
+ for(const el of inputs)el.setAttribute('aria-pressed',el.textContent===label)
+ $('second').textContent=label+' · Preview'
+ draw()
+}
+function openScene(s){
+ stopClock()
+ if(scene)review.vote=$('vote').value
+ scene=s;review=reviews.get(s);tick=0;count=Math.floor((scene.duration-1)*24/1000)+1
+ painting.width=s.width;painting.height=s.height
+ frame=full.createImageData(s.width,s.height)
+ // Narrow falling and rising tracks use the full height of the comparison area.
+ const [x,y,r,b]=s.box, portrait=(r-x+1)/(b-y+1)<.9
+ document.querySelector('article').classList.toggle('portrait',portrait)
+ cropWidth=portrait?Math.max(s.width/4,Math.min(s.width,(r-x+1)/.94)):s.width
+ document.documentElement.style.setProperty('--ratio',cropWidth+'/'+s.height)
+ $('title').textContent=s.title
+ $('intent').textContent=s.intent
+ $('track').textContent=s.track+' · '+s.width+' × '+s.height+' · 24 fps'
+ $('scrub').max=count-1
+ $('branch').hidden=!Object.values(scene.versions).some(v=>v.effects.length)
+ $('branch').value='active'
+ $('vote').value=review.vote
+ for(const [item,r] of reviews)r.button.setAttribute('aria-pressed',item===scene)
+ fit();preview(review.preview);update();startClock()
+}
+$('lock').onclick=()=>{
+ if(review.locked||review.revealed||!$('vote').value)return
+ stopClock()
+ review.locked=$('vote').value
+ answers.push({id:scene.id,case:scene.case,choice:review.locked,visible_review_ms:Math.round(review.ms),
+               viewed:Array.from(review.seen),blind:true})
+ update()
+}
+$('reveal').onclick=()=>{
+ stopClock();review.revealed=true
+ if(!review.locked)$('vote').value=''
+ update()
+}
+$('export').onclick=()=>{
+ const data={schema:'lr-t08-review-v1',demo_sha256:digest,reviews:answers}
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}))
+ link.download='Listening-Room-LR-T08-reviews.json'
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+}
+$('vote').onchange=update
+document.addEventListener('visibilitychange',()=>{if(scene)document.hidden?stopClock():startClock()})
+for(const el of inputs)el.onclick=()=>preview(el.textContent)
+$('play').onclick=()=>play(!playing)
+$('scrub').oninput=e=>seek(+e.target.value)
+$('prev').onclick=()=>seek(tick-1)
+$('next').onclick=()=>seek(tick+1)
+$('branch').onchange=draw
+$('reset').onclick=fit
+$('layout').onclick=()=>{
+ const details=document.querySelector('article').classList.toggle('details')
+ $('layout').textContent=details?'Show painting':'Enlarge details'
+}
+$('plus').onclick=()=>magnify(1.6)
+$('minus').onclick=()=>magnify(1/1.6)
+painting.onclick=e=>{
+ const rect=painting.getBoundingClientRect()
+ zoom((e.clientX-rect.x)*scene.width/rect.width,(e.clientY-rect.y)*scene.height/rect.height,
+      Math.max(1.5,scene.height/crop[3]))
+}
+async function load(){
+ for(const s of cases)await decode(s)
+ for(const s of cases){
+  const button=document.createElement('button')
+  reviews.set(s,{button,ms:0,seen:new Set(['A']),preview:'B',vote:''})
+  button.textContent=s.title;button.onclick=()=>{openScene(s);play(playing)}
+  document.querySelector('nav').append(button)
+ }
+ $('loading').hidden=true
+ document.querySelector('article').hidden=false
+ openScene(cases[0]);play(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+ requestAnimationFrame(animate)
+}
+load().catch(e=>{$('loading').hidden=false;$('loading').textContent='Cannot open the paintings. '+e.message})
+</script></html>

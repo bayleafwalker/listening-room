@@ -32,7 +32,10 @@ new paintings. The [authoring workflow](../runbooks/scene-authoring.md)
 now shares a compiler, iterative judge and project archive between the
 editor and CLI. It includes a local model adapter, batch processing and a
 portable visual proof. Human correction time and end-to-end costs remain unmeasured.
-Registered art, shared time and learning experiments remain open. Track the dependencies in
+The [LR-T08 critic trial](../../experiments/lr_t08/README.md) trains a
+local scorer and compares four approaches on 60 decisions. The scorer
+remains experimental pending independent timed authoring. Registered art
+and shared time remain open. Track the dependencies in
 [Vuoro](https://github.com/bayleafwalker/vuoro/issues/406). Existing
 WorldWindow import and programme outcomes keep their own acceptance checks.
 

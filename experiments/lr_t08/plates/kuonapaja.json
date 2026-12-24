@@ -1,0 +1,11 @@
+{
+  "schema": "listening-room.author/v1",
+  "size": [1939, 811],
+  "intent": "Molten metal pours through the dark. Fine sparks rise above the coal. A work lamp flares, echoed on the iron floor.",
+  "protect": [[610, 98, 797, 393], [163, 564, 413, 768], [1871, 479, 1938, 744]],
+  "tracks": [
+    {"id":"pour", "kind":"flow", "box":[430, 173, 515, 538], "cycles":4, "count":10, "opacity":0.64, "color":[255, 252, 168]},
+    {"id":"coal", "kind":"embers", "box":[1618, 269, 1867, 534], "cycles":3, "count":22, "opacity":0.62, "color":[255, 154, 57]}
+  ],
+  "cue":{"source":[1153, 239, 1207, 350], "spill":[1092, 566, 1253, 809], "delta":[82, 61, 20], "lag_ms":350}
+}

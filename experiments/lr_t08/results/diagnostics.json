@@ -1,0 +1,78 @@
+{
+  "candidates": {
+    "crosswind": 28,
+    "snap": 29,
+    "tempo": 19,
+    "clean": 54,
+    "fracture": 31,
+    "reverse": 19,
+    "hue": 28,
+    "faint": 15,
+    "gap": 17
+  },
+  "reference_present": 54,
+  "methods": {
+    "Rules": {
+      "above_threshold": {
+        "snap": 23,
+        "clean": 54,
+        "fracture": 25,
+        "gap": 12,
+        "crosswind": 1
+      },
+      "also_passed_audit": {
+        "snap": 14,
+        "clean": 54,
+        "fracture": 23,
+        "gap": 11,
+        "crosswind": 1
+      },
+      "chosen_raw": {
+        "clean": 54,
+        "fracture": 5,
+        "snap": 1
+      },
+      "near_ties": 0,
+      "referred_if_reference_removed": 16
+    },
+    "Vision": {
+      "above_threshold": {
+        "clean": 54,
+        "fracture": 16
+      },
+      "also_passed_audit": {
+        "clean": 54,
+        "fracture": 16
+      },
+      "chosen_raw": {
+        "clean": 54,
+        "fracture": 3,
+        "pass": 3
+      },
+      "near_ties": 0,
+      "referred_if_reference_removed": 41
+    },
+    "Graph": {
+      "above_threshold": {
+        "snap": 29,
+        "clean": 54,
+        "fracture": 19,
+        "hue": 16,
+        "gap": 13
+      },
+      "also_passed_audit": {
+        "snap": 20,
+        "clean": 54,
+        "fracture": 19,
+        "gap": 13,
+        "hue": 9
+      },
+      "chosen_raw": {
+        "snap": 23,
+        "clean": 37
+      },
+      "near_ties": 9,
+      "referred_if_reference_removed": 9
+    }
+  }
+}
