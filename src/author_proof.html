@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Listening Room · Motion proof</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color-scheme:dark;background:#0d141a;color:#ecf0f1;--mint:#8fe5ce;--dim:#a6bbc4;--line:#293a43;--panel:#17222b;font:15px/1.5 system-ui,sans-serif}
+main{width:min(94%,1500px);margin:0 auto 30px}
+header,section,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,section,footer{justify-content:space-between}
+header{margin:20px auto 15px}
+small,.minor,footer,label{color:var(--dim);font-size:13px}
+h1{font-size:clamp(25px,3vw,40px);font-weight:550;letter-spacing:-.04em;line-height:1.18;margin:5px 0 0;overflow-wrap:anywhere}
+svg{fill:var(--mint);vertical-align:middle;margin-right:8px}
+button,select{cursor:pointer;background:var(--panel);border:1px solid #334651;border-radius:8px;padding:8px 12px;font:inherit;font-size:14px;font-weight:550;color:#d4dfe3;max-width:100%}
+button:hover,select:hover{border-color:var(--mint)}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#play{background:var(--mint);color:#082420;min-width:76px;border-color:transparent}
+#stage{position:relative;overflow:hidden;border-radius:10px;background:#05090c;box-shadow:0 12px 28px #0004}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;transform-origin:0 0}
+#mist{position:absolute;inset:0;display:grid;place-items:center;background:#101b22de;text-align:center;padding:12px}
+[hidden]{display:none!important}
+section{margin:14px 0}
+#bar{padding:10px;display:flex;align-items:center;gap:8px;border-radius:10px;background:var(--panel)}
+input{min-width:40px;flex:1;accent-color:var(--mint)}
+output{font:14px/1.4 ui-monospace,monospace;color:#cde7ed}
+#cues{justify-content:center;gap:6px;margin:6px auto 12px}
+#cues button{color:var(--dim);font-size:13px;background:none;border:none;padding:6px}
+#cues button:hover{color:var(--mint)}
+#check{font-size:13px}
+footer{padding-top:12px;border-top:1px solid var(--line)}
+@media(max-width:620px){
+ header{margin:12px auto}
+ .row{gap:7px}
+ button,select{padding:7px 8px;font-size:13px}
+ section{margin:10px 0}
+ #play{min-width:55px}
+ #bar{gap:5px;padding:7px}
+ output{font-size:12px}
+ #cues button{font-size:12px;padding:5px}
+}
+</style>
+<main>
+<header>
+<div><small><svg width="24" height="22" viewBox="0 0 26 24" aria-hidden="true"><path d="M1 9h3v7H1zM6 4h3v16H6zM11 1h3v22h-3zM16 6h3v13h-3zM21 9h3v7h-3z"/></svg>Listening Room · Motion proof</small>
+<h1 id="title"></h1></div>
+<div class="row"><select aria-label="Revision" id="revision"><option value="first">First attempt</option><option value="final" selected>Reviewed</option></select>
+<select aria-label="History" id="branch"><option value="active">Cue on</option><option value="quiet">Quiet</option></select></div>
+</header>
+<div id="stage"><canvas id="canvas" aria-label="Animated pixel painting"></canvas><div id="mist" role="status">Decoding the painting…</div></div>
+<section><div class="row"><label for="view">Focus</label><select id="view"><option>Full painting</option></select></div><div class="minor" id="resolution"></div></section>
+<div id="bar"><button id="play">Play</button><button id="prev" aria-label="Previous frame">‹</button><button id="next" aria-label="Next frame">›</button>
+<input id="scrub" aria-label="Frame" type="range" min="0" step="1" value="0"><output id="clock" for="scrub"></output></div>
+<div class="row" id="cues"></div>
+<footer><span id="status" role="status">Offline · Switch revisions at the same instant</span><button id="check">Check native frames</button></footer>
+</main>
+<script>
+'use strict'
+const data=/*DATA*/null, $=id=>document.getElementById(id)
+const {width:w,height:h,duration}=data, ticks=Math.floor((duration-1)*24/1000)+1
+const canvas=$('canvas')
+canvas.width=w; canvas.height=h
+const ctx=canvas.getContext('2d',{alpha:false}), frame=ctx.createImageData(w,h)
+const px=frame.data, words=new Uint32Array(px.buffer), base=new Uint32Array(w*h)
+let playing=false, ready=false, anchor=0, tick=0
+async function inflate(str){
+ const bytes=Uint8Array.from(atob(str),ch=>ch.charCodeAt(0))
+ return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
+}
+async function array(str,delta=false){
+ const a=new Uint32Array(await inflate(str))
+ if(delta)for(let i=1;i<a.length;i++)a[i]+=a[i-1]
+ return a
+}
+async function load(){
+ const index=new Uint8Array(await inflate(data.plate)), colors=new Uint8ClampedArray(base.buffer)
+ for(let i=0;i<index.length;i++){colors.set(data.palette[index[i]],4*i);colors[4*i+3]=255}
+ for(const m of data.motions){
+  m.address=await array(m.address,true)
+  m.ids=await array(m.ids)
+  const raw=new Uint8Array(await inflate(m.bank)), size=96*m.count
+  m.bank=new Uint32Array(size)
+  const colors=new Uint8Array(m.bank.buffer)
+  for(let i=0;i<size;i++){
+   const j=4*((i%96)*m.count+Math.floor(i/96))
+   colors[j]=raw[i];colors[j+1]=raw[i+size];colors[j+2]=raw[i+size*2];colors[j+3]=255
+  }
+ }
+ for(const v of Object.values(data.choices))for(const e of v.effects)e.address=await array(e.address,true)
+}
+function level(e,ms,branch){
+ const t=ms-e.start
+ if(!e.branches.includes(branch)||t<e.keys[0][0])return e.idle
+ let [a,y]=e.keys[0]
+ for(let i=1;i<e.keys.length;i++){
+  const [b,z]=e.keys[i]
+  if(t<b)return y+(z-y)*((t-a)/(b-a))
+  a=b;y=z
+ }
+ return y
+}
+function render(v,ms,branch){
+ words.set(base)
+ const m=data.motions[v.motion], offset=(Math.floor(ms*24/1000)%96)*m.count
+ for(let i=0;i<m.ids.length;i++)words[m.address[i]]=m.bank[offset+m.ids[i]]
+ for(const e of v.effects){
+  const gain=level(e,ms,branch)-e.neutral
+  if(gain===0)continue
+  const [r,g,b]=e.delta.map(x=>gain*x)
+  for(const p of e.address){px[4*p]+=r;px[4*p+1]+=g;px[4*p+2]+=b}
+ }
+}
+function draw(){
+ if(!ready)return
+ const ms=Math.ceil(tick*1000/24)
+ render(data.choices[$('revision').value],ms,$('branch').value)
+ ctx.putImageData(frame,0,0)
+ $('scrub').value=tick
+ $('clock').textContent=(ms/1000).toFixed(2)+'s'
+}
+async function verify(){
+ if(!ready)return
+ play(false)
+ const controls=document.querySelectorAll('button,select,input')
+ controls.forEach(el=>el.disabled=true)
+ let count=0
+ try{
+  if(!globalThis.crypto?.subtle)throw Error('Use a modern local browser to check this proof.')
+  for(const v of Object.values(data.choices))for(const c of v.checks){
+   render(v,c.ms,c.branch)
+   const digest=await crypto.subtle.digest('SHA-256',px)
+   const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+   if(hash!==c.hash)throw Error('Pixel mismatch at '+c.ms+' ms')
+   $('status').textContent='Checking native samples… '+(++count)
+  }
+  $('status').textContent=count+' samples match the native renderer'
+ }catch(e){$('status').textContent=e.message}
+ finally{controls.forEach(el=>el.disabled=false);draw()}
+}
+function focusView(){
+ const i=$('view').selectedIndex
+ if(!i){canvas.style.transform='none';return}
+ const [x,y,r,b]=data.views[i-1][1]
+ const zoom=Math.max(1.35,Math.min(16,.95*w/(r-x+1),.95*h/(b-y+1)))
+ const shift=k=>Math.min(0,Math.max(1-zoom,.5-zoom*k))*100
+ canvas.style.transform='translate('+shift((x+r+1)/(2*w))+'%,'+shift((y+b+1)/(2*h))+'%) scale('+zoom+')'
+}
+function play(on){
+ playing=on&&ready
+ $('play').textContent=playing?'Pause':'Play'
+ if(playing)anchor=performance.now()-tick*1000/24
+}
+function seek(n){play(false);tick=(n+ticks)%ticks;draw()}
+function animate(now){
+ if(playing){
+  const t=Math.floor(Math.max(0,now-anchor)*.024)%ticks
+  if(t!==tick){tick=t;draw()}
+ }
+ requestAnimationFrame(animate)
+}
+$('title').textContent=data.title
+$('branch').hidden=!data.choices.final.effects.length
+$('resolution').textContent=w+' × '+h+' · '+(duration/1000)+' s · 24 fps'
+if(data.choices.editor)$('revision').add(new Option('Editor decision','editor'))
+for(const [name] of data.views)$('view').add(new Option(name))
+for(const [ms,name] of data.markers){
+ const button=document.createElement('button')
+ button.textContent=(ms/1000)+'s · '+name
+ button.onclick=()=>seek(Math.min(ticks-1,Math.round(ms*.024)))
+ $('cues').appendChild(button)
+}
+$('scrub').max=ticks-1
+$('scrub').oninput=e=>seek(+e.target.value)
+$('prev').onclick=()=>seek(tick-1)
+$('next').onclick=()=>seek(tick+1)
+$('play').onclick=()=>play(!playing)
+$('check').onclick=verify
+$('revision').onchange=draw
+$('branch').onchange=draw
+$('view').onchange=focusView
+load().then(()=>{
+ ready=true
+ $('mist').hidden=true
+ draw();play(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+ requestAnimationFrame(animate)
+}).catch(e=>{$('mist').textContent='Cannot open the proof. '+e.message})
+</script></html>

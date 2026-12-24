@@ -8,7 +8,9 @@ An optional `world.json` adds a longer history and environmental controls.
 ## Edit a scene in Listening Room
 
 Choose **Scene editor…** from the app menu. Use the title at the top to
-switch paintings, **Open scene folder…** or start **New from indexed PNG…**.
+switch paintings, **Open scene folder…** or start **New from PNG or JPEG…**.
+[Choose **Author…**](scene-authoring.md) to sketch material guides, protect
+a detail or compare a new score with the current painting.
 The editor previews changes independently of the room that's playing.
 
 - **Talvisatama** — Select **Beacon lens**. In the signal graph, drag a low

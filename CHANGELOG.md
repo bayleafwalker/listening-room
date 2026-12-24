@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- [Motion authoring](docs/runbooks/scene-authoring.md) in the scene editor
+  and `listening-author`. Import an opaque painting, draw guides, fit a
+  registered loop or review a model proposal. Compare and undo bounded
+  repairs, archive a project and export a portable browser proof. Includes
+  the Yösulku example and opt-in local vision adapter.
 - [Nine studies](experiments/lr_t07/README.md), a reproducible offline
   comparison on Sadevuoro, Lasisyvyys and Varjokuu. Includes a bounded
   correction loop, a separate runway light experiment and a blind viewer.

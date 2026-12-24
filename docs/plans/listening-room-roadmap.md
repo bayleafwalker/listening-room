@@ -28,7 +28,10 @@ LR-T01 through LR-T03 give Talvisatama and Kipinäkoski two histories each.
 LR-T04 adds visual history editing and pixel inspection. LR-T07
 [records and replays corrections](../runbooks/pixel-reviews.md) and
 [compares three workflows](../../experiments/lr_t07/README.md) on three
-new paintings. Human correction time and end-to-end costs remain unmeasured.
+new paintings. The [authoring workflow](../runbooks/scene-authoring.md)
+now shares a compiler, iterative judge and project archive between the
+editor and CLI. It includes a local model adapter, batch processing and a
+portable visual proof. Human correction time and end-to-end costs remain unmeasured.
 Registered art, shared time and learning experiments remain open. Track the dependencies in
 [Vuoro](https://github.com/bayleafwalker/vuoro/issues/406). Existing
 WorldWindow import and programme outcomes keep their own acceptance checks.

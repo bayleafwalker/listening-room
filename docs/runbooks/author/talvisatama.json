@@ -1,0 +1,48 @@
+{
+  "intent": "A ripple crosses the water. A beacon catches the swell.",
+  "tracks": [
+    {
+      "id": "swell",
+      "kind": "ripple",
+      "box": [
+        213,
+        485,
+        762,
+        648
+      ],
+      "cycles": 2
+    }
+  ],
+  "protect": [
+    [
+      0,
+      0,
+      500,
+      451
+    ]
+  ],
+  "cue": {
+    "source": [
+      790,
+      273,
+      800,
+      284
+    ],
+    "spill": [
+      780,
+      455,
+      816,
+      580
+    ],
+    "delta": [
+      125,
+      46,
+      22
+    ]
+  },
+  "size": [
+    1720,
+    720
+  ],
+  "schema": "listening-room.author/v1"
+}

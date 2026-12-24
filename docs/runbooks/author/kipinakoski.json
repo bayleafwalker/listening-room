@@ -1,0 +1,52 @@
+{
+  "intent": "Silver water falls, hot sparks rise, ripples spread across the pool.",
+  "tracks": [
+    {
+      "id": "cascade",
+      "kind": "flow",
+      "box": [
+        527,
+        165,
+        649,
+        425
+      ],
+      "count": 17,
+      "opacity": 0.42
+    },
+    {
+      "id": "sparks",
+      "kind": "embers",
+      "box": [
+        1265,
+        305,
+        1333,
+        420
+      ],
+      "count": 7,
+      "opacity": 0.7
+    },
+    {
+      "id": "eddies",
+      "kind": "ripple",
+      "box": [
+        472,
+        490,
+        732,
+        571
+      ]
+    }
+  ],
+  "protect": [
+    [
+      1400,
+      300,
+      1719,
+      710
+    ]
+  ],
+  "size": [
+    1720,
+    720
+  ],
+  "schema": "listening-room.author/v1"
+}

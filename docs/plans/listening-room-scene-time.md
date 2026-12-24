@@ -247,6 +247,32 @@ a shared rotation per independent oscillator and preserve the relative lag
 of linked lights. A differentiable approximation may help fit boundaries,
 but final pixel tests always run on the discrete pack.
 
+### Authoring implementation
+
+The [native workflow](../runbooks/scene-authoring.md) now supports all
+three inputs on new art. A normalized brief binds a guide to a grid.
+The model exchange also binds it to the registered pixels. Recipes and
+sparse drawings compile under the same checks as reference fits.
+A local vision endpoint can be selected explicitly for an individual run
+or batch. Playback, proof review and publication never call that endpoint.
+
+The [critic](../../src/author_critic.py) checks travel, clipping, lamp
+contrast and order, seams, protected pixels and the light schedule.
+An independent pass changes dense sampling positions, isolates individual
+lamp contributions and tests intermediate curve keys. A separate
+[project record](../../src/author_projects.py) stores the original and
+reviewed programs, proof hashes, rejected attempts and any later editor
+decision. Human time and provider charges stay unknown unless supplied.
+
+A score contains up to eight incoming tracks on a 96-tick local loop at
+24 fps and an optional two-branch history with one delayed reflection.
+Existing compatible rooms can take the new tracks while retaining their
+own timeline. Inspect the combined result separately. More general
+histories still belong in the manual world editor. The original pilot
+remains frozen. Yösulku exercises a second light array with reversed
+direction and a different colour, alongside rain and water. These results
+do not establish a preference distribution or qualify a trained specialist.
+
 ### Predicting time as a sequence
 
 The research unit is a candidate history conditioned on the scene graph,

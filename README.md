@@ -205,9 +205,14 @@ closed, use **Open scene**. The music keeps playing. **Save as my room…**
 remembers the combination. Reduced motion keeps the painting still.
 
 Open **Scene editor…** from the app menu to [edit either painting](docs/runbooks/pixel-scenes.md#edit-a-scene-in-listening-room)
-or start from an indexed PNG. Drag a bend in the waterfall or change the
+or start from an opaque PNG or JPEG. Drag a bend in the waterfall or change the
 beacon's pulse and watch the result as you work. **Save copy…** adds a new
 choice to **Mix → Scene**. The original and the playing room stay as they are.
+
+Choose **Author…** to [draw motion and light directly on a painting](docs/runbooks/scene-authoring.md).
+Try the Yösulku canal lock, compare the first and reviewed scores and
+inspect the travelling lights. Insert new tracks into an existing scene
+or start a separate drawing. Save the whole run to replay it offline.
 
 In the editor choose **World** to [compare two histories](docs/runbooks/pixel-scenes.md#compare-histories).
 Jump to **02:18** in Talvisatama and switch between **Ferry runs** and
