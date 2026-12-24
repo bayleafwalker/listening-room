@@ -87,6 +87,72 @@ light and its reflection. Give the water its own ripple cycles. Use the same
 seed while adjusting a layer so you can compare two drafts at the same frame.
 Update the description, motion text and focal point to match the final scene.
 
+## Trace a waterfall or a flame
+
+[Kipinäkoski](../../src/pixel_scenes/kipinakoski/strokes.json) uses the
+same five-pixel principle at a larger scale. A few control points can
+describe a whole band of falling water. The offline `trace` command
+converts these strokes to ordinary version 1 `cycle` paths.
+
+For a new painting, copy its `scene.json` to `strokes.json` beside the
+plate. For a painting that already has a drawing, edit that drawing.
+Keep the usual manifest fields. In any `cycle` layer you may replace
+`path` with `strokes`. Here is one stroke from the main waterfall.
+
+```json
+{
+  "strokes": [
+    [[3,514,126,3], [9,543,139,4], [15,558,166,4], [22,563,213,3],
+     [32,567,302,6], [43,566,427,4]]
+  ]
+}
+```
+
+Each point holds four integers, `[step, x, y, width]`. The example travels
+from y=126 to y=139 in six colour steps near the lip, then covers 125
+pixels in eleven steps near the pool.
+
+- Increase the step at each point. The initial step can be negative.
+  Stagger it across neighbouring strokes so the highlights travel separately.
+- Increase y for falling water or decrease it for sparks. For a path that
+  turns back vertically, split it at the turn. Use a raw `path` for a
+  horizontal chase or precise single-pixel timing.
+- The tool interpolates across rows, centring each horizontal band on x.
+  Keep the full width inside the plate. A later stroke wins at a crossing
+  within the same layer.
+- The tool sorts pixels by their position in the colour sequence and
+  distributes them evenly among the palette slots. Relative timing is
+  approximate where the width changes. The layer's `cycles` sets its
+  repeat count, and `colors` sets the highlights and quiet intervals.
+
+Compile into a fresh directory with the same slug. Review the rendered
+result before replacing the tracked manifest. These commands start from
+the repository root.
+
+```sh
+tool=scripts/pixel-scene.py
+scene=src/pixel_scenes/kipinakoski
+proof=$(mktemp -d)
+draft="$proof/$(basename "$scene")"
+mkdir "$draft"
+cp "$scene/plate.png" "$draft/"
+python3 "$tool" trace "$scene" "$draft/scene.json"
+python3 "$tool" check "$draft" --at 566 324
+python3 "$tool" preview "$draft" "$proof/seam.png" --frame 575
+python3 "$tool" export "$draft" "$proof/loop.mp4" --scale 2
+```
+
+After review, copy the new manifest into place and verify that it can
+be regenerated from the drawing.
+
+```sh
+cp "$draft/scene.json" "$scene/scene.json"
+python3 "$tool" trace "$scene" --check
+```
+
+Keep the drawing and the generated manifest together in Git. The tests
+recompile every shipped drawing and compare it with its manifest.
+
 ## Review and ship
 
 Play the exported clip on repeat. Watch the wrap, check a reduced-motion
@@ -94,8 +160,9 @@ still, then leave it on through a few tracks. Look for ripples on hard edges,
 light that flashes out of phase or snow that distracts from the room.
 For a revision of a shipped painting, keep the same id and increment
 `revision`. Review the plate's provenance and licence before including it.
-Stage the two source files, run the scene tests and open the scene from the
-desktop's scene chooser. To undo an edit, restore the previous pair together.
+Stage the plate, manifest and any stroke drawing. Run the scene tests and
+open the scene from the desktop's scene chooser. To undo an edit, restore
+the previous version of the whole pack.
 
 From a checkout, run the focused suites and exercise the real GTK chooser
 with the test player. The probe writes its screenshots to the chosen

@@ -2,6 +2,7 @@
 """Author and review a pixel scene offline. See docs/runbooks/pixel-scenes.md."""
 import argparse
 import json
+import math
 from pathlib import Path
 import shutil
 import subprocess
@@ -51,6 +52,74 @@ def check(scene, point):
     print(json.dumps(report, indent=2))
 
 
+def stroke_path(strokes, size, colors, name):
+    """Rasterise vertical ribbons. The last stroke at an intersection sets the phase."""
+    width, height = size
+    phase = {}
+    if not isinstance(strokes, list) or not strokes:
+        raise ValueError(f'{name} needs at least one stroke')
+    for points in strokes:
+        if not isinstance(points, list) or len(points) < 2:
+            raise ValueError(f'{name} needs at least two points per stroke')
+        for point in points:
+            if not (isinstance(point, list) and len(point) == 4 and all(type(v) is int for v in point)):
+                raise ValueError(f'{name} needs integer [time, x, y, width] points')
+            _, x, y, w = point
+            if not (0 <= y < height and 1 <= w <= width and 0 <= x - (w-1)//2 <= width - w):
+                raise ValueError(f'{name} has a stroke outside the plate')
+        direction = 1 if points[-1][2] > points[0][2] else -1
+        for (t0, x0, y0, w0), (t1, x1, y1, w1) in zip(points, points[1:]):
+            if t1 <= t0 or (y1-y0)*direction <= 0:
+                raise ValueError(f'{name} needs increasing time and strictly rising or falling y')
+            for y in range(y0, y1 + direction, direction):
+                u = (y-y0) / (y1-y0)
+                w = math.floor(w0 + u*(w1-w0) + .5)
+                left = math.floor(x0 + u*(x1-x0) - (w-1)/2 + .5)
+                if left < 0 or left + w > width:
+                    raise ValueError(f'{name} has a stroke outside the plate')
+                step = (t0 + u*(t1-t0)) % colors
+                for x in range(left, left+w):
+                    phase[x, y] = step
+    # A v1 cycle assigns palette entries by index modulo colour count. Rank
+    # the phases into balanced groups, approximating unevenly populated steps.
+    pixels = sorted(phase, key=lambda p: (phase[p], p[1], p[0]))
+    slots = sorted(range(len(pixels)), key=lambda k: k % colors)
+    path = [None] * len(pixels)
+    for index, pixel in zip(slots, pixels):
+        path[index] = list(pixel)
+    return path
+
+
+def trace(directory):
+    """Compile the editable strokes.json to an ordinary v1 scene."""
+    with (directory / 'strokes.json').open(encoding='utf-8') as stream:
+        spec = json.load(stream, object_pairs_hook=pixel_catalogue._unique)
+    pending = []
+    if isinstance(spec, dict) and isinstance(spec.get('layers'), list):
+        for layer in spec['layers']:
+            if isinstance(layer, dict) and 'strokes' in layer:
+                if layer.get('kind') != 'cycle' or 'path' in layer:
+                    raise ValueError('strokes replace path on cycle layers only')
+                pending.append((layer, layer.pop('strokes')))
+                layer['path'] = [[0, 0], [1, 0]]  # validate dimensions and palettes before rasterising
+    pixel_catalogue.validate(spec, directory.name)
+    for layer, strokes in pending:
+        layer['path'] = stroke_path(strokes, spec['size'], len(layer['colors']), layer['id'])
+    pixel_catalogue.validate(spec, directory.name)
+    return spec
+
+
+def manifest_text(spec):
+    """Keep long lists of coordinates compact and group them by layer."""
+    def compact(value):
+        return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+    fields = [f'  "{key}": {compact(value)}' for key, value in spec.items() if key != 'layers']
+    layers = ',\n'.join('    ' + compact(layer) for layer in spec['layers'])
+    fields.append('  "layers": [\n' + layers + '\n  ]')
+    return '{\n' + ',\n'.join(fields) + '\n}\n'
+
+
 def export(scene, path, scale, snow):
     width, height = scene.width * scale, scene.height * scale
     if width % 2 or height % 2:
@@ -83,6 +152,10 @@ def main():
     starter.add_argument('plate', type=Path)
     starter.add_argument('--title', required=True)
     starter.add_argument('--description', required=True)
+    tracer = command('trace', 'compile strokes.json to a new v1 scene manifest')
+    target = tracer.add_mutually_exclusive_group(required=True)
+    target.add_argument('output', type=Path, nargs='?', help='new .json file')
+    target.add_argument('--check', action='store_true', help='check scene.json against strokes.json')
     inspect = command('check', 'validate the scene and count mask pixels')
     inspect.add_argument('--at', type=int, nargs=2, metavar=('X', 'Y'))
     command('masks', 'write one binary PNG per mask').add_argument('output', type=Path)
@@ -95,7 +168,13 @@ def main():
         child.add_argument('--no-snow', action='store_true')
     args = parser.parse_args()
     try:
-        if args.command != 'new':
+        if args.command == 'trace':
+            spec = trace(args.directory)
+            if args.check:
+                if spec != pixel_catalogue.read(args.directory):
+                    raise ValueError('scene.json differs from strokes.json, trace the scene again')
+                return
+        elif args.command != 'new':
             scene = pixel_scene.load(args.directory)
             if args.command == 'check':
                 return check(scene, args.at)
@@ -107,6 +186,10 @@ def main():
             path = Path(temp) / out.name
             if args.command == 'new':
                 new(path, args.plate, args.title, args.description)
+            elif args.command == 'trace':
+                if path.suffix.lower() != '.json':
+                    raise ValueError('choose a .json output')
+                path.write_text(manifest_text(spec), encoding='utf-8')
             elif args.command == 'masks':
                 path.mkdir()
                 for n, (name, mask) in enumerate(scene.masks().items(), 1):
@@ -123,7 +206,7 @@ def main():
                     raise ValueError('choose a .mp4 output')
                 export(scene, path, args.scale, not args.no_snow)
             path.rename(out)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, OverflowError) as error:
         parser.error(str(error))
 
 

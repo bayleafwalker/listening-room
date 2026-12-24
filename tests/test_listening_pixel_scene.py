@@ -1,4 +1,4 @@
-"""Finite paths, reproducible sampling and the shipped painting's boundaries."""
+"""Finite paths, reproducible sampling and the shipped paintings' boundaries."""
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -154,6 +154,66 @@ class Harbour(unittest.TestCase):
                                       path=[[0, 0], [1, 1]], colors=[[0]*3, [255]*3], opacity=0))
         another = pixel_scene.Scene(spec, scene.indices, scene.palette)
         self.assertTrue(another.rgba(23) == snow.rgba(23))
+
+
+class ForestPool(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = pixel_scene.load(catalogue.ROOT / 'kipinakoski')
+
+    def frame(self, tick):
+        return np.frombuffer(self.scene.rgba(tick), np.uint8).reshape(self.scene.height, self.scene.width, 4)
+
+    def test_v1_painting_needs_only_the_shipped_pair(self):
+        directory = catalogue.ROOT / 'kipinakoski'
+        self.assertEqual(self.scene.spec['schema'], 'listening-room.pixel-scene/v1')
+        self.assertEqual({layer['kind'] for layer in self.scene.spec['layers']}, {'cycle', 'light', 'ripple'})
+        self.assertEqual(self.scene.frame_at(23999), 575)
+        self.assertEqual(self.scene.frame_at(24000), 0)
+        with tempfile.TemporaryDirectory() as temp:
+            pack = Path(temp) / directory.name
+            pack.mkdir()
+            for item in ('scene.json', 'plate.png'):
+                (pack / item).write_bytes((directory / item).read_bytes())
+            another = pixel_scene.load(pack)
+            for t in (0, 91, 575):
+                self.assertTrue(self.scene.rgba(t) == another.rgba(t + another.frames))
+
+    def test_water_descends_while_flames_and_sparks_rise(self):
+        # Remove the fixed painting, then follow the moving highlights from one
+        # frame to the next. Test the final composite on both sides of the wrap.
+        boxes = [('fall', 552, 240, 610, 407, 1, 10),
+                 ('flame', 1234, 437, 1324, 519, 1, -3),
+                 ('sparks', 1260, 310, 1363, 392, 0, -2)]
+        traces = {name: [] for name, *_ in boxes}
+        for tick in range(-16, 16):
+            image = self.frame(tick)
+            for name, x0, y0, x1, y1, channel, _ in boxes:
+                traces[name].append(image[y0:y1, x0:x1, channel].copy())
+        for name, *_, shift in boxes:
+            with self.subTest(name=name):
+                a = np.array(traces[name], dtype=np.float32)
+                a -= a.mean(axis=0)
+                offset = abs(shift)
+                down = (a[:-1, :-offset] * a[1:, offset:]).mean()
+                up = (a[:-1, offset:] * a[1:, :-offset]).mean()
+                expected, reversed_ = (down, up) if shift > 0 else (up, down)
+                self.assertGreater(expected, 0)
+                self.assertGreater(expected, reversed_ * 1.1)
+
+    def test_the_kettle_and_flame_share_the_hearth_without_lighting_the_sky(self):
+        scene = self.scene
+        pulse = scene.signals['hearth']
+        bright, dim = self.frame(int(pulse.argmax())), self.frame(int(pulse.argmin()))
+        for x, y in ((1418, 534), (1073, 659), (1286, 499)):
+            self.assertGreater(int(bright[y, x, 1]), int(dim[y, x, 1]) + 8)
+        base = scene.base.view(np.uint8).reshape(bright.shape)
+        moving = np.logical_or.reduce(list(scene.masks().values()))
+        for x, y in ((1068, 189), (887, 200), (1575, 442), (304, 332)):
+            self.assertFalse(moving[y, x])
+        self.assertTrue(np.array_equal(bright[~moving], base[~moving]))
+        self.assertTrue(np.array_equal(dim[~moving], base[~moving]))
+        self.assertTrue(np.any(bright[480:560, 530:699] != dim[480:560, 530:699]))
 
 
 if __name__ == '__main__':
