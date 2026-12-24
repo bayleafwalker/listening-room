@@ -112,12 +112,14 @@ The [scene plan](listening-room-scene-time.md) retains the prerequisites.
 T01–04, the T07 automated pilot and the T08 automated comparison are complete.
 T08 P3 research also completed the [frozen live replay](../../experiments/lr_t08/results/jev-live/v1/README.md)
 after the automated comparison. All 60 answers scored offline with paired
-controls. Revert its evidence PR without spending again. All work below
-remains open. Evidence paths are proposed under experiments/.
+controls. Revert its evidence PR without spending again. The [T08 P3 phase and abstention study](../../experiments/lr_t08/phase/README.md)
+is complete. Research compared rows, trained and graph scores, adjacent and
+multiscale links on 144 native loops. Both localisers restored 24/72 faults
+and abstained on 36/72 legal loops. No promotion. Revert the phase PR to
+remove the study. All work below remains open. Evidence paths are proposed under experiments/.
 
 | Work and owner | After | Acceptance | Evidence | Rollback |
 |---|---|---|---|---|
-| T08 P3 phase and abstention · research | T08 comparison | The critic missed 16/31 fractures. Row diagnostics found 24/24 large and 0/24 small breaks. Compare rows, multiscale phase graph and trained scores on unseen families with curves, crossings, occlusions, 0.125-turn slips, legitimate drift and intentional pulses. Report localisation, false alarms, abstention and clean damage | lr_t08/phase | Drop new probes and retain frozen trial |
 | T07 P2 human cost · authoring | T07 pilot and correction capture | Randomise method-blind sessions on fresh paintings, natural references and real rejected proposals. Separate preview votes from edits. Group by painting and family. Record active and idle time, retries, rejection, accepted output, actual charges and time to acceptance | lr_t07/human | Disable capture and restore original proposals |
 | T08 P3 advisory trial · editor | Phase and human cost | Compare rules alone with local advice and only justified graph or Jev alternatives. Show suspect region, explanation, reversible patch and abstention. Bound retries and stop on regression or no gain. Require lower held-out correction effort and zero protected writes | lr_t08/editor | Manual undo and rules only |
 | T05 P2 registration · art | T02 | Check cold hearth backing for Kipinäkoski and shoreline or ice for Talvisatama. Validate exposed pixels and occlusion, reject shifted art and prove atomic restoration | lr_t05/registration | Restore prior pack atomically |

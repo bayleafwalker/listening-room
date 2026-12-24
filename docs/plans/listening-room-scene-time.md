@@ -291,6 +291,13 @@ and artist-recorded correction effort. Compare deterministic review with
 and without model advice, include rejections and require zero protected
 writes. The [separate live replay](../../experiments/lr_t08/results/jev-live/v1/README.md) scored 48/60 after audit and never voluntarily passed. Keep rules as the baseline.
 
+The [phase transfer study](../../experiments/lr_t08/phase/README.md)
+restored 24 of 72 faults on disposable copies with no clean damage.
+Adjacent and multiscale detectors both abstained on all crossings and
+occlusions. The trained critic flagged all intentional pulses. Keep
+manual review and test visibility and pulse intent on new artist material
+before considering advice. The timed human gate remains open.
+
 ### Predicting time as a sequence
 
 The research unit is a candidate history conditioned on the scene graph,
