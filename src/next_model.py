@@ -25,7 +25,7 @@ def accent(value):
 # ---- what changed between two snapshots (partial rebuilds) -----------------------------------
 
 # Keys the playing-room surfaces (Now, the Mix, the mini player, Listen's bar) never read.
-NOW_IGNORES = frozenset({'stations', 'station_recent', 'station_learned', 'recent', 'config_generation',
+NOW_IGNORES = frozenset({'stations', 'online_stations', 'station_recent', 'station_learned', 'recent', 'config_generation',
                          'minute', 'last_entered_at', 'living_light', 'arrival'})
 
 

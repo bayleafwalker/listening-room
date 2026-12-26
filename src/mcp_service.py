@@ -252,6 +252,21 @@ class Links:
             if self.by_session.get(link.session) is link:
                 del self.by_session[link.session]
 
+    def tell(self):
+        """Hint every linked desktop that the saved stations changed; it asks for them itself. Off the caller's
+        thread, because a desktop that stopped reading can hold a write."""
+        with self.lock:
+            links = list(self.by_session.values())
+
+        def send():
+            for link in links:
+                try:
+                    link.send(protocol.TEXT, json.dumps({'type': 'stations'}))
+                except OSError:
+                    pass
+        if links:
+            threading.Thread(target=send, name='stations-hint', daemon=True).start()
+
     def get(self, session):
         """The live link of `session`, or None. A link whose desktop token was revoked is closed here."""
         with self.lock:
@@ -513,7 +528,9 @@ def session_status(context, arguments):
 
 def create_station(context, arguments):
     station = context.store.create_station(_text(arguments, 'name'), arguments.get('sources'),
-                                           arguments.get('presenter'), arguments.get('end_policy'))
+                                           arguments.get('presenter'), arguments.get('end_policy'),
+                                           maker=context.entry.get('resource') or context.entry.get('name'))
+    context.links.tell()
     return context.store.describe_station(station)
 
 
@@ -531,12 +548,14 @@ def update_station(context, arguments):
     station = context.store.update_station(_text(arguments, 'id', limit=100), _text(arguments, 'name', required=False),
                                            arguments.get('sources'), arguments.get('presenter'),
                                            arguments.get('end_policy'))
+    context.links.tell()
     return context.store.describe_station(station)
 
 
 def delete_station(context, arguments):
     identity = _text(arguments, 'id', limit=100)
     context.store.delete_station(identity)
+    context.links.tell()
     return {'deleted': identity}
 
 
@@ -588,7 +607,8 @@ TOOLS = {tool.name: tool for tool in (
          'twitch-channel with a url. Several tracks, albums and videos play one after another, in the order given. '
          'Each source reports '
          'may_leave (only library sources may reach a stream others hear). Optional presenter and end_policy. '
-         'Plays nothing.',
+         'Plays nothing. It appears by itself in the listener\'s Listening Room app, under Your stations: tell them '
+         'that, rather than sending them to the play_here link.',
          {'name': {'type': 'string'}, 'sources': {'type': 'array', 'items': {'type': 'object'}}, **STATION_OPTIONS},
          ('name', 'sources'), create_station),
     Tool('create_room', 'compose', 'Save a new room from a built-in room (room_id from list_rooms), optionally with '
@@ -955,6 +975,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             entry = self.gate('desktop')
             if entry is not None:
                 self.play_here(query)
+        elif path == '/desktop/stations':
+            if self.gate('desktop') is not None:
+                self.online_stations()
         elif path == '/desktop/handoff':
             entry = self.gate('desktop')
             if entry is not None:
@@ -1004,6 +1027,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.arrived()
                 self.unpair(entry)
             return
+        if self.command == 'DELETE' and self.path.split('?', 1)[0].startswith('/desktop/stations/'):
+            if self.gate('desktop') is not None:
+                self.delete_online(self.path.split('?', 1)[0][len('/desktop/stations/'):])
+            return
         if self.command == 'DELETE' and self.path.split('?', 1)[0] == '/desktop/handoff':
             entry = self.gate('desktop')
             if entry is not None and (self.headers.get('Content-Length') or '0').strip() != '0':
@@ -1017,6 +1044,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.refuse(405, 'this service keeps no MCP sessions', [('Allow', 'POST')])
 
     do_PATCH = do_DELETE
+
+    # ------------------------------------------------------------------------------------- the saved stations
+
+    def online_stations(self):
+        try:
+            rows = self.server.store.stations_index()
+        except StoreError:
+            log.error('the state directory is unreadable')
+            return self.reply(500, {'error': 'the service cannot read its state'})
+        self.reply(200, {'stations': rows})
+
+    def delete_online(self, identity):
+        """The listener's own desktop removes a saved station, for every desktop."""
+        if (self.headers.get('Content-Length') or '0').strip() != '0':
+            return self.refuse(400, 'DELETE /desktop/stations/ID takes no body')      # and closes: nothing is left unread
+        self.arrived()
+        if not mcp_store.ITEM_ID.fullmatch(identity) or not identity.startswith('svc-station-'):
+            return self.reply(404, {'error': 'no such station'})
+        try:
+            if self.server.store.station(identity) is None:
+                return self.reply(404, {'error': 'no such station'})
+            self.server.store.delete_station(identity)
+        except StoreError:
+            log.error('station %s could not be deleted', identity)
+            return self.reply(500, {'error': 'the service could not delete the station'})
+        self.server.links.tell()
+        self.reply(200, {'deleted': identity})
 
     # ------------------------------------------------------------------------------------- pairing a desktop
 
@@ -1512,7 +1566,7 @@ class PublicHandler(Handler):
             log.info('%s: subject %r is not enrolled on %s', self.seen, subject, resource.name)
             self.refuse(403, 'this account is not enrolled for this resource')
             return None
-        return {'name': identity.get('name'), 'targets': identity.get('targets') or [],
+        return {'name': identity.get('name'), 'resource': resource.name, 'targets': identity.get('targets') or [],
                 'grants': [grant for grant in identity.get('grants') or [] if grant in resource.grants]}
 
 

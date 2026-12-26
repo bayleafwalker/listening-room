@@ -30,6 +30,13 @@ All notable changes are recorded here. The format follows
 - Log lines show unprintable characters escaped.
 
 ### Added
+- Stations an assistant makes over MCP appear in the app by themselves, under Your stations, marked "From Claude" and
+  "New", and a toast offers to open one. They stay on the service: the app keeps a copy to look at while the service
+  cannot be reached, "Keep a copy" makes a station of your own, and Delete removes one online for every computer.
+- A station that plays in order shows its tracks: what plays, played or was skipped, and a button to play from any of
+  them. Its page also has Pause and Next while it is on.
+- The service answers `GET /desktop/stations` and `DELETE /desktop/stations/ID` to a paired desktop, and tells it when
+  its stations change. A chat still cannot play, change or delete anything.
 - Hosted ambience authoring can plan focused trials for explicitly selected
   catalogue beds, with bounded long and short variant counts and durations.
 - Stations that play in order. Library tracks, albums, playlists and YouTube videos play one after another as given;

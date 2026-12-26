@@ -28,6 +28,7 @@ import living_light
 import mpv_ipc
 import pixel_catalogue
 import room_catalogue
+import online_stations
 import station_engine
 import metadata_store
 import play_history
@@ -701,6 +702,7 @@ class Controller:
         self.lighting_timer = None
         self.lighting_generation = 0
         self.auto_advance_pending = False
+        self.heard_sources = []   # the sources a station that plays in order has played in this run, the current one last
         self.skipped = []         # tracks the running station passed over: [{'name', 'reason'}]
         self.eof_attempted = None
         self.reconnect_attempted = False
@@ -1231,6 +1233,36 @@ class Controller:
                 continue
         return result
 
+    def online(self):
+        """The stations the service keeps, as the desktop link last copied them (online_stations); None before that."""
+        return self._cached_file(online_stations.FILE, lambda: online_stations.load(self.directory))
+
+    def _online_view(self):
+        online = self.online()
+        if online is None:
+            return None
+        seen = self._cached_file(online_stations.SEEN, lambda: hub.load_json(self.directory / online_stations.SEEN, []))
+        local = {station['id'] for station in self._cached_file('stations.json', self.stations)}
+        view = online_stations.index(online, set(x for x in seen if isinstance(x, str)) if isinstance(seen, list) else set())
+        view['items'] = [item for item in view['items'] if item['id'] not in local]
+        return view
+
+    def _find_station(self, identity):
+        """A saved station, this desktop's own or one the service keeps, or None."""
+        return next((s for s in self.stations() if s['id'] == identity), None) or next(
+            (_copy(entry['station']) for entry in (self.online() or {}).get('stations') or []
+             if entry['station']['id'] == identity), None)
+
+    def _online_seen(self, identity):
+        """An online station was opened or played: it is no longer New. Ids the service no longer lists are let go."""
+        ids = [entry['station']['id'] for entry in (self.online() or {}).get('stations') or []]
+        if identity not in ids:
+            return
+        seen = hub.load_json(self.directory / online_stations.SEEN, [])
+        seen = seen if isinstance(seen, list) else []
+        if identity not in seen:
+            hub.save_json(self.directory / online_stations.SEEN, [x for x in seen if x in ids] + [identity])
+
     def variants(self):
         values = hub.load_json(self.directory / 'room-variants.json', [])
         return [v for v in values if isinstance(v, dict) and isinstance(v.get('id'), str)
@@ -1308,6 +1340,7 @@ class Controller:
                           'levels': {name: self._level_of(name, (self.live.get(name) or {}).get('volume'))
                                      for name in ('music', 'atmosphere')},
                           'stations': self._cached_file('stations.json', self.stations),
+                          'online_stations': self._online_view(),
                           'station_recent': self.station_history,
                           'station_learned': {key: bool(value.get('liked_artists') or value.get('disliked'))
                                               for key, value in self.station_memory.items() if isinstance(value, dict)},
@@ -1319,6 +1352,8 @@ class Controller:
                                        'current': (self.active or {}).get('music', {}).get('reference'),
                                        'explanation': self.program.explain(self.program.recent[-1]) if self.program.recent else [],
                                        'hold': self.program.hold, 'skipped': self.skipped,
+                                       'current_index': self.program.source_of((self.active or {}).get('music', {}).get('reference')),
+                                       'heard': self.heard_sources,
                                        'can_next': self.program.can_next(),
                                        'can_previous': False} if self.program else
                                       ({'definition': self.active['music']['station'], 'upcoming': [],
@@ -1481,7 +1516,7 @@ class Controller:
         for key in ('music', 'atmosphere', 'picture'):
             if key in args:
                 if key == 'music' and 'station' not in args[key]:
-                    for field in ('station', 'station_source_index', '_station_continuation', '_station_replay', '_station_reconnect'):
+                    for field in ('station', 'station_source_index', '_station_continuation', '_station_replay', '_station_reconnect', '_station_from'):
                         recipe.setdefault('music', {}).pop(field, None)
                 if key == 'music' and (args[key].get('source_id') != recipe.get('music', {}).get('source_id')
                                        or ('reference' in args[key] and args[key]['reference'] != recipe.get('music', {}).get('reference'))
@@ -1642,8 +1677,9 @@ class Controller:
         replay = music.pop('_station_replay', None)
         if replay is not None:
             return station_engine.Program(dict(station, end_policy='stop'), replay, trusted_resolver=self._metadata_cached)
-        items = []
-        for source in station['sources']:
+        start = music.pop('_station_from', None)
+        items, origins = [], []
+        for index, source in enumerate(station['sources']):
             item = station_engine.track(source)
             if item.get('provider') == 'jellyfin' and item.get('type') != 'Audio':
                 import online_services
@@ -1655,8 +1691,11 @@ class Controller:
                     items.append(item)      # it is passed over, and named, when its turn comes
             else:
                 items.append(item)
+            origins += [index] * (len(items) - len(origins))
         program = station_engine.Program(station, items, trusted_resolver=self._metadata_cached)
-        program.start_at(music.get('reference'))
+        program.follow_sources(origins, start)
+        if start is None:
+            program.start_at(music.get('reference'))
         return program
 
     def _enter(self, recipe, source, generation, cancel, program_next=None, chime=False, starter=None):
@@ -1829,7 +1868,8 @@ class Controller:
                     if ordered and valid() and index < own and len(skipped) < MAX_SKIPS:
                         missing = attempt.get('reference') or {}
                         ordered.not_aired(missing)
-                        skipped.append({'name': missing.get('name') or 'A track', 'reason': str(error)})
+                        skipped.append({'name': missing.get('name') or 'A track', 'reason': str(error),
+                                        'index': ordered.source_of(missing)})
                         item = ordered.next()
                         if item:
                             attempts.insert(own, self._source({'music': dict(recipe['music'], reference=item)}))
@@ -1899,7 +1939,11 @@ class Controller:
                 self.active = recipe
                 self.entry = {'id': generation, 'name': recipe['name'], 'state': 'started'}
                 if not continuation:
-                    self.skipped = []
+                    self.skipped, self.heard_sources = [], []
+                if new_program or program_next:
+                    source_now = (new_program or program_next).source_of(recipe['music'].get('reference'))
+                    if source_now is not None:
+                        self.heard_sources = [x for x in self.heard_sources if x != source_now] + [source_now]
                 self.skipped = (self.skipped + skipped)[-station_engine.MAX_RECENT:]
                 if station and new_program:
                     self.program = new_program
@@ -3502,6 +3546,16 @@ class Controller:
         with self.lock:
             return {'stations': self.stations()}
 
+    @action('station.get', args={'id': 'text'})
+    def _act_station_get(self, args):
+        """One whole station, for its page. Opening a station the service keeps also ends its New mark."""
+        with self.lock:
+            station = self._find_station(args.get('id'))
+            if station is None:
+                raise SessionError('Station not found')
+            self._online_seen(station['id'])
+            return {'station': station}
+
     @action('station.recent')
     def _act_station_recent(self, args):
         with self.lock:
@@ -3527,6 +3581,9 @@ class Controller:
             else:
                 value = args.get('station')
             station = station_engine.normalize(value)
+            if not existing and online_stations.is_online(station['id']) and not any(
+                    s['id'] == station['id'] for s in self.stations()) and self._find_station(station['id']):
+                raise SessionError('This station is kept online; keep a copy to change it here')
             if (self.active and self.active.get('music', {}).get('station', {}).get('id') == station['id']
                     and station['preferences'].get('speech') == 'Strict instrumental'):
                 raise SessionError('Strict instrumental cannot be enabled while an unverified source is playing; stop it first')
@@ -3737,7 +3794,7 @@ class Controller:
     def _start_station(self, args, replay):
         with self.lock:
             history = next((s for s in self.station_history if s['id'] == args.get('id')), None) if replay else None
-            station = history['station'] if history else next((s for s in self.stations() if s['id'] == args.get('id')), None)
+            station = history['station'] if history else self._find_station(args.get('id')) if args.get('id') else None
             if not station and not replay and not args.get('id') and isinstance(args.get('station'), dict):
                 # An unsaved run (STS decision 4): it plays like a station and enters Your stations only when saved.
                 try:
@@ -3755,13 +3812,20 @@ class Controller:
             source_index = (history.get('source_index', 0) if history else (previous_index + 1) % len(station['sources']))
             if not isinstance(source_index, int) or not 0 <= source_index < len(station['sources']):
                 source_index = 0
+            start = args.get('index')
+            if start is not None and (replay or not station_engine.in_order(station) or not isinstance(start, int)
+                                      or isinstance(start, bool) or not 0 <= start < len(station['sources'])):
+                raise SessionError('That track is not in this station')
             if station_engine.in_order(station):
-                source_index = 0
+                source_index = start or 0
             source = _copy(station['sources'][source_index])
             if history:
                 source = {'reference': _copy(history['tracks'][0])}
             source['station'] = station
             source['station_source_index'] = source_index
+            if start is not None:
+                source['_station_from'] = start
+            self._online_seen(station['id'])
             if history:
                 source['_station_replay'] = _copy(history['tracks'])
             source['source_id'] = source.get('source_id') or source.get('id') or 'library'
