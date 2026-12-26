@@ -380,6 +380,9 @@ def list_rooms(context, arguments):
                          if mcp_store.room_catalogue.offered_now(r)]}      # XMAS: seasonal rooms only in season
 
 
+LIBRARY_ROWS = 30
+
+
 def search_library(context, arguments):
     query = _text(arguments, 'query', limit=200)
     base, token, user = (os.environ.get(key, '').strip() for key in ('JELLYFIN_URL', 'JELLYFIN_TOKEN', 'JELLYFIN_USER_ID'))
@@ -387,21 +390,43 @@ def search_library(context, arguments):
         raise ToolError('the library is not configured on the service (JELLYFIN_URL, JELLYFIN_TOKEN, JELLYFIN_USER_ID)')
     import http_fetch
     import online_services
-    params = {'UserId': user, 'SearchTerm': query, 'IncludeItemTypes': 'MusicAlbum,Playlist,Audio',
-              'Recursive': 'true', 'Limit': 30, 'Fields': 'Genres,RunTimeTicks', 'EnableTotalRecordCount': 'false'}
-    request = urllib.request.Request(base.rstrip('/') + '/Items?' + urllib.parse.urlencode(params),
-                                     headers=dict(station_stream.jellyfin_headers(token), Accept='application/json'))
-    try:
-        data = http_fetch.fetch_json(request, 8, 4 * 1024 * 1024, direct=True)
-        rows = data['Items']
+
+    def ask(path, **params):
+        params = dict({'UserId': user, 'Limit': LIBRARY_ROWS, 'EnableTotalRecordCount': 'false'}, **params)
+        request = urllib.request.Request(base.rstrip('/') + path + '?' + urllib.parse.urlencode(params),
+                                         headers=dict(station_stream.jellyfin_headers(token), Accept='application/json'))
+        rows = http_fetch.fetch_json(request, 8, 4 * 1024 * 1024, direct=True)['Items']
         if not isinstance(rows, list):
             raise ValueError
+        return [row for row in rows[:LIBRARY_ROWS] if isinstance(row, dict)]
+
+    listing = {'Recursive': 'true', 'Fields': 'Genres,RunTimeTicks'}
+    try:
+        titled = ask('/Items', SearchTerm=query, IncludeItemTypes='MusicAlbum,Playlist,Audio', **listing)
     except (OSError, ValueError, KeyError, TypeError):
         raise ToolError('the library cannot be reached; try again later') from None
-    items = []
-    for row in rows[:30]:
+    # Jellyfin's SearchTerm matches titles only: an artist is looked up by name, then their music by the artist's id.
+    performed, exact = [], False
+    try:
+        artists = [row for row in ask('/Artists', SearchTerm=query)
+                   if row.get('Type') == 'MusicArtist' and isinstance(row.get('Id'), str)]
+        named = [row for row in artists if str(row.get('Name') or '').casefold() == query.casefold()]
+        exact = bool(named)
+        if artists:
+            performed = ask('/Items', ArtistIds=','.join(row['Id'] for row in (named or artists)[:5]),
+                            IncludeItemTypes='MusicAlbum,Audio', **listing)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass        # the title matches stand on their own
+    # Neither list crowds the other out; an artist of exactly this name comes first.
+    half = LIBRARY_ROWS // 2
+    first, second = (performed, titled) if exact else (titled, performed)
+    rows = first[:max(half, LIBRARY_ROWS - len(second))] + second
+    items, seen = [], set()
+    for row in rows:
         reference = online_services._jf_item(row)
-        if reference and reference['type'] in ('MusicAlbum', 'Playlist', 'Audio'):
+        if (reference and reference['type'] in ('MusicAlbum', 'Playlist', 'Audio') and reference['id'] not in seen
+                and len(items) < LIBRARY_ROWS):
+            seen.add(reference['id'])
             short = {key: reference[key] for key in ('provider', 'id', 'type', 'name', 'artist', 'album')
                      if reference.get(key)}
             items.append(dict(short, duration=reference.get('duration'),
@@ -551,8 +576,8 @@ TOOLS = {tool.name: tool for tool in (
          {}, (), list_stations),
     Tool('list_rooms', 'read', 'The rooms composed on the service, and the built-in rooms a room can start from.',
          {}, (), list_rooms),
-    Tool('search_library', 'read', 'Search the music library (Jellyfin) for albums, playlists and tracks. Each item '
-         'carries a ready station source.', {'query': {'type': 'string'}}, ('query',), search_library),
+    Tool('search_library', 'read', 'Search the music library (Jellyfin) for albums, playlists and tracks, by title or '
+         'by artist name (one or the other, not both together). Each item carries a ready station source.', {'query': {'type': 'string'}}, ('query',), search_library),
     Tool('session_status', 'read', 'Whether a desktop session is connected and what it plays. For a station:<id> '
          'target: whether its stream is on air, the track and position its listeners hear, how many listen, the '
          'stream paths, the sources it skipped and why, and the measured offset between its two variants (the same '
