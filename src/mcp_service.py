@@ -105,6 +105,8 @@ PRIVATE_TOOLS = ('list_history', 'list_taste')
 # Format characters that reorder the text around them (embeddings, overrides, isolates). The plain marks LRM, RLM
 # and ALM, and the joiners ordinary scripts and emoji need, are kept.
 BIDI_CONTROLS = frozenset(map(chr, (*range(0x202A, 0x202F), *range(0x2066, 0x206A))))
+# Tag characters (U+E0000 to U+E007F) are invisible and can spell out hidden text. Only a few flag emoji use them.
+TAG_CHARACTERS = frozenset(map(chr, range(0xE0000, 0xE0080)))
 DESKTOP_TIMEOUT = 8           # a connected desktop that does not answer is unavailable after this (plan: 10 s)
 HELLO_TIMEOUT = 10
 STATUS_KEYS = ('available', 'room', 'room_id', 'playing', 'music', 'atmosphere', 'title', 'station')
@@ -129,11 +131,11 @@ class InvalidRequest(ValueError):
 
 def plain(value):
     """`value` as a tool answers it: every string in it without control characters (a line break or tab becomes a
-    space), bidirectional overrides or lone surrogates. Names and titles are written by others; stored data is not
-    changed."""
+    space), bidirectional overrides, invisible tag characters or lone surrogates. Names and titles are written by
+    others; stored data is not changed."""
     if isinstance(value, str):
         return ''.join(' ' if unicodedata.category(c) in ('Cc', 'Zl', 'Zp') else c for c in value
-                       if c not in BIDI_CONTROLS and unicodedata.category(c) != 'Cs')
+                       if c not in BIDI_CONTROLS and c not in TAG_CHARACTERS and unicodedata.category(c) != 'Cs')
     if isinstance(value, dict):
         return {key: plain(item) for key, item in value.items()}
     if isinstance(value, list):

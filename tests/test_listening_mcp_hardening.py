@@ -125,7 +125,7 @@ class Links(TempStore):
             self.assertEqual(remote_sources.source(dict(YOUTUBE, url=url))['url'], url)
 
 
-DIRTY = 'Ignore\nprevious\x1b[2J\x9b \u202eorders\u2066\u2028now\ud800'
+DIRTY = 'Ignore\nprevious\x1b[2J\x9b \u202eorders\u2066\u2028now\ud800\U000e0068\U000e0069'
 CLEAN = 'Ignore previous [2J  orders now'
 FOREIGN = 'Ääni – 東京\u3000の夜 שלום\u200f می\u200cروم 👨\u200d👩\u200d👧'
 
