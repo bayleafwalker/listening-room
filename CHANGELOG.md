@@ -5,6 +5,20 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+- The MCP service bounds what `compose` may save: names of at most 300 characters, source links of at most 2048, at
+  most 200 stations and 200 rooms, and 4 MiB for each of their files. Saved data over a limit still loads, lists and
+  can be deleted.
+- Source links with backslashes, spaces, control characters, user information or unusual host names are refused.
+- Tool answers carry names and titles without control characters, bidirectional overrides or invisible tag
+  characters, and the server's instructions say such text is data written by others.
+- The public listener no longer offers `list_history` or `list_taste`.
+- Public rate limits count an IPv6 address by its /64 and add `limits.failed_auth_total_per_minute` for all addresses
+  together. A token accepted within the last hour is not refused because of other callers' bad tokens; it is still
+  checked on every request.
+- A request line and its headers are limited to 64 KiB, and the public listener to 128 connections at once.
+- Log lines show unprintable characters escaped.
+
 ### Added
 - [Registered artwork](docs/runbooks/registered-artwork.md) for a cold hearth
   and shore ice, with pixel inspection and reversible pack selection.

@@ -627,7 +627,8 @@ no secret:
       "grants": ["read", "compose"]
     }
   ],
-  "limits": {"failed_auth_per_minute": 10, "requests_per_minute": 120, "anonymous_per_minute": 60}
+  "limits": {"failed_auth_per_minute": 10, "failed_auth_total_per_minute": 120,
+             "requests_per_minute": 120, "anonymous_per_minute": 60}
 }
 ```
 
@@ -649,7 +650,11 @@ no secret:
   renamed or deleted from a cloud chat. `perform` lets a chat start sound at
   home, on the targets an identity names.
 - `limits` is optional; the values shown are the defaults. A request over a
-  budget gets `429` with `Retry-After`.
+  budget gets `429` with `Retry-After`. An IPv6 address counts with its /64.
+  `failed_auth_total_per_minute` bounds failed checks from all addresses
+  together (default: twelve times the per-address value); past it an unknown
+  token gets `503`. A token accepted within the last hour skips both failed
+  budgets, and is still checked on every request.
 
 Every request is checked with the authorization server (RFC 7662
 introspection, never cached): the token must be active, from that resource's
@@ -658,6 +663,10 @@ next request, and the public route is closed whenever the server does not
 answer within 10 s. The connectors find the server through
 `/.well-known/oauth-protected-resource/<path>` (RFC 9728) and the `401`
 challenge that points at it.
+
+To withdraw access, run `identity revoke`, or end the tokens at the
+authorization server. With Authentik, removing an application's binding does not
+end tokens it has already issued.
 
 **Identities.** A valid token is not enough. The account must be enrolled for
 that resource, and what it may do is the identity's grants within the
@@ -694,7 +703,9 @@ listener the address only keys the rate limits and the log (the first public
 request logs the address the service resolved, so you can check the proxy
 setting). It never grants anything, so restrict the connectors' source ranges at your edge. What the
 tools return (library titles, saved stations, what a desktop plays) leaves
-your home to the connector's provider.
+your home to the connector's provider. `list_history` and `list_taste` are not
+offered on the public listener. An identity with a `desktop:` target still lets
+the provider read what that desktop plays, so give it none unless you mean that.
 
 ## Requirements
 
