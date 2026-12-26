@@ -239,7 +239,7 @@ class Runs(unittest.TestCase):
         import next_listen
 
         class Page:
-            saved_stations = staticmethod(lambda: [])
+            listed_stations = staticmethod(lambda: [])
             save_as_station = open_external = staticmethod(lambda *a: None)
         for identity, words in ((station_engine.run_identity(), 'not saved'), ('station-gone', 'station deleted')):
             row = {'id': 1, 'name': 'Evening', 'tracks': 0, 'station_id': identity, 'action': 'tune',
