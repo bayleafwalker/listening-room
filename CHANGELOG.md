@@ -35,6 +35,10 @@ All notable changes are recorded here. The format follows
 - Log lines show unprintable characters escaped.
 
 ### Added
+- [Hosted ambience authoring](docs/runbooks/hosted-ambience.md) plans a capped,
+  explicitly executed candidate batch for Stable Audio 3 and ElevenLabs SFX v3.
+  Raw artifacts retain provider receipts and remain pending listening review.
+  Local ambience comparison also reads MP3 files.
 - [Local ambience comparison](docs/runbooks/audio-review.md) measures candidate
   audio against an authored bed, with duration, loudness, per-channel loop
   seams and a pending listening review.
