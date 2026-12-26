@@ -5,14 +5,6 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
-### Added
-- Stations that play in order. Library tracks, albums, playlists and YouTube videos play one after another as given;
-  each is shown by its title and artist, and Next and "what's next" work.
-- A track that cannot be played is skipped and named. After five in a row the station stops and says why.
-- Add a link offers "Make a station" for a YouTube playlist: its videos, with their titles, in order.
-- The MCP service saves a station of several tracks to play in order, takes an `artist` with a video, and answers
-  `plays_in_order` and a `note` when some or all of a station plays only on the desktop.
-
 ### Changed
 - A saved MCP station of several tracks now plays all of them in order; the desktop played one of them per start.
   Update the desktop app before the MCP service: an older app refuses these stations.
@@ -35,6 +27,12 @@ All notable changes are recorded here. The format follows
 - Log lines show unprintable characters escaped.
 
 ### Added
+- Stations that play in order. Library tracks, albums, playlists and YouTube videos play one after another as given;
+  each is shown by its title and artist, and Next and "what's next" work.
+- A track that cannot be played is skipped and named. After five in a row the station stops and says why.
+- Add a link offers "Make a station" for a YouTube playlist: its videos, with their titles, in order.
+- The MCP service saves a station of several tracks to play in order, takes an `artist` with a video, and answers
+  `plays_in_order` and a `note` when some or all of a station plays only on the desktop.
 - [Hosted ambience authoring](docs/runbooks/hosted-ambience.md) plans a capped,
   explicitly executed candidate batch for Stable Audio 3 and ElevenLabs SFX v3.
   Raw artifacts retain provider receipts and remain pending listening review.
