@@ -16,6 +16,8 @@ import presenter
 
 MAX_QUEUE = 8
 MAX_RECENT = 40
+MAX_SOURCES = 20
+MAX_SEQUENCE = 200          # tracks a station that plays in order can name
 MAX_CONTINUATION = 400      # related music a station keeps in hand; the oldest unplayed goes first
 PREFERENCES = ('energy', 'familiarity', 'speech', 'stay_close')
 # Library items a station can start from: a track, an album or a playlist plays its own tracks (then related music);
@@ -32,6 +34,38 @@ def goes_on(station, reference):
     a collection station of a song, an album or a playlist (STS criterion 15)."""
     return ((station.get('generation') or {}).get('kind', 'collection') == 'collection'
             and isinstance(reference, dict) and reference.get('type') in CONTINUING_TYPES)
+# What a station that plays in order can hold: a track, or an album or a playlist, whose tracks keep their own order.
+SEQUENCE_TYPES = ('Audio', 'MusicAlbum', 'Playlist')
+VIDEO_ID = re.compile(r'[A-Za-z0-9_-]{11}')
+
+
+def in_order(station):
+    """Whether a station plays its sources one after another, in the order given."""
+    return ((station or {}).get('generation') or {}).get('kind') == 'sequence'
+
+
+def video_url(identity):
+    return 'https://www.youtube.com/watch?v=' + identity
+
+
+def track(source):
+    """The item a source of a station that plays in order stands for: its library reference, or a YouTube video as
+    a reference of its own ('provider': 'youtube'). None when it is neither (a stream or a channel has no end)."""
+    source = source if isinstance(source, dict) else {}
+    reference = source.get('reference')
+    if isinstance(reference, dict):
+        return copy.deepcopy(reference) if reference.get('type') in SEQUENCE_TYPES else None
+    try:
+        identity = hub.youtube_video_url(source.get('url'))[-11:]
+    except (hub.HubError, ValueError, TypeError, AttributeError):
+        return None
+    item = {'provider': 'youtube', 'id': identity, 'type': 'Audio',
+            'name': hub.clean(source.get('name'))[:300] or 'YouTube video'}
+    if source.get('artist'):
+        item['artist'] = hub.clean(source['artist'])[:300]
+    return item
+
+
 PREFERENCE_VALUES = {'energy': ('Any', 'Low', 'High'), 'familiarity': ('Any', 'Familiar', 'New'),
                      'speech': ('Any', 'Less speech', 'Speech welcome', 'Likely instrumental', 'Strict instrumental'),
                      'stay_close': ('Any', 'Stay close', 'Explore')}
@@ -41,6 +75,8 @@ def _source(value):
     if not isinstance(value, dict):
         raise ValueError('Choose a supported station source')
     result = {k: copy.deepcopy(value[k]) for k in ('source_id', 'id', 'name', 'url', 'resolver', 'reference', 'kind') if k in value}
+    if isinstance(value.get('artist'), str) and value.get('url'):
+        result['artist'] = hub.clean(value['artist'])[:300]
     reference = result.get('reference')
     if reference:
         if not isinstance(reference, dict) or reference.get('provider') != 'jellyfin' or not reference.get('id'):
@@ -84,7 +120,9 @@ def normalize(value):
         raise ValueError('Name your station')
     sources = value.get('sources')
     fallbacks = value.get('fallbacks', [])
-    if not isinstance(sources, list) or not 1 <= len(sources) <= 20 or not isinstance(fallbacks, list) or len(fallbacks) > 20:
+    ordered = isinstance(value.get('generation'), dict) and in_order(value)
+    limit = MAX_SEQUENCE if ordered else MAX_SOURCES
+    if not isinstance(sources, list) or not 1 <= len(sources) <= limit or not isinstance(fallbacks, list) or len(fallbacks) > 20:
         raise ValueError('Choose one or more station sources')
     prefs = value.get('preferences') or {}
     if not isinstance(prefs, dict):
@@ -126,8 +164,10 @@ def normalize(value):
     if not isinstance(identity, str) or len(identity) > 100 or not identity:
         raise ValueError('Invalid station identity')
     generation = value.get('generation') or {'kind': 'collection'}
-    if not isinstance(generation, dict) or generation.get('kind') not in ('collection', 'audiomuse'):
+    if not isinstance(generation, dict) or generation.get('kind') not in ('collection', 'audiomuse', 'sequence'):
         raise ValueError('Choose a supported station generator')
+    if ordered and not all(track(source) for source in sources):
+        raise ValueError('A station that plays in order takes library tracks, albums, playlists and YouTube videos')
     return {'id': identity, 'name': name, 'sources': [_source(s) for s in sources],
             'fallbacks': [_source(s) for s in fallbacks], 'preferences': clean_prefs,
             'end_policy': policy, 'arc': arc, 'generation': {'kind': generation['kind']},
@@ -268,6 +308,13 @@ class Program:
             return {'reference': copy.deepcopy(aired[-1]), 'seeds': copy.deepcopy(aired[-3:][::-1])}
         return copy.deepcopy({key: self.continue_from[key] for key in ('reference', 'seeds')})
 
+    def start_at(self, item):
+        """Go on from `item` of a station that plays in order: what comes before it counts as played."""
+        keys = [identity(x) for x in self.candidates]
+        if isinstance(item, dict) and identity(item) in keys:
+            self.consumed |= set(keys[:keys.index(identity(item))])
+            self.retune()
+
     def _metadata(self, item):
         if self.trusted_resolver is None:
             return None
@@ -308,11 +355,14 @@ class Program:
         return any(identity(x) in own for x in self.queue)
 
     def _ranked(self, pool):
-        """Copies of the unused, allowed items of `pool`, best first for the station's preferences."""
+        """Copies of the unused, allowed items of `pool`, best first for the station's preferences; a station that
+        plays in order keeps the order of `pool`."""
         used = self.consumed | {identity(x) for x in self.queue}
         strict = self.station['preferences'].get('speech') == 'Strict instrumental'
         choices = [x for x in pool if identity(x) not in used and identity(x) not in self.disliked
                    and (not strict or self._eligible(x))]
+        if in_order(self.station):
+            return copy.deepcopy(choices[:MAX_QUEUE])
         self.random.shuffle(choices)
         prefs = self.station['preferences']
         def labels(item):

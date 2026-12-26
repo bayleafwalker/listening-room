@@ -7,6 +7,8 @@ wording can be tested without GTK.
 import datetime
 import re
 
+import station_engine
+
 # Each mood choice maps onto one value of station_engine.PREFERENCE_VALUES.
 # "Fewer" writes the model-ranked value; a station already set to "Less speech"
 # is shown as Fewer and keeps its value until another Voice choice is made.
@@ -139,12 +141,30 @@ def first_source(station):
 
 
 def kind_word(station):
+    if ordered(station):
+        return 'In order'
     return 'Library' if (first_source(station).get('reference') or {}) else 'Radio'
 
 
 def programmable(station):
-    """Mood programming, a hold switch and upcoming tracks need a library station."""
-    return bool(first_source(station).get('reference'))
+    """Mood programming and a hold switch need a library station that chooses its own order."""
+    return bool(first_source(station).get('reference')) and not ordered(station)
+
+
+def ordered(station):
+    """Whether a station plays its own tracks one after another, in the order given."""
+    return station_engine.in_order(station)
+
+
+def skipped(program, station):
+    """The names of the tracks the running station passed over because they could not be played."""
+    matched = _program_for(program, station) or {}
+    return [str(item.get('name') or 'A track') for item in matched.get('skipped') or [] if isinstance(item, dict)]
+
+
+def skipped_words(names):
+    return 'Skipped %s: %s' % (', '.join(names[:3]) + (' and %d more' % (len(names) - 3) if len(names) > 3 else ''),
+                               'it can’t be played here' if len(names) == 1 else 'they can’t be played here')
 
 
 def name(station):
@@ -156,6 +176,11 @@ def origin(station):
     """Where a station draws its music, in one line."""
     first = first_source(station)
     reference = first.get('reference') or {}
+    if ordered(station):
+        sources = station.get('sources') or []
+        places = [place for place, there in (('Jellyfin', any(source.get('reference') for source in sources)),
+                                             ('YouTube', any(not source.get('reference') for source in sources))) if there]
+        return ' · '.join(['Plays in order', '%d source%s' % (len(sources), '' if len(sources) == 1 else 's')] + places)
     if reference:
         parts = ['Library station']
         genres = reference.get('genres') or []
@@ -389,7 +414,7 @@ def station_from_source(item):
 # ---- a station made from scratch ----------------------------------------------------
 
 LINK_PROBLEM = ('That link cannot be a station. Paste a direct stream (such as .mp3 or .m3u8), '
-                'a YouTube video or a Twitch channel.')
+                'a YouTube video or a Twitch channel. For a YouTube playlist, use Add a link.')
 
 
 def source_from_link(preview):

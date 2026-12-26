@@ -540,7 +540,7 @@ def handoff_body(snapshot):
         generation = 'audiomuse'
     body = {'station': {'name': str(definition.get('name') or 'Station'), 'sources': sources,
                         'end_policy': definition.get('end_policy') or 'stop',
-                        'generation': {'kind': 'audiomuse' if generation == 'audiomuse' else 'collection'}}}
+                        'generation': {'kind': generation if generation in ('audiomuse', 'sequence') else 'collection'}}}
     presenter = definition.get('presenter')
     if isinstance(presenter, dict) and isinstance(presenter.get('enabled'), bool):
         body['station']['presenter'] = {'enabled': presenter['enabled']}
