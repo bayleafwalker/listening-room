@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -30,6 +31,16 @@ class AudioReviewTests(unittest.TestCase):
             self.assertGreater(seams[1]["seam_curvature_over_interior_rms"], 100)
             self.assertGreater(seams[1]["seam_step_over_interior_rms"], 15)
             self.assertEqual(report["listening_review"], "pending")
+
+    def test_raw_mp3_measurement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            wav, mp3 = root / "fixture.wav", root / "candidate.mp3"
+            sf.write(wav, np.random.default_rng(41).normal(0, .05, 48000), 24000)
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(wav), "-c:a", "libmp3lame", str(mp3)], check=True)
+            result = measure(mp3)
+            self.assertAlmostEqual(result["duration_seconds"], 2, delta=.1)
+            self.assertIsNotNone(result["integrated_lufs"])
 
     def test_invalid_multichannel_is_rejected_without_report(self):
         with tempfile.TemporaryDirectory() as directory:

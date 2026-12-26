@@ -23,7 +23,7 @@ Integrated loudness is unavailable for silence and files shorter than 400 ms.
 Loudness range is unavailable for files shorter than three seconds. Compressed
 formats may decode differently between the two libraries near padding.
 
-Supported inputs are local mono/stereo WAV, FLAC and Ogg files at 8–192 kHz,
+Supported inputs are local mono/stereo WAV, FLAC, Ogg and MP3 files at 8–192 kHz,
 up to ten minutes each. The report file must be new. No audio is copied into
 the report. Use the same authored reference, levels and playback arrangement
 when making a listening decision. A report leaves listening review pending;
