@@ -265,6 +265,7 @@ class Program:
         self.played = []
         self.older = {'recent': [], 'played': []}   # what left those two windows last, for `not_aired` to bring back
         self.picked = 0                             # how many picks `next` has given, taken back or not
+        self.origins = {}         # identity -> index of its source, for a station that plays in order
         self.consumed = set()
         self.liked_artists = set()
         self.disliked = set()
@@ -307,6 +308,22 @@ class Program:
         if self.continue_from.get('latest') and aired:
             return {'reference': copy.deepcopy(aired[-1]), 'seeds': copy.deepcopy(aired[-3:][::-1])}
         return copy.deepcopy({key: self.continue_from[key] for key in ('reference', 'seeds')})
+
+    def follow_sources(self, origins, start=None):
+        """For a station that plays in order: `origins` is the source each candidate comes from. With `start`, a source
+        index, it begins with that source's first track; what comes before it counts as played."""
+        keys = [identity(x) for x in self.candidates]
+        self.origins = {}
+        for key, origin in zip(keys, origins):
+            self.origins.setdefault(key, origin)
+        first = next((n for n, origin in enumerate(origins) if origin >= start), None) if start else None
+        if first is not None:
+            self.consumed |= set(keys[:first]) - set(keys[first:])
+            self.retune()
+
+    def source_of(self, item):
+        """The index of the source `item` comes from in a station that plays in order, or None."""
+        return self.origins.get(identity(item)) if isinstance(item, dict) else None
 
     def start_at(self, item):
         """Go on from `item` of a station that plays in order: what comes before it counts as played."""

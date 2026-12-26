@@ -45,6 +45,7 @@ import urllib.parse
 import urllib.request
 
 import link_protocol as protocol
+import online_stations
 import play_history
 import remote_sources
 import room_catalogue
@@ -56,6 +57,7 @@ WRITE_SECONDS = 10       # a write to the service that takes longer drops the li
 TICK_SECONDS = .2       # how soon a queued frame (a response, a status) goes out
 MAX_REQUESTS = 4         # requests answered at once; more are refused as busy
 SESSION_TIMEOUT = 5
+PULL_TIMEOUT = 15        # one question about the online stations
 PAST_THE_END = 24 * 3600.   # seconds: past the end of any track, when its length is not known
 UNPAIRED_SECONDS = 5     # how often a link that waits for a pairing looks for one
 FOLLOW_SECONDS = 1       # how often a link that waits to retry looks whether the pairing changed
@@ -262,7 +264,7 @@ class Link:
     TICK_SECONDS, each write bounded by WRITE_SECONDS, pings every PING_SECONDS and gives up after
     SILENCE_SECONDS without a frame from the service."""
 
-    def __init__(self, service, token, desktop, follow=None):
+    def __init__(self, service, token, desktop, follow=None, directory=None):
         """`follow`, when given, returns the (service, token) to use now, or None while the desktop is not
         paired; it is asked before every connection."""
         self.parts = protocol.service_url(service) if service else None
@@ -271,10 +273,13 @@ class Link:
         self.outbox = None
         self.slots = threading.BoundedSemaphore(MAX_REQUESTS)
         desktop.changed = self.status_changed
+        self.mirror = online_stations.Mirror(Path(directory or station_engine.hub.STATE), self.ask, self.service)
 
     def run(self):
         delay = FIRST_RETRY
         self.desktop.first.wait(3)
+        self.mirror.start()
+        self.mirror.want()
         while True:
             self.linked = False
             if self.follow:
@@ -282,6 +287,7 @@ class Link:
                 if current is None:
                     if not self.waiting:
                         log.info('this desktop is not paired with a service; waiting for a pairing in Preferences')
+                        self.mirror.want()
                     self.waiting = True
                     time.sleep(UNPAIRED_SECONDS)
                     continue
@@ -298,6 +304,8 @@ class Link:
                 error = failure.__class__.__name__ + (': ' + failure.strerror if getattr(failure, 'strerror', None) else '')
             if self.linked:
                 delay = FIRST_RETRY      # a link that was up is retried quickly again
+            if self.linked:
+                self.mirror.want()       # so an unreachable service is said, not guessed
             wait = max(FIRST_RETRY, delay * random.uniform(.8, 1.2))
             log.info('link down (%s); retrying in %.1f s', error, wait)
             if self.pause(wait):
@@ -324,6 +332,24 @@ class Link:
                     continue
                 if current != (self.parts, self.token):
                     return True
+
+    def service(self):
+        """The paired service's address, or None while this desktop is not paired."""
+        if self.follow:
+            try:
+                current = self.follow()
+            except OSError:
+                current = (self.parts, self.token) if self.parts else None
+            if current is None:
+                return None
+            self.asking = current
+        else:
+            self.asking = (self.parts, self.token)
+        return _http_base(self.asking[0])
+
+    def ask(self, path):
+        parts, token = self.asking
+        return _request(_http_base(parts), parts.hostname, 'GET', path, timeout=PULL_TIMEOUT, token=token)
 
     def connect(self):
         """The upgraded socket and any bytes that came after the HTTP head."""
@@ -368,6 +394,7 @@ class Link:
         try:
             self.send({'type': 'hello', 'protocol': protocol.PROTOCOL, 'status': self.desktop.status})
             log.info('linked to %s', self.parts.hostname)
+            self.mirror.want()
             heard = pinged = time.monotonic()
             while True:
                 while True:                                   # writes, each bounded by WRITE_SECONDS
@@ -418,6 +445,9 @@ class Link:
         if opcode != protocol.TEXT:
             return
         message = json.loads(payload)
+        if isinstance(message, dict) and message.get('type') == 'stations':
+            self.mirror.want()
+            return
         if not (isinstance(message, dict) and message.get('type') == 'request'):
             return
         if self.slots.acquire(blocking=False):
@@ -475,6 +505,18 @@ def resolve(uri, service=None, token_file=None):
                          % getattr(error, 'code', error.__class__.__name__)) from None
     name = (definition.get(kind) or {}).get('name') if isinstance(definition, dict) else None
     return {'name': station_engine.hub.clean(name) or 'Listening Room', 'enter': enter_args(definition)}
+
+
+def delete_online(identity, service=None, token_file=None, directory=None):
+    """Remove a station the service keeps, for every desktop. ValueError in words when it could not be."""
+    if not online_stations.is_online(identity):
+        raise ValueError('That station is not one the service keeps.')
+    status, answer = _desktop_request('DELETE', '/desktop/stations/' + identity, service=service, token_file=token_file)
+    if status == 401:
+        raise TokenRefused('The Listening Room service no longer accepts this desktop. Set up the phone again.')
+    if status not in (200, 404) or (status == 404 and answer.get('error') != 'no such station'):
+        raise Answered('The Listening Room service could not delete this station (%s).' % status)
+    online_stations.drop(Path(directory or station_engine.hub.STATE), identity)      # already gone counts as deleted
 
 
 # ---------------------------------------------------------------------------------------------- Continue on phone

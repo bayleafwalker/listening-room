@@ -140,6 +140,59 @@ def first_source(station):
     return first
 
 
+def online(station):
+    """The row of a station the service keeps (online_stations.index), or None for this desktop's own."""
+    value = (station or {}).get('online')
+    return value if isinstance(value, dict) else None
+
+
+def online_card(item):
+    """An online station as the lists show it: its row only; its page asks for the definition."""
+    return {'id': item.get('id'), 'name': item.get('name'), 'online': item}
+
+
+def made_by(item):
+    return 'From Claude' if 'claude' in str(item.get('maker') or '').casefold() else 'From your assistant'
+
+
+def online_words(item):
+    count = item.get('count') or 0
+    if item.get('in_order'):
+        return ' · '.join([made_by(item), 'In order', '%d track%s' % (count, '' if count == 1 else 's')])
+    return made_by(item)
+
+
+def online_note(view):
+    """Why the online stations may be old, or None while they are up to date."""
+    if not view or view.get('ok'):
+        return None
+    checked = view.get('checked')
+    if not checked:
+        return 'Couldn’t check for stations made by your assistant.'
+    when = datetime.datetime.fromtimestamp(checked)
+    today = when.date() == datetime.date.today()
+    return 'Couldn’t check for new stations. Last checked %s.' % when.strftime('%H:%M' if today else '%-d %B, %H:%M')
+
+
+def tracks(program, station):
+    """The rows of a station that plays in order: number, title, artist and what became of each. An album or a
+    playlist is one row; while it plays, its row names the track."""
+    running = _program_for(program, station) or {}
+    current, heard = running.get('current_index'), running.get('heard') or []
+    skipped = {item.get('index') for item in running.get('skipped') or [] if isinstance(item, dict)}
+    rows = []
+    for index, source in enumerate((station or {}).get('sources') or []):
+        item = station_engine.track(source) or {}
+        kind = {'MusicAlbum': 'Album', 'Playlist': 'Playlist'}.get(item.get('type'))
+        detail = ' · '.join(str(part) for part in (kind, item.get('artist')) if part)
+        state = ('playing' if index == current else 'skipped' if index in skipped and index not in heard
+                 else 'played' if index in heard else '')
+        if state == 'playing' and kind and (running.get('current') or {}).get('name'):
+            detail = 'Playing: ' + str(running['current']['name'])
+        rows.append({'index': index, 'title': str(item.get('name') or 'Library track'), 'detail': detail, 'state': state})
+    return rows
+
+
 def kind_word(station):
     if ordered(station):
         return 'In order'
@@ -149,6 +202,11 @@ def kind_word(station):
 def programmable(station):
     """Mood programming and a hold switch need a library station that chooses its own order."""
     return bool(first_source(station).get('reference')) and not ordered(station)
+
+
+def finite(station):
+    """Whether a station is one YouTube video: not live radio, and not a list either."""
+    return station_engine.track(first_source(station)) is not None and not first_source(station).get('reference')
 
 
 def ordered(station):
@@ -174,6 +232,8 @@ def name(station):
 
 def origin(station):
     """Where a station draws its music, in one line."""
+    if online(station) and not station.get('sources'):
+        return online_words(online(station))
     first = first_source(station)
     reference = first.get('reference') or {}
     if ordered(station):
@@ -194,6 +254,8 @@ def origin(station):
 
 def descriptor(station):
     """One line for a row or card: Library · winds down, Radio · 2 fallbacks."""
+    if online(station):
+        return online_words(online(station))
     parts = [kind_word(station)]
     if arc(station) == 'wind_down':
         parts.append('winds down')

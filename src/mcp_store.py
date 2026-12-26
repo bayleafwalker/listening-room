@@ -445,14 +445,23 @@ class Store:
     def station(self, identity):
         return next((s for s in self.stations() if s['id'] == identity), None)
 
-    def create_station(self, name, sources, presenter=None, end_policy=None):
+    def stations_index(self):
+        """One short row per saved station, for a desktop that keeps a copy: `revision` changes with the definition."""
+        records = {value.get('id'): value for value in self._load('stations.json', []) if isinstance(value, dict)
+                   and isinstance(value.get('id'), str)}
+        return [{'id': station['id'], 'name': station['name'], 'created': records.get(station['id'], {}).get('created'),
+                 'maker': records.get(station['id'], {}).get('maker'),
+                 'revision': digest(json.dumps(station, sort_keys=True))[:32]} for station in self.stations()]
+
+    def create_station(self, name, sources, presenter=None, end_policy=None, maker=None):
         _bounded(name, MAX_NAME, 'a station name')
         _bounded_sources(sources)
         station = self._station('svc-station-' + secrets.token_hex(8), name, sources, presenter, end_policy)
         with self._write('stations.json', [], MAX_FILE) as stations:
             if len(stations) >= MAX_STATIONS:
                 raise StoreError('the service keeps at most %d stations; delete one first' % MAX_STATIONS)
-            stations.append(station)
+            # Who made it and when stay beside the definition: a desktop refuses fields it does not know.
+            stations.append(dict(station, created=int(time.time()), **({'maker': maker} if maker else {})))
         return station
 
     def update_station(self, identity, name=None, sources=None, presenter=None, end_policy=None):
@@ -467,7 +476,7 @@ class Store:
                                     old.get('sources') if sources is None else sources,
                                     old.get('presenter') if presenter is None else presenter,
                                     old.get('end_policy') if end_policy is None else end_policy)
-            stations[index] = station
+            stations[index] = dict(station, **{key: old[key] for key in ('created', 'maker') if key in old})
         return station
 
     def delete_station(self, identity):

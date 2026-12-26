@@ -39,6 +39,10 @@ until O18S fills it.
     that the session opens). It is refused on `/mcp`, and a client token is refused on the link. Since O18S and PHC
     it also hands its session's station to a phone and acts on that one handoff only: `POST`, `GET` and
     `DELETE /desktop/handoff` and `POST /desktop/handoff/next` (`handoff-<session>`; PHC decision D4).
+    It also lists the stations saved on the service, `GET /desktop/stations` (id, name, created, maker, revision), and
+    removes one for every desktop, `DELETE /desktop/stations/ID`. After a change the service sends each linked desktop
+    `{"type": "stations"}`, a hint without content; the desktop asks for the list itself and keeps a copy to read
+    (`online_stations.py`). An older desktop ignores the hint, and an older service answers 404: the copy stays.
     Since PH (`listening-room-ph.md`) the app obtains it by pairing instead of a file written by hand:
     `POST /desktop/pair` (`{"name"}`, no token, the reach rules; answers `{"code", "pairing", "expires_in"}` and
     grants nothing), then `listening-mcp pair approve CODE --state DIR [--session NAME]` on the state directory
