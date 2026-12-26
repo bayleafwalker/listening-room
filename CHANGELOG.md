@@ -20,6 +20,9 @@ All notable changes are recorded here. The format follows
 - Log lines show unprintable characters escaped.
 
 ### Added
+- [Local ambience comparison](docs/runbooks/audio-review.md) measures candidate
+  audio against an authored bed, with duration, loudness, per-channel loop
+  seams and a pending listening review.
 - [Registered artwork](docs/runbooks/registered-artwork.md) for a cold hearth
   and shore ice, with pixel inspection and reversible pack selection.
 - [Shared visual history](docs/runbooks/scene-room.md) with a local clock,
