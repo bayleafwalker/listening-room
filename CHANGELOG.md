@@ -5,6 +5,9 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The MCP tool `search_library` also finds music by artist name; it matched titles only.
+
 ### Security
 - The MCP service bounds what `compose` may save: names of at most 300 characters, source links of at most 2048, at
   most 200 stations and 200 rooms, and 4 MiB for each of their files. Saved data over a limit still loads, lists and

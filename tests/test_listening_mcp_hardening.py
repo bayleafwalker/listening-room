@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 import unittest.mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -160,6 +161,49 @@ class Answers(TempStore):
             item = self.call('search_library', {'query': 'x'})['structuredContent']['items'][0]
         self.assertEqual((item['name'], item['artist'], item['album']), (CLEAN, CLEAN, FOREIGN))
         self.assertEqual(item['source']['reference']['name'], CLEAN)
+
+    def search(self, query, answers):
+        """search_library against a library that answers per (path, 'ArtistIds' asked or not)."""
+        asked = []
+
+        def fetch(request, *_args, **_kwargs):
+            url = urllib.parse.urlsplit(request.full_url)
+            params = {key: value[0] for key, value in urllib.parse.parse_qs(url.query).items()}
+            asked.append((url.path, params))
+            answer = answers['performed' if 'ArtistIds' in params else url.path]
+            if isinstance(answer, Exception):
+                raise answer
+            return {'Items': answer}
+        env = {'JELLYFIN_URL': 'http://127.0.0.1:1', 'JELLYFIN_TOKEN': 't', 'JELLYFIN_USER_ID': 'u'}
+        with unittest.mock.patch.dict(os.environ, env), \
+                unittest.mock.patch.object(http_fetch, 'fetch_json', side_effect=fetch):
+            result = self.call('search_library', {'query': query})
+        return [item['name'] for item in result['structuredContent']['items']], asked
+
+    @staticmethod
+    def tracks(prefix, count):
+        return [{'Id': '%s%d' % (prefix, n), 'Type': 'Audio', 'Name': '%s %d' % (prefix, n)} for n in range(count)]
+
+    def test_an_artist_is_found_by_name(self):
+        artists = [{'Id': 'a1', 'Type': 'MusicArtist', 'Name': 'Aimer'},
+                   {'Id': 'a2', 'Type': 'MusicArtist', 'Name': 'Aimer Tribute'}]
+        names, asked = self.search('aimer', {'/Items': self.tracks('title', 1), '/Artists': artists,
+                                             'performed': self.tracks('song', 2) + self.tracks('title', 1)})
+        self.assertEqual(names, ['song 0', 'song 1', 'title 0'], 'the artist first, and nothing twice')
+        self.assertEqual(asked[-1][1]['ArtistIds'], 'a1', 'only the artist of exactly that name')
+
+    def test_titles_and_artists_share_the_answer(self):
+        artists = [{'Id': 'a1', 'Type': 'MusicArtist', 'Name': 'Piano Trio'}]
+        names, _ = self.search('piano', {'/Items': self.tracks('title', 30), '/Artists': artists,
+                                         'performed': self.tracks('song', 30)})
+        self.assertEqual((len(names), names[0]), (30, 'title 0'))
+        self.assertIn('song 0', names)
+
+    def test_titles_stand_when_the_artist_lookup_fails(self):
+        for answers in ({'/Artists': OSError('down')}, {'/Artists': []},
+                        {'/Artists': [{'Id': 'a1', 'Type': 'MusicArtist', 'Name': 'x'}], 'performed': ValueError('bad')}):
+            names, _ = self.search('x', dict({'/Items': self.tracks('title', 2)}, **answers))
+            self.assertEqual(names, ['title 0', 'title 1'])
 
     def test_the_server_says_names_are_data(self):
         _, answer = mcp_service.handle_rpc(b'{"jsonrpc":"2.0","id":1,"method":"initialize"}',
