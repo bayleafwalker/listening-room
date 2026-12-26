@@ -125,21 +125,37 @@ def estimate(provider, credits):
 
 
 def plan_for(scope, max_estimated_usd, max_eleven_credits, max_stability_credits, provider='both',
-             long_variants=None, long_duration=None):
-    require(scope in ('pilot', 'catalogue'), 'Choose pilot or catalogue')
+             long_variants=None, long_duration=None, catalogue_ids=None, short_variants=None, short_duration=None):
+    require(scope in ('pilot', 'catalogue', 'focused'), 'Choose pilot, catalogue or focused')
     require(provider in ('both', STABILITY, ELEVEN), 'Choose both, stability or elevenlabs')
     if long_variants is None:
-        long_variants = 2 if scope == 'pilot' else 4
+        long_variants = {'pilot': 2, 'catalogue': 4, 'focused': 1}[scope]
     require(type(long_variants) is int and 1 <= long_variants <= 12, 'Choose 1–12 long variants per catalogue bed')
     require(long_duration is None or type(long_duration) is int and long_duration in (180, 360),
             'Choose 180 or 360 seconds for fixed catalogue duration')
-    require(scope == 'catalogue' or long_variants == 2 and long_duration is None, 'The pilot uses two fixed 180/360-second long variants')
+    require(scope != 'pilot' or long_variants == 2 and long_duration is None, 'The pilot uses two fixed 180/360-second long variants')
     caps = {'estimated_usd': format(money(max_estimated_usd), '.4f'),
             ELEVEN: credit_cap(max_eleven_credits), STABILITY: credit_cap(max_stability_credits)}
     ids = [sound['id'] for sound in SOUNDS]
     require(set(ids) == set(BRIEFS), 'Catalogue and hosted briefs differ')
+    if scope == 'focused':
+        require(isinstance(catalogue_ids, (list, tuple)) and 1 <= len(catalogue_ids) <= len(ids)
+                and all(isinstance(item, str) and item in ids for item in catalogue_ids)
+                and len(set(catalogue_ids)) == len(catalogue_ids), 'Choose one or more distinct existing catalogue IDs')
+        selected = list(catalogue_ids)
+        short_variants = 1 if short_variants is None else short_variants
+        short_duration = 30 if short_duration is None else short_duration
+        require(type(short_variants) is int and 1 <= short_variants <= 6, 'Choose 1–6 short variants per selected bed')
+        require(type(short_duration) is int and 1 <= short_duration <= 30, 'Choose 1–30 whole seconds for short variants')
+    else:
+        require(catalogue_ids is None and short_variants is None and short_duration is None,
+                'Catalogue selection and short controls require focused scope')
+        selected = ids if scope == 'catalogue' else ['rain-glass']
+        short_variants = 6 if scope == 'catalogue' else 1
+        short_duration = 30
     jobs = []
-    for index, catalogue in enumerate(ids if scope == 'catalogue' else ['rain-glass']):
+    for catalogue in selected:
+        index = ids.index(catalogue)
         long, short = BRIEFS[catalogue]
         for variant in range(1, long_variants + 1):
             duration = long_duration if long_duration is not None else (180 if variant % 2 else 360)
@@ -148,14 +164,15 @@ def plan_for(scope, max_estimated_usd, max_eleven_credits, max_stability_credits
                          'parameters': {'prompt': 'TrackType: SFX. ' + long, 'model': 'stable-audio-3', 'duration': duration,
                                         'seed': 41000 + index * 100 + variant, 'steps': 8, 'cfg_scale': 1, 'output_format': 'wav'},
                          'estimated_credits': 8, 'estimated_usd': estimate(STABILITY, 8)})
-        for variant in range(1, 7 if scope == 'catalogue' else 2):
+        for variant in range(1, short_variants + 1):
+            credits = 40 * short_duration
             jobs.append({'id': f'{catalogue}-short-{variant}', 'catalogue_id': catalogue, 'role': 'short',
                          'provider': ELEVEN, 'model': 'eleven_text_to_sound_v3',
                          'parameters': {'text': short + ' Environmental sound effect only; no music or recognizable words.',
-                                        'model_id': 'eleven_text_to_sound_v3', 'duration_seconds': 30,
-                                        'loop': variant % 2 == 1, 'prompt_influence': 0.3,
+                                        'model_id': 'eleven_text_to_sound_v3', 'duration_seconds': short_duration,
+                                        'loop': scope != 'focused' and variant % 2 == 1, 'prompt_influence': 0.3,
                                         'output_format': 'mp3_44100_128'},
-                         'estimated_credits': 1200, 'estimated_usd': estimate(ELEVEN, 1200)})
+                         'estimated_credits': credits, 'estimated_usd': estimate(ELEVEN, credits)})
     if provider != 'both':
         jobs = [job for job in jobs if job['provider'] == provider]
     totals = {provider: sum(job['estimated_credits'] for job in jobs if job['provider'] == provider)
@@ -163,12 +180,15 @@ def plan_for(scope, max_estimated_usd, max_eleven_credits, max_stability_credits
     totals['estimated_usd'] = format(sum(RATES[provider] * totals[provider] for provider in RATES), '.4f')
     require(Decimal(totals['estimated_usd']) <= Decimal(caps['estimated_usd'])
             and all(totals[provider] <= caps[provider] for provider in RATES), 'Planned catalogue exceeds the supplied cap')
-    return {'scope': scope, 'provider': provider, 'long_variants': long_variants, 'long_duration': long_duration,
+    plan = {'scope': scope, 'provider': provider, 'long_variants': long_variants, 'long_duration': long_duration,
             'caps': caps, 'totals': totals, 'jobs': jobs,
             'estimate_basis': {'elevenlabs_credits_per_second': 40, 'stability_credits_per_success': 8,
                                'allocated_usd_per_credit': {key: str(value) for key, value in RATES.items()},
                                'basis': 'Prospective allocated usage; excludes subscription fees, tax, plan changes and format surcharges'},
             'source_contracts': dict(SOURCES), 'license': 'Provider terms and redistribution rights need human confirmation'}
+    if scope == 'focused':
+        plan.update(catalogue_ids=selected, short_variants=short_variants, short_duration=short_duration)
+    return plan
 
 
 def sync_directory(directory):
@@ -205,9 +225,11 @@ def save_manifest(path, manifest, *, replace=False):
 
 
 def create_plan(path, *, scope='pilot', provider='both', max_estimated_usd='20.00', max_eleven_credits=43200,
-                max_stability_credits=192, long_variants=None, long_duration=None):
+                max_stability_credits=192, long_variants=None, long_duration=None, catalogue_ids=None,
+                short_variants=None, short_duration=None):
     path = Path(path).absolute()
-    plan = plan_for(scope, max_estimated_usd, max_eleven_credits, max_stability_credits, provider, long_variants, long_duration)
+    plan = plan_for(scope, max_estimated_usd, max_eleven_credits, max_stability_credits, provider, long_variants,
+                    long_duration, catalogue_ids, short_variants, short_duration)
     manifest = {'schema': SCHEMA, 'created_at': now(), 'plan': plan, 'plan_sha256': digest(canonical(plan)),
                 'state': {job['id']: {'status': 'pending'} for job in plan['jobs']}}
     require(not path.exists() and not path.is_symlink(), 'Choose a new manifest file')
@@ -224,8 +246,10 @@ def read_manifest(path):
                 'Unsupported manifest schema')
         plan = manifest['plan']
         caps = plan['caps']
+        focused = plan['scope'] == 'focused'
         expected = plan_for(plan['scope'], caps['estimated_usd'], caps[ELEVEN], caps[STABILITY], plan['provider'],
-                            plan['long_variants'], plan['long_duration'])
+                            plan['long_variants'], plan['long_duration'], plan['catalogue_ids'] if focused else None,
+                            plan['short_variants'] if focused else None, plan['short_duration'] if focused else None)
         require(canonical(expected) == canonical(plan) and digest(canonical(plan)) == manifest['plan_sha256'],
                 'Manifest plan has changed or is invalid')
         require(set(manifest['state']) == {job['id'] for job in plan['jobs']}, 'Manifest job state differs from the plan')
@@ -310,7 +334,10 @@ def validated_state(manifest, directory):
                         and receipt.get('codec') == 'mp3', 'Invalid ElevenLabs receipt')
             else:
                 require(billed is None and state.get('billing_source') == 'published-flat-rate-estimate'
-                        and state.get('finish_reason') == 'SUCCESS' and isinstance(state.get('generation_id'), str)
+                        and (state.get('finish_reason') == 'SUCCESS' or ('finish_reason' in state
+                             and state['finish_reason'] is None
+                             and state.get('completion_basis') == 'http-200-exact-seed-decoded-codec'))
+                        and isinstance(state.get('generation_id'), str)
                         and ID.fullmatch(state['generation_id']) and type(state.get('seed')) is int
                         and state['seed'] == job['parameters']['seed'] and receipt.get('codec') == job['parameters']['output_format'],
                         'Invalid Stable Audio receipt')
@@ -435,12 +462,17 @@ def complete_eleven(directory, job, response, key):
 
 
 def complete_stable(directory, job, response, key):
-    require(response.headers.get('finish-reason') == 'SUCCESS', 'Stable Audio result has no successful finish receipt')
+    require(response.status == 200, 'Stable Audio result did not return HTTP 200')
+    finish_reason = response.headers.get('finish-reason')
+    require(finish_reason is None or finish_reason == 'SUCCESS', 'Stable Audio result has an unsuccessful finish receipt')
     seed = header_number(response.headers.get('seed'), 4294967294)
     require(seed is not None and seed == job['parameters']['seed'], 'Stable Audio result seed differs from the planned seed; existing generation retained')
     receipt = store_result(directory, job, response)
-    return {'artifact': receipt, 'actual_credits': None, 'billing_source': 'published-flat-rate-estimate',
-            'seed': seed, 'finish_reason': 'SUCCESS', 'request_id': response_id(response, key)}
+    result = {'artifact': receipt, 'actual_credits': None, 'billing_source': 'published-flat-rate-estimate',
+              'seed': seed, 'finish_reason': finish_reason, 'request_id': response_id(response, key)}
+    if finish_reason is None:
+        result['completion_basis'] = 'http-200-exact-seed-decoded-codec'
+    return result
 
 
 def submit(path, manifest, directory, job, transport, key):
@@ -569,10 +601,14 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     plan = commands.add_parser('plan', help='write a new capped local manifest')
     plan.add_argument('--out', required=True, type=Path)
-    plan.add_argument('--scope', choices=('pilot', 'catalogue'), default='pilot')
+    plan.add_argument('--scope', choices=('pilot', 'catalogue', 'focused'), default='pilot')
+    plan.add_argument('--catalogue-id', dest='catalogue_ids', action='append', choices=[bed['id'] for bed in SOUNDS],
+                      help='select one or more beds for focused scope (repeat this option)')
     plan.add_argument('--provider', choices=('both', STABILITY, ELEVEN), default='both')
-    plan.add_argument('--long-variants', type=int, help='1–12 long variants per catalogue bed (default: 4)')
-    plan.add_argument('--long-duration', type=int, choices=(180, 360), help='fixed long catalogue duration (default: alternate 180/360)')
+    plan.add_argument('--long-variants', type=int, help='1–12 long variants per bed (catalogue default: 4, focused: 1)')
+    plan.add_argument('--long-duration', type=int, choices=(180, 360), help='fixed long duration (default: alternate 180/360)')
+    plan.add_argument('--short-variants', type=int, help='1–6 one-shot short variants per focused bed (default: 1)')
+    plan.add_argument('--short-duration', type=int, help='1–30 whole seconds per focused short variant (default: 30)')
     plan.add_argument('--max-estimated-usd', required=True)
     plan.add_argument('--max-eleven-credits', type=int, default=43200)
     plan.add_argument('--max-stability-credits', type=int, default=192)
@@ -585,7 +621,9 @@ def main(argv=None):
         if args.command == 'plan':
             manifest = create_plan(args.out, scope=args.scope, provider=args.provider, max_estimated_usd=args.max_estimated_usd,
                                    max_eleven_credits=args.max_eleven_credits, max_stability_credits=args.max_stability_credits,
-                                   long_variants=args.long_variants, long_duration=args.long_duration)
+                                   long_variants=args.long_variants, long_duration=args.long_duration,
+                                   catalogue_ids=args.catalogue_ids, short_variants=args.short_variants,
+                                   short_duration=args.short_duration)
         else:
             manifest = run_batch(args.manifest, execute=args.execute, max_polls=args.max_polls)
     except BatchError as exc:
