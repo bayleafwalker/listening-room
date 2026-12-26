@@ -13,12 +13,14 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import urllib.parse
 
 import station_engine
 
 LINK_HOSTS = {'youtube-video': ('youtube.com', 'youtu.be'), 'twitch-channel': ('twitch.tv',)}
+HOSTNAME = re.compile(r'[a-z0-9.-]+')
 NAMES = {'youtube-video': 'YouTube audio', 'twitch-channel': 'Twitch channel'}
 
 
@@ -111,14 +113,17 @@ def stream_answer(url, timeout=6):
 
 
 def _link(source_id, url):
-    """True for an https link on the source's own host (youtube.com, youtu.be, twitch.tv), never a private one."""
+    """True for an https link on the source's own host (youtube.com, youtu.be, twitch.tv), never a private one.
+    Parsers disagree about backslashes, spaces, control characters, userinfo and odd host names, so none pass."""
+    if not isinstance(url, str) or '\\' in url or any(c.isspace() or not c.isprintable() for c in url):
+        return False
     try:
-        parts = urllib.parse.urlsplit(url) if isinstance(url, str) else None
+        parts = urllib.parse.urlsplit(url)
         port = parts.port if parts else None
     except ValueError:
         return False
     name = host(url)
-    return bool(parts and parts.scheme == 'https' and port is None and not parts.username and not parts.password
+    return bool(parts.scheme == 'https' and port is None and '@' not in parts.netloc and HOSTNAME.fullmatch(name)
                 and not non_public(url) and any(name == h or name.endswith('.' + h) for h in LINK_HOSTS[source_id]))
 
 

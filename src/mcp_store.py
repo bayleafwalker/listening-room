@@ -32,6 +32,13 @@ TARGET = re.compile(r'(desktop:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|station:[A-Za-z0-
 STATION = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}')
 ITEM_ID = re.compile(r'svc-(station|room)-[0-9a-f]{16}')
 ROOM_TEMPLATES = {recipe['id']: recipe for recipe in room_catalogue.RECIPES}
+# What may be composed. They bound what one `compose` caller can make the service keep and answer. They are checked
+# when something is saved, never on load: data already over a limit still loads, lists and can be deleted.
+MAX_STATIONS = 200
+MAX_ROOMS = 200
+MAX_NAME = 300                # characters of a station's, a room's or a source's name
+MAX_URL = 2048
+MAX_FILE = 4 * 1024 * 1024    # bytes of stations.json or rooms.json; a write may not grow one past this
 PAIR_SECONDS = 600            # a pairing nobody approved and claimed is forgotten after this
 PAIR_PENDING = 16             # pairings kept at once, however many are asked
 PAIR_PER_ADDRESS = 4          # of those, from one address: a fifth replaces that address's oldest
@@ -45,6 +52,19 @@ class StoreError(ValueError):
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _bounded(value, limit, what):
+    if isinstance(value, str) and len(value) > limit:
+        raise StoreError('%s is at most %d characters' % (what, limit))
+
+
+def _bounded_sources(sources):
+    """The lengths of the sources a caller supplies; their shape is remote_sources' to check."""
+    for source in sources if isinstance(sources, list) else ():
+        if isinstance(source, dict):
+            _bounded(source.get('name'), MAX_NAME, 'a source name')
+            _bounded(source.get('url'), MAX_URL, 'a source url')
 
 
 def play_here(kind, identity):
@@ -82,8 +102,9 @@ class Store:
         return value if isinstance(value, type(default)) else copy.deepcopy(default)
 
     @contextlib.contextmanager
-    def _write(self, name, default):
-        """Yield the file's value for changes, then write it back atomically under the lock."""
+    def _write(self, name, default, cap=None):
+        """Yield the file's value for changes, then write it back atomically under the lock. With `cap`, a change
+        that would grow the file past that many bytes is refused and nothing is written."""
         with self._lock, open(self.directory / '.lock', 'a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             value = self._load(name, default)
@@ -94,6 +115,11 @@ class Store:
                     json.dump(value, output, indent=1, sort_keys=True)
                     output.flush()
                     os.fsync(output.fileno())
+                size = os.path.getsize(temporary)
+                if cap is not None and size > cap:
+                    path = self.directory / name
+                    if size > (path.stat().st_size if path.exists() else 0):
+                        raise StoreError('%s is full (at most %d bytes); delete something or shorten it' % (name, cap))
                 os.replace(temporary, self.directory / name)
             except BaseException:
                 with contextlib.suppress(OSError):
@@ -411,13 +437,19 @@ class Store:
         return next((s for s in self.stations() if s['id'] == identity), None)
 
     def create_station(self, name, sources, presenter=None, end_policy=None):
+        _bounded(name, MAX_NAME, 'a station name')
+        _bounded_sources(sources)
         station = self._station('svc-station-' + secrets.token_hex(8), name, sources, presenter, end_policy)
-        with self._write('stations.json', []) as stations:
+        with self._write('stations.json', [], MAX_FILE) as stations:
+            if len(stations) >= MAX_STATIONS:
+                raise StoreError('the service keeps at most %d stations; delete one first' % MAX_STATIONS)
             stations.append(station)
         return station
 
     def update_station(self, identity, name=None, sources=None, presenter=None, end_policy=None):
-        with self._write('stations.json', []) as stations:
+        _bounded(name, MAX_NAME, 'a station name')
+        _bounded_sources(sources)
+        with self._write('stations.json', [], MAX_FILE) as stations:
             index = next((i for i, s in enumerate(stations) if isinstance(s, dict) and s.get('id') == identity), None)
             if index is None:
                 raise StoreError('no station %r' % identity)
@@ -448,6 +480,7 @@ class Store:
         return next((r for r in self.rooms() if r['id'] == identity), None)
 
     def create_room(self, name, room_id, station_id=None):
+        _bounded(name, MAX_NAME, 'a room name')
         name = station_engine.hub.clean(name) if isinstance(name, str) else ''
         if not name:
             raise StoreError('name the room')
@@ -456,7 +489,9 @@ class Store:
         if station_id is not None and not self.station(station_id):
             raise StoreError('no station %r' % station_id)
         room = {'id': 'svc-room-' + secrets.token_hex(8), 'name': name, 'room_id': room_id, 'station_id': station_id}
-        with self._write('rooms.json', []) as rooms:
+        with self._write('rooms.json', [], MAX_FILE) as rooms:
+            if len(rooms) >= MAX_ROOMS:
+                raise StoreError('the service keeps at most %d rooms' % MAX_ROOMS)
             rooms.append(room)
         return room
 
