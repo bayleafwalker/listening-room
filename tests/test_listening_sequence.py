@@ -81,6 +81,20 @@ class Engine(unittest.TestCase):
             with self.assertRaises(ValueError):
                 station_engine.normalize(bad)
 
+    def test_a_track_handed_to_the_phone_is_followed_by_the_next_one(self):
+        import station_stream
+        tracks = [{'provider': 'jellyfin', 'id': name, 'type': 'Audio', 'name': name} for name in 'abcd']
+        stream = station_stream.Stream('k', sequence(*[library(t['id']) for t in tracks]), tracks, [], None, 60)
+        self.addCleanup(stream._abort)
+        picked = []
+
+        def fetched(track, *_args):
+            picked.append(track['id'])
+        with mock.patch.object(stream, '_fetched', fetched), mock.patch.object(station_stream, 'ffmpeg'), \
+                self.assertRaises(station_stream.StreamError):
+            stream.start('c')
+        self.assertEqual(picked, ['c', 'd'])
+
     def test_a_video_never_leaves_the_machine(self):
         self.assertFalse(station_engine.may_leave({'reference': station_engine.track(video(0))}))
 

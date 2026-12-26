@@ -489,6 +489,8 @@ class Stream:
             handed = next((track for track in self.program.candidates if track.get('id') == item), None)
             try:
                 if handed is not None:
+                    if station_engine.in_order(self.station):
+                        self.program.start_at(handed)     # what came before it was heard on the desktop
                     self.program.play_next(handed)
             except ValueError:
                 handed = None
