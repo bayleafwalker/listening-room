@@ -33,6 +33,9 @@ All notable changes are recorded here. The format follows
 - Add a link offers "Make a station" for a YouTube playlist: its videos, with their titles, in order.
 - The MCP service saves a station of several tracks to play in order, takes an `artist` with a video, and answers
   `plays_in_order` and a `note` when some or all of a station plays only on the desktop.
+- [Offline ambience intake](docs/runbooks/ambience-intake.md) registers downloaded
+  web, DAW and MCP sound candidates with their original prompt, exact raw bytes
+  and local comparison metrics for listening review.
 - [Hosted ambience authoring](docs/runbooks/hosted-ambience.md) plans a capped,
   explicitly executed candidate batch for Stable Audio 3 and ElevenLabs SFX v3.
   Raw artifacts retain provider receipts and remain pending listening review.

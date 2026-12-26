@@ -29,3 +29,5 @@ the report. Use the same authored reference, levels and playback arrangement
 when making a listening decision. A report leaves listening review pending;
 loop seam measurements do not establish perceptual suitability. Retain the
 candidate and reference locally for that decision.
+
+For a downloaded web, DAW or MCP sound candidate, [offline ambience intake](ambience-intake.md) retains the original prompt, exact candidate bytes and this comparison report together in a fresh review folder.
