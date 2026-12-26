@@ -10,6 +10,9 @@ All notable changes are recorded here. The format follows
   Update the desktop app before the MCP service: an older app refuses these stations.
 
 ### Fixed
+- Stable Audio result retrieval accepts a documented HTTP 200 with the exact
+  seed and valid audio when the promised finish-reason header is absent. The
+  receipt records the observed missing header instead of asserting SUCCESS.
 - The MCP tool `search_library` also finds music by artist name; it matched titles only.
 
 ### Security
@@ -27,6 +30,8 @@ All notable changes are recorded here. The format follows
 - Log lines show unprintable characters escaped.
 
 ### Added
+- Hosted ambience authoring can plan focused trials for explicitly selected
+  catalogue beds, with bounded long and short variant counts and durations.
 - Stations that play in order. Library tracks, albums, playlists and YouTube videos play one after another as given;
   each is shown by its title and artist, and Next and "what's next" work.
 - A track that cannot be played is skipped and named. After five in a row the station stops and says why.

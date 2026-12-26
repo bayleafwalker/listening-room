@@ -54,6 +54,48 @@ nix develop -c python scripts/hosted-ambience.py plan \
   --max-stability-credits 576 --max-eleven-credits 0
 ```
 
+### Focus on selected beds
+
+Use `--scope focused` with one or more distinct `--catalogue-id` values when
+only specific beds need a trial. The order of selectors determines job order;
+Stable seeds stay deterministic for each catalogue ID and variant regardless
+of that selection order. The existing pilot and catalogue manifests remain
+valid and unchanged. Focused plans record their catalogue selection and short
+parameters as additional fields. The default focused shape is one long and one
+short job per selected bed, restricted to the chosen provider. Long requests
+allow 1–12 variants and 180 or 360 seconds (alternating when no duration is
+chosen); short requests allow 1–6 one-shot detail variants, 1–30 whole seconds,
+and use the existing 40-credits-per-second estimate. The short detail request
+has the loop flag off, to preserve natural transitions such as a distant thunder
+roll fading away. Existing pilot and catalogue loop flags remain unchanged.
+
+For one long Stable Audio fireplace source, estimated 8 credits/$0.08:
+
+```sh
+nix develop -c python scripts/hosted-ambience.py plan \
+  --out /path/to/fireplace-trial.json --scope focused --provider stability \
+  --catalogue-id fireplace --long-variants 1 --long-duration 180 \
+  --max-estimated-usd 0.08 --max-stability-credits 8 --max-eleven-credits 0
+```
+
+For three separate 20-second ElevenLabs details (thunder, fireplace and wind),
+estimated 2,400 credits/$0.48:
+
+```sh
+nix develop -c python scripts/hosted-ambience.py plan \
+  --out /path/to/short-detail-trials.json --scope focused --provider elevenlabs \
+  --catalogue-id distant-thunder --catalogue-id fireplace --catalogue-id forest-wind \
+  --short-variants 1 --short-duration 20 \
+  --max-estimated-usd 0.48 --max-eleven-credits 2400 --max-stability-credits 0
+```
+
+A single 20-second detail estimates 800 credits/$0.16; a 30-second detail
+estimates 1,200 credits/$0.24. Validate and preview the focused manifest with
+the same dry-run `run` command and inspect its explicit caps before any
+separately approved paid execution. Exact existing catalogue prompts are used.
+All completed provider receipts, raw bytes and human review remain subject to
+the same retrieval and approval workflow.
+
 Amounts are planning estimates, using $0.01 per Stability credit and $0.0002
 per ElevenLabs credit, with 8 credits per successful Stable generation and 40
 ElevenLabs credits per requested second. Current subscription, taxes,
@@ -91,8 +133,12 @@ Audio submits a multipart request with `model=stable-audio-3`, explicit
 a safe 64-character generation ID; the manifest is saved before polling that
 ID. The result GET uses the same fixed provider and key. Each in-progress
 response must name the same ID and `status: in-progress`. The result must be
-HTTP 200 raw audio with the successful finish reason and the exact requested
-seed. Polling is bounded to 60 GETs per run with ten seconds between in-progress
+HTTP 200 raw audio with the exact requested seed and decoded expected codec.
+The documented successful finish-reason header is accepted when present. A real
+result returned HTTP 200, exact seed and valid WAV without that header; in this
+case the receipt retains `finish_reason: null` and the explicit completion
+basis `http-200-exact-seed-decoded-codec`. An explicitly unsuccessful finish
+reason still stops retrieval. Polling is bounded to 60 GETs per run with ten seconds between in-progress
 checks. `--max-polls` can reduce the bound. A subsequent run resumes the
 saved generation ID instead of submitting another paid request.
 
