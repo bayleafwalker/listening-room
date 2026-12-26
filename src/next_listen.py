@@ -1903,7 +1903,7 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         programmable = next_station.programmable(station)
         self.moods_card.set_visible(programmable)
         self.learned_card.set_visible(programmable)
-        self.upcoming.set_visible(programmable)
+        self.upcoming.set_visible(programmable or next_station.ordered(station))
         self.syncing = True
         try:
             chosen = next_station.choices(station)
@@ -2163,6 +2163,9 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
             self.upcoming_box.append(label(
                 'Tune in to this station to see what’s next.' if self.program() is None else
                 'Nothing queued yet.', ['section-note'], wrap=True))
+        missing = next_station.skipped(self.program(), station)
+        if missing:
+            self.upcoming_box.append(label(next_station.skipped_words(missing), ['section-note'], wrap=True))
 
     def mood_changed(self, key):
         if getattr(self, 'syncing', False) or not isinstance(self.station, dict):
@@ -2491,6 +2494,9 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         if destination == 'original':
             self.open_external(url)
             return
+        if destination == 'station':
+            self.station_from_playlist(url)
+            return
         if destination == 'video':
             self.watch_youtube({'url': url, 'name': 'YouTube video'})
             return
@@ -2504,6 +2510,31 @@ class ListenPage(TwitchShelfMixin, ServicesMixin, SourcesMixin, PlaysMixin):
         self.window.command('link', {'url': url, 'destination': destination},
                             done=(lambda _result: self.window.toast('Scene opened'))
                             if destination == 'picture' else None)
+
+    def station_from_playlist(self, url):
+        """Save a YouTube playlist's videos, with their titles, as a station that plays them in order. It is not
+        started: the toast offers that."""
+        import youtube_search
+        self.window.toast('Reading the playlist…')
+
+        def found(answer):
+            if self.closed:
+                return
+            station = station_engine.beside(youtube_search.playlist_station(answer), self.saved_stations())
+            words = '%d video%s' % (len(answer['rows']), '' if len(answer['rows']) == 1 else 's')
+            if answer['left_out']:
+                words += ', %d unavailable left out' % answer['left_out']
+
+            def saved(result):
+                created = (result or {}).get('station') or station
+                self.window.toast('Saved %s (%s)' % (next_station.name(created), words), 'Play',
+                                  lambda: self.tune_station(created))
+            self.window.command('station.save', {'station': station}, done=saved)
+
+        def failed(error):
+            if not self.closed:
+                self.window.toast(error_text(error), urgent=True)
+        run_async(lambda: youtube_search.playlist(url), found, failed, self.executor)
 
     def consider_launch_link(self):
         """Open the link a launch asked for as soon as that is possible: called for each snapshot, for a second

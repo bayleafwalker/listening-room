@@ -23,6 +23,7 @@ import living_light
 import pixel_catalogue
 import session_client
 import next_model as model
+import next_station
 from next_actions import RoomActions, Ticket, when_finished
 from next_async import call_on_main, error_text, pool, run_async
 from next_mini import MINI_CSS, MiniPlayer, MiniWindow
@@ -762,6 +763,15 @@ class NextWindow(Adw.ApplicationWindow):
                                error='It is taking longer than usual. If it starts after all, this card clears itself.')
                 self.render_pending()
         return False
+
+    def tell_skipped(self, snapshot):
+        """Name the tracks a station that plays in order has just passed over."""
+        now = [str(item.get('name') or 'A track') for item in (snapshot.get('station') or {}).get('skipped') or []]
+        before, self.skipped_told = getattr(self, 'skipped_told', None), now
+        if before is not None and now != before:
+            fresh = now[len(before):] if now[:len(before)] == before else now
+            if fresh:
+                self.toast(next_station.skipped_words(fresh))
 
     def pending_started(self, pending, snapshot):
         """The start ended with its room up: the card and the bar go. A room that is up without its music (the
@@ -1825,6 +1835,7 @@ class NextWindow(Adw.ApplicationWindow):
                 self.want_now = False
                 if (snapshot.get('errors') or {}).get('music'):
                     self.error_toast(snapshot['errors']['music'])
+        self.tell_skipped(snapshot)
         if self.due('mini', playing_changed, self.catalogue, self.presets):
             self.guard('mini', self.mini_player.update, snapshot)
         if self.mini_window is not None and self.due('mini-window', playing_changed, self.mini_window, self.catalogue, self.presets):

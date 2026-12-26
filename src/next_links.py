@@ -118,8 +118,22 @@ YOUTUBE_ORDER = (('music', 'Play'), ('video', 'Watch'), ('picture', 'Show as sce
                  ('atmosphere', 'Play as ambience'), ('original', 'Open elsewhere'))
 
 
+def playlist_link(preview):
+    """The YouTube playlist address a pasted link carries (a video's link can too), or None."""
+    import youtube_search
+    return next((url for url in ((preview or {}).get('original'), (preview or {}).get('url'))
+                 if url and youtube_search.playlist_id(url)), None)
+
+
 def sheet_destinations(preview):
-    """What the link sheet offers: the link's destinations, plus Watch for a YouTube video."""
+    """What the link sheet offers: the link's destinations, Watch for a YouTube video and a station for a playlist."""
+    offered = _sheet_destinations(preview)
+    if playlist_link(preview):
+        offered.insert(max(0, len(offered) - 1), ('station', 'Make a station'))     # above Open elsewhere
+    return offered
+
+
+def _sheet_destinations(preview):
     offered = destinations(preview)
     if (preview or {}).get('kind') != 'youtube' or 'music' not in dict(offered):
         return offered
@@ -197,6 +211,8 @@ class LinkSheet(Adw.Dialog):
             button = Gtk.Button(label=text)
             if key == 'video':
                 button.set_tooltip_text('Watch with sound in its own window')
+            if key == 'station':
+                button.set_tooltip_text('Save the playlist’s videos as a station that plays them in order')
             if key == 'music':
                 button.add_css_class('suggested-action')
                 button.add_css_class('pill')
@@ -209,7 +225,8 @@ class LinkSheet(Adw.Dialog):
 
     def _chosen(self, destination, choose, preview):
         self.close()
-        choose(destination, preview.get('url') or preview.get('original') or '')
+        choose(destination, (playlist_link(preview) if destination == 'station' else None)
+               or preview.get('url') or preview.get('original') or '')
 
 
 class AddLinkDialog(Adw.Dialog):

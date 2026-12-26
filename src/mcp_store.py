@@ -64,6 +64,7 @@ def _bounded_sources(sources):
     for source in sources if isinstance(sources, list) else ():
         if isinstance(source, dict):
             _bounded(source.get('name'), MAX_NAME, 'a source name')
+            _bounded(source.get('artist'), MAX_NAME, 'a source artist')
             _bounded(source.get('url'), MAX_URL, 'a source url')
 
 
@@ -420,15 +421,23 @@ class Store:
     @staticmethod
     def describe_station(station):
         sources = [dict(source, may_leave=station_engine.may_leave(source)) for source in station['sources']]
-        return {'id': station['id'], 'name': station['name'], 'sources': sources,
-                'presenter': station['presenter'], 'end_policy': station['end_policy'],
-                'play_here': play_here('station', station['id'])}
+        result = {'id': station['id'], 'name': station['name'], 'sources': sources,
+                  'plays_in_order': station_engine.in_order(station),
+                  'presenter': station['presenter'], 'end_policy': station['end_policy'],
+                  'play_here': play_here('station', station['id'])}
+        leaving = sum(source['may_leave'] for source in sources)
+        if not leaving:
+            result['note'] = 'This station plays only on the desktop: none of its sources may reach a stream others hear.'
+        elif leaving < len(sources):
+            result['note'] = ('On the desktop this station plays whole; a stream others hear carries %d of its %d sources.'
+                              % (leaving, len(sources)))
+        return result
 
     def stations(self):
         result = []
         for value in self._load('stations.json', []):
             try:
-                result.append(station_engine.normalize(value))
+                result.append(remote_sources.ordered(station_engine.normalize(value)))
             except (ValueError, TypeError):
                 continue
         return result

@@ -141,7 +141,24 @@ def source(value):
     if not _link(source_id, value.get('url')):
         raise ValueError('a %s source needs an https %s link' % (source_id, LINK_HOSTS[source_id][0]))
     label = value.get('name') if isinstance(value.get('name'), str) and value.get('name').strip() else NAMES[source_id]
-    return {'source_id': source_id, 'id': source_id, 'url': value['url'], 'name': label}
+    result = {'source_id': source_id, 'id': source_id, 'url': value['url'], 'name': label}
+    if source_id == 'youtube-video' and isinstance(value.get('artist'), str) and value['artist'].strip():
+        result['artist'] = value['artist']
+    return result
+
+
+def generation(sources, current=None):
+    """How a station from the service plays: several tracks (library tracks, albums and playlists, YouTube videos)
+    one after another, in the order given. Anything else as before (`current`, a collection by default)."""
+    if current in (None, 'collection') and isinstance(sources, list) and len(sources) > 1 \
+            and all(station_engine.track(source) for source in sources):
+        return {'kind': 'sequence'}
+    return {'kind': current or 'collection'}
+
+
+def ordered(station):
+    """A normalized station of several tracks saved before stations could play in order, made to."""
+    return dict(station, generation=generation(station['sources'], station['generation']['kind']))
 
 
 def station(identity, name, sources, presenter=None, end_policy=None):
@@ -150,6 +167,7 @@ def station(identity, name, sources, presenter=None, end_policy=None):
     if not isinstance(sources, list) or not sources:
         raise ValueError('choose one or more sources')
     value = {'id': identity, 'name': name, 'sources': [source(s) for s in sources]}
+    value['generation'] = generation(value['sources'])
     if presenter is not None:
         if (not isinstance(presenter, dict) or set(presenter) - {'enabled', 'budget'}
                 or not isinstance(presenter.get('budget') or {}, dict)):
@@ -164,7 +182,7 @@ def station(identity, name, sources, presenter=None, end_policy=None):
 
 STATION_KEYS = {'id', 'name', 'sources', 'fallbacks', 'preferences', 'end_policy', 'arc', 'generation', 'presenter',
                 'speech'}
-SOURCE_KEYS = {'source_id', 'id', 'name', 'reference', 'url', 'kind'}
+SOURCE_KEYS = {'source_id', 'id', 'name', 'artist', 'reference', 'url', 'kind'}
 
 
 def catalogue_ids():
@@ -211,4 +229,4 @@ def received(definition):
     catalogue = catalogue_ids()
     for value in sources + fallbacks:
         _accepted(value, catalogue)
-    return station_engine.normalize(definition)
+    return ordered(station_engine.normalize(definition))

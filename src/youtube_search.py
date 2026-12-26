@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.parse
 
 LIMIT = 8
 TIMEOUT_S = 25.
@@ -79,6 +80,71 @@ def parse(lines):
 def command(query, limit=LIMIT):
     return [executable() or 'yt-dlp', '--ignore-config', '--flat-playlist', '--dump-json', '--no-warnings',
             '--skip-download', '--socket-timeout', '10', 'ytsearch%d:%s' % (limit, query)]
+
+
+PLAYLIST_LIMIT = 200        # station_engine.MAX_SEQUENCE
+PLAYLIST_TIMEOUT_S = 60.
+PLAYLIST_HOSTS = ('youtube.com', 'www.youtube.com', 'music.youtube.com', 'm.youtube.com', 'youtu.be')
+UNAVAILABLE = ('[Private video]', '[Deleted video]', '[Unavailable video]')
+
+
+def playlist_id(url):
+    """The playlist a public YouTube or YouTube Music link names, or None."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme != 'https' or parts.port not in (None, 443) or parts.username or parts.password \
+                or parts.hostname not in PLAYLIST_HOSTS:
+            return None
+        values = urllib.parse.parse_qs(parts.query).get('list', [])
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return values[0] if len(values) == 1 and re.fullmatch(r'[A-Za-z0-9_-]{2,120}', values[0]) else None
+
+
+def playlist_command(url):
+    """The address is rebuilt from validated ids. A mix (RD...) exists only next to the video it starts from."""
+    identity = playlist_id(url)
+    address = 'https://www.youtube.com/playlist?list=' + identity
+    if identity.startswith('RD'):
+        video = (urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get('v') or [''])[0] or identity[-11:]
+        if VIDEO_ID.match(video):
+            address = 'https://www.youtube.com/watch?v=%s&list=%s' % (video, identity)
+    return [executable() or 'yt-dlp', '--ignore-config', '--yes-playlist', '--flat-playlist', '--dump-json',
+            '--no-warnings', '--skip-download', '--socket-timeout', '10', '--playlist-end', str(PLAYLIST_LIMIT), address]
+
+
+def playlist(url, cancel=None, runner=None):
+    """{'name', 'rows', 'left_out'}: the playable videos of a playlist in its order, and how many it lists that
+    are private or deleted. A read: it starts and saves nothing."""
+    if playlist_id(url) is None:
+        raise SearchError('That is not a public YouTube playlist link.')
+    if not available() and runner is None:
+        raise SearchError(MISSING)
+    lines = list((runner or run_process)(playlist_command(url), cancel, PLAYLIST_TIMEOUT_S))
+    rows = parse(lines)
+    kept = [row for row in rows if row['name'] not in UNAVAILABLE and not row['live']]
+    if not kept:
+        raise SearchError('YouTube listed no playable videos there. A private playlist cannot be read.')
+    name = ''
+    for line in lines[:1]:
+        try:
+            name = ' '.join(str(json.loads(line).get('playlist_title') or '').split())[:200]
+        except (ValueError, AttributeError):
+            pass
+    return {'name': name or 'YouTube playlist', 'rows': kept, 'left_out': len(rows) - len(kept)}
+
+
+def playlist_station(found):
+    """An unsaved station that plays a playlist's videos in their order."""
+    sources = []
+    for row in found['rows']:
+        source = {'source_id': 'youtube-video', 'id': 'youtube-video', 'name': row['name'], 'url': row['url'],
+                  'kind': 'radio', 'resolver': True}
+        if row['channel']:
+            source['artist'] = re.sub(r' - Topic$', '', row['channel'])
+        sources.append(source)
+    return {'name': found['name'], 'sources': sources, 'fallbacks': [], 'preferences': {}, 'end_policy': 'stop',
+            'arc': 'none', 'generation': {'kind': 'sequence'}}
 
 
 def run_process(argv, cancel, timeout):

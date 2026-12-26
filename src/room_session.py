@@ -350,7 +350,9 @@ class Backend:
             if hub.radio_info():
                 hub.player_command('radio', 'stop')
             return dict(source, id='music-assistant', kind='music_assistant')
-        if source.get('reference'):
+        if reference.get('provider') == 'youtube':
+            source = _video_source(source)
+        elif source.get('reference'):
             import online_services
             source = online_services.prepare_playback(source['reference'], cancel_event=cancel)
         if cancel.is_set():
@@ -366,7 +368,7 @@ class Backend:
             if 'crossover_seconds' in parameters:
                 kwargs.update(self.crossover())
             options = list(source.get('mpv_options') or [])
-            if source.get('reference', {}).get('provider') == 'jellyfin':
+            if source.get('reference', {}).get('provider') in TRACK_PROVIDERS:
                 # Retain the completed file long enough to observe a positive
                 # eof-reached property. A disappeared player is never evidence
                 # that a library track finished normally.
@@ -586,6 +588,20 @@ class Backend:
         return details
 
 
+TRACK_PROVIDERS = ('jellyfin', 'youtube')      # what plays as a track with an end, which a station goes on from
+MAX_SKIPS = 5               # tracks in a row a station in order passes over before it says it cannot play
+
+
+def _video_source(source):
+    """A YouTube track as a player source. Its address is made from the id and never kept with the session."""
+    reference = source['reference']
+    if not isinstance(reference.get('id'), str) or not station_engine.VIDEO_ID.fullmatch(reference['id']):
+        raise SessionError('Choose a YouTube video')
+    return {'id': 'youtube-' + reference['id'], 'kind': 'radio', 'resolver': True, 'reference': reference,
+            'url': station_engine.video_url(reference['id']),
+            'name': ' — '.join(x for x in (reference.get('artist'), reference.get('name')) if x) or 'YouTube video'}
+
+
 def _suggested_atmosphere(identity):
     """A room's own sound bed (a recipe's `bed`, an offline bed id), low under the music; none without one."""
     if identity:
@@ -685,6 +701,7 @@ class Controller:
         self.lighting_timer = None
         self.lighting_generation = 0
         self.auto_advance_pending = False
+        self.skipped = []         # tracks the running station passed over: [{'name', 'reason'}]
         self.eof_attempted = None
         self.reconnect_attempted = False
         self.playing_since = None
@@ -1301,7 +1318,7 @@ class Controller:
                                        'recent': self.program.recent,
                                        'current': (self.active or {}).get('music', {}).get('reference'),
                                        'explanation': self.program.explain(self.program.recent[-1]) if self.program.recent else [],
-                                       'hold': self.program.hold,
+                                       'hold': self.program.hold, 'skipped': self.skipped,
                                        'can_next': self.program.can_next(),
                                        'can_previous': False} if self.program else
                                       ({'definition': self.active['music']['station'], 'upcoming': [],
@@ -1341,7 +1358,7 @@ class Controller:
                 else:
                     self.playing_since = None
             selected = (self.active or {}).get('music') or {}
-            if music.get('status') != 'Stopped' and selected.get('reference', {}).get('provider') == 'jellyfin':
+            if music.get('status') != 'Stopped' and selected.get('reference', {}).get('provider') in TRACK_PROVIDERS:
                 queue = selected.get('queue') or []
                 index = selected.get('queue_index', 0)
                 track = queue[index] if isinstance(index, int) and 0 <= index < len(queue) else selected['reference']
@@ -1409,12 +1426,15 @@ class Controller:
                     recipe['music']['_station_continuation'] = True
                     recipe['music']['_station_reconnect'] = True
                     recipe['music']['position'] = 0
-                    self.enter({'recipe': recipe, '_automatic': True, '_request_generation': observed_generation, '_play': None})
+                    # A station in order that cannot reconnect goes on to its next track.
+                    ordered = _copy(self.program) if self.program and station_engine.in_order(self.program.station) else None
+                    self.enter({'recipe': recipe, '_automatic': True, '_request_generation': observed_generation, '_play': None,
+                                **({'_program_next': ordered} if ordered else {})})
                     return
                 eof_identity = (layers.get('music', {}).get('source_id'),
                                 selected.get('queue_index', 0), repr(selected.get('reference')))
                 if (self.media.get('eof_reached') is True
-                        and selected.get('reference', {}).get('provider') == 'jellyfin'
+                        and selected.get('reference', {}).get('provider') in TRACK_PROVIDERS
                         and layers.get('music', {}).get('source_id') == selected.get('source_id')
                         and observed_generation == self.generation
                         and (self.program is not None or int(selected.get('queue_index', 0)) + 1 < len(queue))
@@ -1616,6 +1636,29 @@ class Controller:
         except (OSError, ValueError, hub.HubError):
             return None
 
+    def _ordered_program(self, station, music, cancel):
+        """The programme of a station that plays in order: its tracks (an album's or a playlist's own, in theirs),
+        from the first one, or from the track the session was at. A replay plays what was heard, once."""
+        replay = music.pop('_station_replay', None)
+        if replay is not None:
+            return station_engine.Program(dict(station, end_policy='stop'), replay, trusted_resolver=self._metadata_cached)
+        items = []
+        for source in station['sources']:
+            item = station_engine.track(source)
+            if item.get('provider') == 'jellyfin' and item.get('type') != 'Audio':
+                import online_services
+                try:
+                    items += online_services.jellyfin_queue(item, cancel_event=cancel)
+                except (OSError, ValueError, hub.HubError):
+                    if cancel.is_set():
+                        raise
+                    items.append(item)      # it is passed over, and named, when its turn comes
+            else:
+                items.append(item)
+        program = station_engine.Program(station, items, trusted_resolver=self._metadata_cached)
+        program.start_at(music.get('reference'))
+        return program
+
     def _enter(self, recipe, source, generation, cancel, program_next=None, chime=False, starter=None):
         strict_guard = None
         strict_started = False
@@ -1645,9 +1688,23 @@ class Controller:
                 replay_items = recipe['music'].get('_station_replay')
                 reference = (replay_items[0] if isinstance(replay_items, list) and replay_items else
                              station['sources'][source_index].get('reference') or {})
-                if station['preferences'].get('speech') == 'Strict instrumental' and reference.get('provider') != 'jellyfin':
+                in_order = station_engine.in_order(station)
+                if station['preferences'].get('speech') == 'Strict instrumental' and (
+                        reference.get('provider') != 'jellyfin' and not in_order
+                        or in_order and any(not source_.get('reference') for source_ in station['sources'])):
                     raise SessionError('Strict instrumental requires verified library tracks')
-                if reference.get('provider') == 'jellyfin':
+                if in_order:
+                    new_program = self._ordered_program(station, recipe['music'], cancel)
+                    if not valid():
+                        return
+                    item = new_program.next()
+                    if not item:
+                        raise SessionError('This station has no playable tracks')
+                    for field in ('url', 'resolver', 'queue', 'queue_index', 'collection_reference'):
+                        recipe['music'].pop(field, None)
+                    recipe['music']['reference'] = item
+                    source = self._source(recipe)
+                elif reference.get('provider') == 'jellyfin':
                     import online_services
                     replay = recipe['music'].pop('_station_replay', None)
                     try:
@@ -1741,7 +1798,10 @@ class Controller:
             music_was_playing = (self.live.get('music') or {}).get('status') == 'Playing'
             if chime and not music_was_playing:
                 self._ring_when_music_starts(recipe, generation)
-            attempts = [source, source]
+            strict = bool(station and station['preferences'].get('speech') == 'Strict instrumental')
+            # A station in order goes on to its next track when one cannot be played, and tries each once.
+            ordered = (new_program or program_next) if station and station_engine.in_order(station) and not strict else None
+            attempts, skipped, own = [source] if ordered else [source, source], [], 1 if ordered else 2
             if station and station['preferences'].get('speech') != 'Strict instrumental':
                 for fallback in station.get('fallbacks', [])[fallback_offset if generated_fallback else 0:]:
                     try:
@@ -1759,13 +1819,21 @@ class Controller:
                         strict_started = True
                         if playback_cancel.is_set():
                             raise SessionError('Instrumental review was revoked')
-                    if index >= 2 or generated_fallback:
+                    if index >= own or generated_fallback:
                         used_fallback = True
                         new_program = None
                         for field in ('reference', 'queue', 'queue_index', 'collection_reference', 'url'):
                             recipe['music'].pop(field, None)
                     break
-                except (OSError, ValueError, hub.HubError):
+                except (OSError, ValueError, hub.HubError) as error:
+                    if ordered and valid() and index < own and len(skipped) < MAX_SKIPS:
+                        missing = attempt.get('reference') or {}
+                        ordered.not_aired(missing)
+                        skipped.append({'name': missing.get('name') or 'A track', 'reason': str(error)})
+                        item = ordered.next()
+                        if item:
+                            attempts.insert(own, self._source({'music': dict(recipe['music'], reference=item)}))
+                            own += 1
                     if not valid() or (strict_guard and playback_cancel.is_set()) or index == len(attempts) - 1 or not station:
                         raise
             if not valid():
@@ -1778,6 +1846,9 @@ class Controller:
                     if field in ('queue', 'queue_index') and recipe['music'].get('collection_reference'):
                         continue
                     recipe['music']['source_id' if field == 'id' else field] = actual[field]
+            if (actual.get('reference') or {}).get('provider') == 'youtube':
+                for field in ('queue', 'queue_index', 'collection_reference'):
+                    recipe['music'].pop(field, None)
             if used_fallback and (actual.get('reference') or {}).get('provider') == 'jellyfin':
                 candidates = actual.get('queue') or []
                 if candidates:
@@ -1827,6 +1898,9 @@ class Controller:
                     old_verified.close()
                 self.active = recipe
                 self.entry = {'id': generation, 'name': recipe['name'], 'state': 'started'}
+                if not continuation:
+                    self.skipped = []
+                self.skipped = (self.skipped + skipped)[-station_engine.MAX_RECENT:]
                 if station and new_program:
                     self.program = new_program
                 elif station and continuation and program_next is not None and not used_fallback:
@@ -2877,6 +2951,9 @@ class Controller:
                 music.update(reference=item, position=0, _station_continuation=True,
                              station=_copy(next_program.station))
                 music.pop('collection_reference', None)
+                if station_engine.in_order(next_program.station):
+                    for field in ('url', 'resolver', 'queue', 'queue_index'):
+                        music.pop(field, None)
                 return self.enter({'recipe': recipe, '_automatic': automatic, '_request_generation': expected_generation,
                                    '_program_next': next_program,
                                    '_play': {'who': 'queued'} if queued else {'who': 'follow', 'mark': 'station'}})
@@ -3677,6 +3754,8 @@ class Controller:
                 previous_index = -1
             source_index = (history.get('source_index', 0) if history else (previous_index + 1) % len(station['sources']))
             if not isinstance(source_index, int) or not 0 <= source_index < len(station['sources']):
+                source_index = 0
+            if station_engine.in_order(station):
                 source_index = 0
             source = _copy(station['sources'][source_index])
             if history:

@@ -584,7 +584,9 @@ TOOLS = {tool.name: tool for tool in (
          'programme, not in sync on two devices). Starts nothing.',
          {'target': TARGET_PROPERTY}, ('target',), session_status),
     Tool('create_station', 'compose', 'Save a new station. Sources use the app\'s ids: library with a Jellyfin '
-         'reference (from search_library), youtube-video or twitch-channel with a url. Each source reports '
+         'reference (from search_library), youtube-video (a single video; give its name and artist too) or '
+         'twitch-channel with a url. Several tracks, albums and videos play one after another, in the order given. '
+         'Each source reports '
          'may_leave (only library sources may reach a stream others hear). Optional presenter and end_policy. '
          'Plays nothing.',
          {'name': {'type': 'string'}, 'sources': {'type': 'array', 'items': {'type': 'object'}}, **STATION_OPTIONS},
@@ -1225,8 +1227,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise ValueError('a handoff station carries name, sources, presenter, end_policy and generation only')
             generation = definition.get('generation', {'kind': 'collection'})
             if (not isinstance(generation, dict) or set(generation) != {'kind'}
-                    or generation['kind'] not in ('collection', 'audiomuse')):
-                raise ValueError('generation is {"kind": "collection"} or {"kind": "audiomuse"}')
+                    or generation['kind'] not in ('collection', 'audiomuse', 'sequence')):
+                raise ValueError('generation is {"kind": "collection"}, {"kind": "audiomuse"} or {"kind": "sequence"}')
             sources = definition.get('sources')
             if not isinstance(sources, list) or any(not isinstance(source, dict) or 'resolver' in source
                                                     for source in sources):
