@@ -215,8 +215,16 @@ Three budgets, each a count per rolling minute, kept in memory:
 | `anonymous_per_minute` | client address | 60 | requests without a bearer token, the metadata documents included |
 
 A request over a budget gets `429` with `Retry-After` and has no effect. While an address is over its failed
-budget, no request with a bearer token from it causes an introspection call. The edge rate-limit rule stays the
-first line; these budgets are what the service guarantees by itself.
+budget, no request with a bearer token from it causes an introspection call, except one whose token was accepted
+recently (below). The edge rate-limit rule stays the first line; these budgets are what the service guarantees by
+itself.
+
+**Lockout (revision 2026-12-26).** An IPv6 client address counts with its /64. A fourth budget,
+`failed_auth_total_per_minute` (default twelve times `failed_auth_per_minute`), bounds the failed introspections of
+all addresses together; past it a token is refused with `503` and `Retry-After`, unasked. The digest of a token that
+was accepted for an enrolled identity is remembered for an hour (at most 256 digests, in memory). Such a token skips
+both failed budgets, and 4 of the 16 introspection slots are kept for such tokens. It is still introspected, and its
+identity still read, on every request; a `401` or a missing identity forgets it. No answer is cached.
 
 **No amplification (revision 2026-12-07).** A token that will be refused anyway must not cost one call to the
 authorization server per request. For one client address in one minute, the introspection calls that end in a
@@ -238,6 +246,8 @@ Less by default:
   `delete_station` are not offered publicly in O19O.
 - `tools/list` on a resource shows only the tools whose grant is in its ceiling. A tool outside it cannot be
   called, whatever the identity holds.
+- `list_history` and `list_taste` are not offered publicly, whatever the ceiling and the identity (revision
+  2026-12-26): a desktop's listening history does not go to a connector's vendor.
 - Token and identity management are never tools.
 
 Recommended first deployment: read and compose for both connectors, perform for neither. Perform is a separate
@@ -410,8 +420,8 @@ Nothing in this section has happened. The integration owner brings the operator 
 |---|---|---|
 | Expose at all | no | Without it O19O stops at a tested, unexposed listener |
 | Public name | `listen.kotona.app` | Any first-level name the edge certificate covers; it appears in public DNS and certificate logs |
-| Connectors | claude.ai and ChatGPT | One only: one resource, one provider, a smaller surface |
-| Ceiling per connector | read and compose | Read only: no stations can be saved from a chat. With perform: a chat can start, pause and stop sound on the named desktop |
+| Connectors | claude.ai only, at first | With ChatGPT: a second resource and provider |
+| Ceiling per connector | read, at first | With compose: stations can be saved from a chat. With perform: a chat can start, pause and stop sound on the named desktop |
 | Who is enrolled | the operator's own Authentik account | Each further person is one `identity add` |
 | A temporary `probe` resource and Authentik provider for the deployed probe | yes, removed at its end | No: audience and revocation are checked against real Authentik only by observation |
 | Authentik's machine endpoints open to Anthropic's range | yes (claude.ai cannot sign in otherwise) | No: ChatGPT only |
@@ -421,6 +431,12 @@ The operator confirms by answering, in the session or on the pull request, with 
 
 > I confirm the O19O public exposure: `<name>` through the appservice tunnel to the listening-mcp public listener,
 > connectors `<list>`, ceilings `<per connector>`, appservice commit `<sha>`.
+
+**A desktop target shares listening history.** An identity that names `desktop:<session>` lets the connector's
+vendor read what that desktop plays, and a vendor that asks over time holds its listening history. The history and
+taste tools are withheld on the public listener, but `session_status` is not. The first exposure is therefore
+claude.ai only, read-only (`"grants": ["read"]`), with no target on any identity, whatever the table's defaults
+allow later.
 
 A different commit, name, connector or ceiling needs a new confirmation. After it, the order is:
 
@@ -440,13 +456,17 @@ Each step stands alone, in order of speed. The LAN route is untouched by all of 
 
 1. **Seconds, no Git change:** delete the tunnel's public hostname rows for the name. The CNAME goes with them.
    Check from outside the LAN that the name no longer answers.
-2. **Seconds, on the service:** `listening-mcp identity revoke NAME` for every identity. Every public request then
-   gets `403`.
-3. **Minutes, at Authentik:** disable the two applications. Introspection then answers inactive, and every public
-   request gets `401`.
+2. **Seconds, on the service:** `listening-mcp identity revoke NAME --state DIR` for every identity (`identity list
+   --state DIR` names them; `DIR` is the running service's state directory). Every public request then gets `403`.
+3. **Minutes, at Authentik:** end the tokens themselves: delete the user's access and refresh tokens, or deactivate
+   the user, or rotate the provider's client secret (and the service's copy) and restart the Authentik worker.
 4. **Full removal:** revert the appservice change (the options, the port, the route, the allowlist entries, the
-   network policy rule and the blueprint providers), remove the WAF and Access additions and the address list, and
-   rotate both client secrets.
+   network policy rule and the blueprint providers), remove the WAF and Access additions and the address list,
+   rotate both client secrets and restart the Authentik worker.
+
+**What does not revoke (revision 2026-12-26).** On Authentik 2026.11.1, removing the application's group or user
+binding, or the application itself, does not stop access: introspection and refresh check neither, and each refresh
+rotates the refresh token with a new lifetime. A binding only stops new sign-ins. Revocation is step 2, or step 3.
 
 Roll back at once on: any `2xx` to a negative check of the probe, a credential found in a log, a burst of `4xx`
 or `429` that nobody can explain, an Authentik lockout of a household account, or a cloudflared crash loop.
@@ -485,7 +505,9 @@ or `429` that nobody can explain, an Authentik lockout of a household account, o
 - **Lockout from a shared address.** claude.ai and ChatGPT each arrive from a few addresses that all their
   customers share. Another customer who sends ten bad tokens a minute can keep the failed budget full and make
   the route answer `429` to the operator too. It costs availability of the public route only. The LAN is not
-  affected, and no data or authority is exposed.
+  affected, and no data or authority is exposed. Since 2026-12-26 a token accepted within the last hour is not
+  refused this way. A token not seen before (the first one, or the one a refresh returns) still can be, by a shared
+  address over its budget or by the budget of all addresses.
 - **No grant on the consent screen.** Authentik's consent shows scopes, not grants. What a connector may do is
   visible in `identity list` and in the resource's ceiling.
 - **Audience by dedicated provider.** With Authentik, the audience is the provider's client id, not the resource
@@ -655,3 +677,14 @@ No criterion is weakened. Criteria 5, 14 and 15 are extended; the contract secti
 - Control: the reference stub, extended and not committed, passes all 31. Six more violations each failed a
   check: no shape check, the shape checked only after introspection, cap refusals counted against the failed
   budget, no `Retry-After` on the cap's refusal, `access_token` accepted, and a space sent as `+`.
+
+### 2026-12-26, hardening (source: a security review of `cafe266`)
+
+Criteria 9, 10 and 14 change; the contract sections carry the rules.
+
+1. `list_history` and `list_taste` are withheld from the public listener (criteria 9 and 10). The oracle excludes
+   exactly these two from "every tool within the ceiling is offered" and from "the refusal names the grant".
+2. A token accepted recently is introspected although its address is over the failed budget (criterion 14). The
+   oracle's line now uses a token the service has not seen.
+3. IPv6 budgets count per /64, and `failed_auth_total_per_minute` bounds all addresses together.
+4. The rollback no longer claims that removing a binding or an application stops access.
