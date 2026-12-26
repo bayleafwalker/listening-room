@@ -2,8 +2,10 @@
 (docs/plans/listening-room-public-mcp.md). The listener itself is PublicHandler in mcp_service.py.
 
 A public resource is one MCP endpoint for one pre-registered OAuth client (claude.ai, ChatGPT). Its access tokens
-are checked by RFC 7662 introspection at the authorization server on every request, and nothing is cached: issuer,
-audience, expiry and subject are compared here, whatever the server says about `active`. Client secrets come from
+are checked by RFC 7662 introspection at the authorization server on every request, and no answer is cached: issuer,
+audience, expiry and subject are compared here, whatever the server says about `active`. (The digests of tokens that
+were recently accepted are remembered only so that others' bad tokens do not crowd them out; each is still
+introspected every time.) Client secrets come from
 the environment variables the configuration names; the file itself holds none.
 """
 import base64
@@ -27,13 +29,19 @@ WELL_KNOWN = '/.well-known/oauth-protected-resource'
 PUBLIC_GRANTS = ('read', 'compose', 'perform')      # configure is never offered on the public route
 INTROSPECT_SECONDS = 10                             # the authorization server's whole answer must arrive within this
 MAX_INTROSPECTIONS = 16                             # at once, over all resources; more are refused, not queued
+RESERVED_INTROSPECTIONS = 4                         # of those, kept for tokens that were accepted recently
+RECENT_SECONDS = 3600                               # how long an accepted token is remembered for that
+MAX_RECENT = 256                                    # and how many are, at most (by digest)
 MAX_REMEMBERED = 4096                               # over-budget tokens remembered (by digest) to refuse them unasked
 BEARER_SHAPES = ('jwt', 'any')
 JWT = re.compile(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+')   # three base64url segments
 MAX_ANSWER = 64 * 1024
 MAX_TOKEN = 4096
 WINDOW_SECONDS = 60
-LIMITS = {'failed_auth_per_minute': 10, 'requests_per_minute': 120, 'anonymous_per_minute': 60}
+# failed_auth_total_per_minute bounds the failed introspections of all addresses together; a configuration that
+# leaves it out gets TOTAL_PER_ADDRESS_LIMIT times failed_auth_per_minute.
+TOTAL_PER_ADDRESS_LIMIT = 12
+LIMITS = {'failed_auth_total_per_minute': 120, 'failed_auth_per_minute': 10, 'requests_per_minute': 120, 'anonymous_per_minute': 60}
 RESOURCE_KEYS = {'name', 'resource', 'issuer', 'introspection_endpoint', 'client_id', 'client_secret_env',
                  'audience', 'scopes', 'grants', 'bearer_shape'}
 HOST = re.compile(r'[A-Za-z0-9.-]+(:[0-9]{1,5})?')
@@ -170,17 +178,52 @@ class Public:
         self.failed = Budget(limits['failed_auth_per_minute'])
         self.requests = Budget(limits['requests_per_minute'])
         self.anonymous = Budget(limits['anonymous_per_minute'])
+        self.failed_total = Budget(limits['failed_auth_total_per_minute'])
         self.asking = threading.BoundedSemaphore(MAX_INTROSPECTIONS)
+        self.unknown = threading.BoundedSemaphore(MAX_INTROSPECTIONS - RESERVED_INTROSPECTIONS)
         self.over, self.over_lock = {}, threading.Lock()
+        self.recent, self.recent_lock = collections.OrderedDict(), threading.Lock()
 
-    def introspect(self, resource, token):
-        """introspect(), at most MAX_INTROSPECTIONS at once: a flood gets 503 rather than a queue at the server."""
-        if not self.asking.acquire(blocking=False):
-            raise Refused(503, 'too many tokens are being checked at once', asked=False)
+    def introspect(self, resource, token, recent=False):
+        """introspect(), at most MAX_INTROSPECTIONS at once: a flood gets 503 rather than a queue at the server.
+        Tokens not accepted recently leave RESERVED_INTROSPECTIONS of those free."""
+        busy = Refused(503, 'too many tokens are being checked at once', asked=False)
+        if not recent and not self.unknown.acquire(blocking=False):
+            raise busy
         try:
-            return introspect(resource, token)
+            if not self.asking.acquire(blocking=False):
+                raise busy
+            try:
+                return introspect(resource, token)
+            finally:
+                self.asking.release()
         finally:
-            self.asking.release()
+            if not recent:
+                self.unknown.release()
+
+    # A token accepted a moment ago skips the failed budgets and may use the reserved slots. It grants nothing: the
+    # token is introspected and its identity read on every request, and either refusal forgets it.
+
+    def accepted(self, resource, token):
+        key = resource.name, hashlib.sha256(token.encode()).digest()
+        with self.recent_lock:
+            self.recent[key] = time.monotonic()
+            self.recent.move_to_end(key)
+            while len(self.recent) > MAX_RECENT:
+                self.recent.popitem(last=False)
+
+    def recently_accepted(self, resource, token):
+        key = resource.name, hashlib.sha256(token.encode()).digest()
+        with self.recent_lock:
+            seen = self.recent.get(key)
+            if seen is not None and time.monotonic() - seen >= RECENT_SECONDS:
+                del self.recent[key]
+                return False
+            return seen is not None
+
+    def forget(self, resource, token):
+        with self.recent_lock:
+            self.recent.pop((resource.name, hashlib.sha256(token.encode()).digest()), None)
 
     def remember_over(self, resource, token, subject):
         """Remember that `token` on `resource` belongs to `subject`, who is over budget. Only refusals come of it."""
@@ -234,6 +277,8 @@ def load(path, environ=None):
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ConfigError('limits: %s is a positive whole number' % key)
         limits[key] = value
+    if 'failed_auth_total_per_minute' not in given:
+        limits['failed_auth_total_per_minute'] = TOTAL_PER_ADDRESS_LIMIT * limits['failed_auth_per_minute']
     return Public(resources, limits)
 
 
@@ -343,6 +388,14 @@ def resource_names(path):
 
 
 # ================================================================================================ budgets
+
+def budget_key(address):
+    """The key of a client address in the budgets: an IPv6 address counts with its whole /64, which one host can
+    usually choose from freely."""
+    if address.version == 6:
+        return str(ipaddress.IPv6Network((int(address), 64), strict=False))
+    return str(address)
+
 
 class Budget:
     """At most `limit` counted requests per key in any WINDOW_SECONDS, kept in memory."""

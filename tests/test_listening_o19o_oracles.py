@@ -33,6 +33,9 @@ Revision 2026-12-07b (source: the follow-up security review; Authentik introspec
 `token_type`): `Nothing.test_bearer_shape_is_checked_before_introspection` and
 `Forwarded.test_a_refusal_without_an_introspection_call_draws_on_no_budget`. Like Authentik, the fake now issues
 JWT-shaped tokens and sets no `token_type`; a token type other than Bearer, `access_token` included, is refused.
+
+Revision 2026-12-26 (hardening): `list_history` and `list_taste` are withheld from the public listener, and a token
+accepted recently is still introspected while its address is over the failed budget.
 """
 import base64
 import http.server
@@ -71,6 +74,7 @@ INTROSPECT_S = 10
 STARTUP_REFUSAL_S = 10
 GENEROUS = {'failed_auth_per_minute': 100000, 'requests_per_minute': 100000, 'anonymous_per_minute': 100000}
 DROP = object()
+WITHHELD = ('list_history', 'list_taste')            # never public: what a desktop's listener played and likes
 STATION_CANARY = 'Canary Station O19O'
 SECRET_ALPHA, SECRET_BETA = 'client-secret-canary-alpha-7c1e', 'client-secret-canary-beta-9d42'
 ENV_ALPHA, ENV_BETA, ENV_UNSET = 'LISTENING_O19O_SECRET_ALPHA', 'LISTENING_O19O_SECRET_BETA', 'LISTENING_O19O_SECRET_UNSET'
@@ -961,7 +965,9 @@ class PublicGrants(PublicCase):
                 self.assertEqual(grant, catalogue.get(tool), '%s declares the grant the LAN catalogue declares' % tool)
                 self.assertIn(grant, ceiling, '%s lists %s, whose grant %s is outside its ceiling' % (name, tool, grant))
             for tool, grant in catalogue.items():
-                if grant in ceiling:
+                if tool in WITHHELD:
+                    self.assertNotIn(tool, listed, '%s withholds %s' % (name, tool))
+                elif grant in ceiling:
                     self.assertIn(tool, listed, '%s offers %s (%s is in its ceiling)' % (name, tool, grant))
             self.assertNotIn('configure', listed.values(), 'no configure tool is offered publicly')
         self.assertEqual(sorted(g for g in set(catalogue.values())), sorted(GRANTS), 'fixture: the LAN catalogue has all four grants')
@@ -982,13 +988,13 @@ class PublicGrants(PublicCase):
             for tool, grant in tools.items():
                 for label, remote in members[name].items():
                     held = GRANTS if label == 'all' else () if label == 'none' else (label,)
-                    if grant in held and grant in ceiling:
+                    if grant in held and grant in ceiling and tool not in WITHHELD:
                         continue
                     for args in ({}, arguments):
                         status, body = remote.call(tool, args)
                         text = lan.refusal_text(status, body)
                         self.assertIsNotNone(text, '%s on %s as %s was not refused' % (tool, name, label))
-                        if grant in ceiling:
+                        if grant in ceiling and tool not in WITHHELD:
                             self.assertIn(grant, text.lower(), '%s on %s as %s: the refusal names the %s grant: %s' % (
                                 tool, name, label, grant, text))
         time.sleep(.3)
@@ -1075,8 +1081,9 @@ class Forwarded(PublicCase):
         for forwarded in ('203.0.113.51, 203.0.113.50', '203.0.113.50, 127.0.0.1', '203.0.113.50,127.0.0.1, 127.0.0.1'):
             self.assertEqual(send(deployment.public, deployment.path('beta'), INITIALIZE, token=jwt_shaped('again'), forwarded=forwarded)[0],
                              429, 'the limited address is the right-most hop that is not a trusted proxy: %r' % forwarded)
-        self.assertEqual(send(deployment.public, deployment.path('beta'), INITIALIZE, token=good, forwarded='203.0.113.50')[0], 429,
-                         'while limited, the address gets no introspection at all, whatever the token')
+        unseen = self.token(deployment, 'beta', 'subject-full')
+        self.assertEqual(send(deployment.public, deployment.path('beta'), INITIALIZE, token=unseen, forwarded='203.0.113.50')[0], 429,
+                         'while limited, the address gets no introspection for a token not accepted before')
         self.assertEqual(len(self.server.calls), asked)
         self.assertEqual(send(deployment.public, deployment.path('beta'), INITIALIZE, token=jwt_shaped('other'), forwarded='203.0.113.50, 203.0.113.51')[0],
                          401, 'another right-most address is not limited')
