@@ -16,7 +16,7 @@ import numpy as np
 import soundfile as sf
 
 
-FORMATS = {"WAV": "wav", "WAVEX": "wav", "RF64": "wav", "FLAC": "flac", "OGG": "ogg"}
+FORMATS = {"WAV": "wav", "WAVEX": "wav", "RF64": "wav", "FLAC": "flac", "OGG": "ogg", "MPEG": "mp3", "MP3": "mp3"}
 MAX_SECONDS = 600
 BLOCK_FRAMES = 65536
 
@@ -54,8 +54,9 @@ def measure(path):
     before = identity(path)
     with sf.SoundFile(path) as source:
         frames, rate, channels = source.frames, source.samplerate, source.channels
-        if source.format not in FORMATS or not 1 <= channels <= 2 or not 8000 <= rate <= 192000:
-            raise ValueError("Expected mono/stereo WAV, FLAC or Ogg audio at 8–192 kHz")
+        if (source.format not in FORMATS or source.format in ("MPEG", "MP3") and source.subtype != "MPEG_LAYER_III"
+                or not 1 <= channels <= 2 or not 8000 <= rate <= 192000):
+            raise ValueError("Expected mono/stereo WAV, FLAC, Ogg or MP3 audio at 8–192 kHz")
         if not 3 <= frames <= MAX_SECONDS * rate:
             raise ValueError(f"Expected 3 frames to {MAX_SECONDS} seconds of audio")
         demuxer = FORMATS[source.format]
