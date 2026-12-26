@@ -6,6 +6,10 @@ beds, and ElevenLabs SFX v3 is a shorter-detail or alternate source. The tool
 never starts playback, changes a room, or installs a generated artifact. Start
 with a rain pilot and listen before considering a catalogue batch.
 
+Existing web-app, DAW and authorized MCP exports can enter the same listening
+review workflow through [offline ambience intake](ambience-intake.md), without
+using this API batch manifest or executing a paid request.
+
 ## Plan locally
 
 From the Listening Room checkout, use the repository development shell. Planning
