@@ -1,10 +1,10 @@
-"""Original, offline procedural sound beds packaged with Listening Room.
-
-These are synthesized textures, never recordings of people or licensed samples.
-"""
+"""Offline Night atmospheres and optional local replacements."""
 import os
 from pathlib import Path
+import wave
 
+NIGHT_RATE = 48000
+NIGHT_PROVENANCE = 'Night • edited Sound generations with procedural layers'
 SOUNDS = (
     {'id': 'rain-glass', 'name': 'Rain on glass', 'outdoor': True,
      'description': 'Dense small droplets on sheltered glass, with a few larger drops and runnels over a soft wash.'},
@@ -13,11 +13,11 @@ SOUNDS = (
     {'id': 'distant-thunder', 'name': 'Distant thunder', 'outdoor': True,
      'description': 'Low, slow rumbles that roll and fade at irregular intervals over light rain.'},
     {'id': 'forest-wind', 'name': 'Forest wind', 'outdoor': True,
-     'description': 'Slow gusts with leaf rustle that rises and falls with them; no bird calls or voices.'},
+     'description': 'Leaves flutter in soft gusts above a quiet babbling brook.'},
     {'id': 'train-carriage', 'name': 'Train carriage', 'outdoor': False,
      'description': 'A low carriage rumble with a gentle sway and rail-joint clacks in pairs.'},
-    {'id': 'cafe-murmur', 'name': 'Café · nonverbal murmur', 'outdoor': False,
-     'description': 'Synthetic, unintelligible babble with soft cup clinks and the odd chair movement; no recorded voices.'},
+    {'id': 'cafe-murmur', 'name': 'Café · quiet murmur', 'outdoor': False,
+     'description': 'Distant, indistinct conversation and the occasional clink of a cup.'},
 )
 
 
@@ -35,22 +35,64 @@ def spatial_profile():
         return 'speakers'
 
 
+def valid_loop(path):
+    """Validate a local PCM WAV without decoding the entire file on the UI thread."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        with wave.open(str(path), 'rb') as audio:
+            rate = audio.getframerate()
+            if (audio.getnchannels() != 2 or audio.getsampwidth() not in (2, 3)
+                    or not 24000 <= rate <= 48000 or audio.getnframes() != 40 * rate):
+                return False
+            audio.setpos(audio.getnframes() - 1)
+            return len(audio.readframes(1)) == 2 * audio.getsampwidth()
+    except (OSError, EOFError, RuntimeError, wave.Error):
+        return False
+
+
+def _replacement(identity, spatial):
+    """Only named, complete PCM loops in the user's sound folder can replace a bed."""
+    home = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share')
+    if not home.is_absolute():
+        return None
+    base = home / 'listening-hub' / 'atmospheres'
+    for folder in ([base / 'headphones', base] if spatial == 'headphones' else [base]):
+        path = folder / (identity + '.wav')
+        if valid_loop(path):
+            return path
+    return None
+
+
+def _preset(item, spatial):
+    identity = item['id']
+    local = dict(item, kind='local', source_id=identity)
+    replacement = _replacement(identity, spatial)
+    if replacement:
+        return dict(local, url=str(replacement), available=True, license='NOASSERTION',
+                    description='Local replacement for ' + item['name'] + '.',
+                    provenance='User-supplied WAV')
+    path = asset_directory() / (identity + '.wav')
+    headphones = path.parent / 'headphones' / path.name
+    return dict(local, url=str(headphones if spatial == 'headphones' and headphones.is_file() else path),
+                available=path.is_file(), license='NOASSERTION', provenance=NIGHT_PROVENANCE)
+
+
+def _bed(identity, spatial):
+    return next((_preset(item, spatial) for item in SOUNDS if item['id'] == identity), None)
+
+
 def bed_path(identity, spatial=None):
-    """The asset file of a bed in a presentation: speakers in atmospheres/, headphones in atmospheres/headphones/
-    (the speaker file when a build has no headphone one)."""
-    spatial = spatial or spatial_profile()
-    base = asset_directory()
-    if spatial == 'headphones' and (base / 'headphones' / (identity + '.wav')).is_file():
-        return base / 'headphones' / (identity + '.wav')
-    return base / (identity + '.wav')
+    """The resolved path for one known offline sound."""
+    item = _bed(identity, spatial or spatial_profile())
+    if item is None:
+        raise ValueError('Unknown atmosphere')
+    return Path(item['url'])
 
 
 def presets(spatial=None):
-    return [dict(item, kind='local', source_id=item['id'],
-                 url=str(bed_path(item['id'], spatial)),
-                 available=(asset_directory() / (item['id'] + '.wav')).is_file(),
-                 license='CC0-1.0', provenance='Original procedural synthesis; no sampled recordings')
-            for item in SOUNDS]
+    spatial = spatial or spatial_profile()
+    return [_preset(item, spatial) for item in SOUNDS]
 
 
 def scores():
@@ -85,7 +127,7 @@ def _room_name(room_id):
 def find(identity, spatial=None):
     """A preset or room score by id, without rendering anything. Any room has a score."""
     spatial = spatial or spatial_profile()
-    item = next((item for item in presets(spatial) if item['id'] == identity), None)
+    item = _bed(identity, spatial)
     if item is None and isinstance(identity, str) and identity.startswith('score-'):
         import room_score
         try:
@@ -125,7 +167,7 @@ def source(identity, cancel_event=None, spatial=None):
                 if spatial or (cancel_event is not None and cancel_event.is_set()) or spatial_profile() == wanted:
                     raise
     spatial = spatial or spatial_profile()
-    item = next((item for item in presets(spatial) if item['id'] == identity), None)
+    item = _bed(identity, spatial)
     if item is None:
         raise ValueError('Choose an atmosphere from the offline collection')
     if not item['available']:

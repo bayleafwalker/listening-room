@@ -67,7 +67,7 @@ class DesktopStations(unittest.TestCase):
         self.assertIn('Piano &amp; strings', value['text'])
 
     def test_offline_main_audio_accepts_only_its_catalogue_asset(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {'LISTENING_HUB_ASSETS': directory}):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {'XDG_DATA_HOME': directory, 'LISTENING_HUB_ASSETS': directory}):
             folder = Path(directory) / 'atmospheres'
             folder.mkdir()
             audio = folder / 'rain-glass.wav'

@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Changed
+- Night replaces all six offline sounds on speakers and headphones. Forest wind
+  has rustling leaves and a quiet brook, the train has a steady wheel rhythm
+  and café conversation sits farther back. Opening the window all the way
+  restores the full frequency range. The [catalogue check](docs/runbooks/audio-review.md)
+  flags abrupt peaks and loop problems.
 - A saved MCP station of several tracks now plays all of them in order; the desktop played one of them per start.
   Update the desktop app before the MCP service: an older app refuses these stations.
 

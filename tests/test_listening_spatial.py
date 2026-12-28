@@ -24,6 +24,7 @@ class Isolated(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.environment = patch.dict(os.environ, {'XDG_CONFIG_HOME': self.directory.name + '/config',
                                                    'XDG_CACHE_HOME': self.directory.name + '/cache',
+                                                   'XDG_DATA_HOME': self.directory.name + '/data',
                                                    'LISTENING_HUB_ASSETS': self.directory.name + '/assets'})
         self.environment.start()
 

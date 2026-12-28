@@ -119,6 +119,22 @@ ambience playing, the Mix offers **Room score**; Listen lists every room's score
 with the offline sounds; and when a station cannot be reached, the card offers
 **Play the room's score**, so a room still sounds like itself offline.
 
+**Night ambience.** All six offline sounds come with separate speaker and
+headphone mixes. Forest wind combines rustling leaves with a quiet brook.
+The train has paired wheel sounds and the café has distant conversation.
+The [Night masters](src/night/README.md) play entirely offline.
+
+**Local ambience.** To try another version of a sound, put its WAV in
+`~/.local/share/listening-hub/atmospheres/` (or `$XDG_DATA_HOME/listening-hub/atmospheres/`).
+Use a 40-second stereo PCM loop, 16 or 24 bit at 24–48 kHz. The filenames are
+`rain-glass.wav`, `fireplace.wav`, `distant-thunder.wav`, `forest-wind.wav`,
+`train-carriage.wav` and `cafe-murmur.wav`. Each replaces just that sound the
+next time it starts. Both presentations use the same local file unless you
+put a separate copy in the `headphones/` subfolder. Move a file out to restore
+the built-in version. Missing, truncated and unsupported files fall back
+automatically. [Review tools](docs/runbooks/audio-review.md) can check levels
+and loop joins before you listen.
+
 **Arrival.** Entering a room rings a soft **arrival chime**, and when the sleep timer ends a **closing bell** rings
 out and fades for a long time. Both are made on your computer in the room's key, quieter than the room's music
 and never louder than the room volume allows; they are silent at volume 0 or with the music muted, and they ring

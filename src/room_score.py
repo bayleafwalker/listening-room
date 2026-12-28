@@ -3,7 +3,7 @@
 Each room has a profile (key, mode, tempo, chord progression and instrument palette); any
 other room id gets a profile chosen by its seed. The score is a seamless stereo loop: every
 note, pad and reverb tail wraps around one circular buffer, so the end flows into the start.
-Nothing is sampled or recorded and nothing is fetched; output is CC0-1.0 like the beds.
+Nothing is sampled or recorded and nothing is fetched; output is CC0-1.0.
 
 Rendering takes a few seconds, so it happens on first use and the result is cached under
 $XDG_CACHE_HOME/listening-hub/scores/. Usage for a one-off render:

@@ -42,7 +42,8 @@ let
     ps.pycairo
     ps.pillow
     ps.pyyaml
-    ps.numpy # the spatial presentation of the sound beds (render_atmospheres.py)
+    ps.numpy
+    ps.soundfile # decode the lossless Night masters
   ]);
   python = python3.withPackages (ps: [
     ps.pygobject3
@@ -93,7 +94,7 @@ let
     gst_all_1.gst-libav
   ];
   # The rendered scene loops and sound beds, built from src/artwork and
-  # src/scene_tuning only (see assets.nix).
+  # src/scene_tuning and src/night (see assets.nix).
   rendered = import ./assets.nix {
     inherit lib stdenvNoCC ffmpeg;
     python = assetPython;

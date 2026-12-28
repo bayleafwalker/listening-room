@@ -1,9 +1,11 @@
 """Signal quality and owned local-atmosphere lifecycle checks."""
 from array import array
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -21,6 +23,39 @@ import audio_devices
 
 
 class AtmosphereTests(unittest.TestCase):
+    def test_open_window_preserves_the_full_band(self):
+        self.assertEqual(layers._window_filter({}), '@room-window:lavfi=[anull]')
+        self.assertEqual(layers._window_filter({'window_open': 100}), layers._window_filter({}))
+        self.assertIn('lowpass', layers._window_filter({'window_open': 80}))
+
+    def test_packaged_night_masters_reach_both_playback_profiles_losslessly(self):
+        import numpy as np
+        import soundfile as sf
+
+        script = Path(render.__file__)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+                os.environ, XDG_DATA_HOME=folder, LISTENING_HUB_ASSETS=folder):
+            subprocess.run([sys.executable, str(script), folder], check=True)
+            root = catalogue.asset_directory()
+            manifest = json.loads((root / 'provenance.json').read_text())
+            self.assertEqual(manifest['source'], 'src/night')
+            self.assertEqual(len(manifest['sounds']), 6)
+            for item in manifest['sounds']:
+                for profile in ('speakers', 'headphones'):
+                    info = item if profile == 'speakers' else item['other_profiles'][profile]
+                    wav = root / info['file']
+                    source = catalogue.source(item['id'], spatial=profile)
+                    self.assertEqual(Path(source['url']), wav)
+                    self.assertEqual(source['provenance'], manifest['provenance'])
+                    self.assertEqual(source['license'], manifest['license'])
+                    self.assertEqual(hashlib.sha256(wav.read_bytes()).hexdigest(), info['sha256'])
+                    master = script.parent / 'night' / wav.relative_to(root).with_suffix('.flac')
+                    expected, rate = sf.read(master, dtype='int32')
+                    actual, output_rate = sf.read(wav, dtype='int32')
+                    self.assertEqual((rate, output_rate, actual.shape), (48000, 48000, (1920000, 2)))
+                    self.assertEqual(sf.info(wav).subtype, 'PCM_24')
+                    np.testing.assert_array_equal(actual, expected)
+
     def test_deterministic_signal_energy_peak_and_loop_seam(self):
         for item in catalogue.SOUNDS:
             with self.subTest(sound=item['id']):
@@ -47,7 +82,7 @@ class AtmosphereTests(unittest.TestCase):
         self.assertLess(roughness('distant-thunder'), roughness('rain-glass') * .5)
 
     def test_wav_provenance_and_missing_asset_failure(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'LISTENING_HUB_ASSETS':folder}):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_DATA_HOME':folder, 'LISTENING_HUB_ASSETS':folder}):
             with self.assertRaisesRegex(ValueError, 'unavailable'):
                 catalogue.source('rain-glass')
             manifest = render.write_assets(folder, rate=8000, seconds=2)
@@ -65,7 +100,7 @@ class AtmosphereTests(unittest.TestCase):
         connection.__enter__.return_value = connection
         connection.recv.return_value = b'{"event":"file-loaded"}\n{"event":"playback-restart"}\n'
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
-                'LISTENING_HUB_ASSETS':folder,'XDG_RUNTIME_DIR':folder,'XDG_STATE_HOME':folder}), \
+                'XDG_DATA_HOME':folder, 'LISTENING_HUB_ASSETS':folder,'XDG_RUNTIME_DIR':folder,'XDG_STATE_HOME':folder}), \
                 patch.object(layers.shutil,'which',return_value='/bin/mpv') as which, \
                 patch.object(layers,'state',return_value=None), \
                 patch.object(layers,'_ipc') as ipc, \

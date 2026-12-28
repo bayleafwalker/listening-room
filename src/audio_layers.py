@@ -197,7 +197,9 @@ def _window_gain(source):
 
 
 def _window_filter(source):
-    # The packaged mono beds are 24 kHz: stay below their 12 kHz Nyquist limit.
+    # Keep a replaceable filter for live window changes. Local WAVs can be as low as 24 kHz.
+    if source.get('window_open', 100) >= 100:
+        return '@room-window:lavfi=[anull]'
     cutoff = 900 + 9100 * (source.get('window_open', 100) / 100) ** 2
     return '@room-window:lavfi=[lowpass=f=' + str(round(cutoff)) + ']'
 

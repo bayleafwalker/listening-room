@@ -21,6 +21,7 @@ stdenvNoCC.mkDerivation {
         && (
           toString path == toString ../src
           || builtins.elem relative [
+            "night"
             "artwork"
             "scene_tuning"
           ]
@@ -28,6 +29,7 @@ stdenvNoCC.mkDerivation {
           || lib.hasPrefix "scene_tuning/" relative
         )
       )
+      || lib.hasPrefix "night/" relative
       || lib.hasPrefix "artwork/" relative
       || lib.hasPrefix "scene_tuning/" relative
       || builtins.elem relative [

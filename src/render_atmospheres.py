@@ -1,7 +1,9 @@
-"""Render deterministic original sound textures. Generated WAVs: CC0-1.0.
+"""Unpack the Night masters for playback or render the procedural reference set.
 
-Usage: python render_atmospheres.py ASSET_DIRECTORY
-The textures repeat over forty seconds; all envelopes, filters and events wrap
+Usage: python render_atmospheres.py ASSET_DIRECTORY [--procedural]
+
+Only the procedural reference set is CC0-1.0.
+The procedural textures repeat over forty seconds; all envelopes, filters and events wrap
 around the same circular buffer. No third-party recordings, speech or network
 access. Plain Python for the mono beds; the stereo presentations (O16S) also need numpy, which the asset build provides.
 
@@ -27,7 +29,7 @@ import random
 import sys
 import wave
 
-from atmosphere_catalogue import SOUNDS
+from atmosphere_catalogue import NIGHT_PROVENANCE, NIGHT_RATE, SOUNDS
 
 RATE = 24000
 SECONDS = 40
@@ -191,36 +193,63 @@ def tscale(seconds):
     return min(1.0, seconds / SECONDS)
 
 
-def rain_layer(rng, count, rate, seconds, density=1.0, level=1.0, wash_level=.06, spread=.75):
+def reflections(signal, rate, taps):
+    """Short, dark reflections. Delays wrap so tails survive the loop boundary."""
+    result = signal[:]
+    for delay, gain, cutoff in taps:
+        tail = lowpass(signal, cutoff, rate)
+        offset = round(delay * rate) % len(signal)
+        for i, sample in enumerate(tail[-offset:] + tail[:-offset]):
+            result[i] += gain * sample
+    return result
+
+
+def rain_layer(rng, count, rate, seconds, density=1.0, level=1.0, wash_level=.064, spread=.75, close=True):
     """Wash, dense small droplets with varied pitch and level, plinks and runnels."""
     white = noise(rng, count)
     wash = mix(count, (.55, biquad(white, 'bp', 3000, .4, rate)),
-               (.12, biquad(white, 'lp', 700, .7, rate)))
+               (.135, biquad(white, 'lp', 700, .7, rate)))
     wash = multiply(wash, scaled(rng, count, seconds * .5, .8, 1.15))
     out = silence(count)
+    # Keep splashes independent so varying their duration leaves the storm timeline intact.
+    splash = random.Random('rain on the pane')
+    spray = silence(count) if close else None
     for _ in range(max(2, int(seconds * 125 * density))):
-        ring(out, rng.randrange(count), math.exp(rng.uniform(math.log(1900), math.log(6500))),
-             rng.uniform(.0012, .0042), .035 * math.exp(rng.gauss(0, spread)), rate)
+        at = rng.randrange(count)
+        pitch = math.exp(rng.uniform(math.log(1550), math.log(5600)))
+        decay = rng.uniform(.0012, .0042)
+        strength = .30 * math.tanh(.118 * math.exp(rng.gauss(0, spread)))
+        if close:
+            burst(spray, at, int(rate * decay * 1.6), min(strength, .15) * 1.35, splash)
+            decay *= .64
+        ring(out, at, pitch, decay, strength, rate)
     for _ in range(max(1, int(seconds * 7 * density))):
         ring(out, rng.randrange(count), rng.uniform(1100, 2800), rng.uniform(.006, .014),
              .05 * math.exp(rng.gauss(0, .4)), rate)
     for _ in range(max(1, int(seconds * .55 * density))):
         start = rng.randrange(count)
-        ring(out, start, rng.uniform(550, 1100), rng.uniform(.025, .045),
+        ring(out, start, rng.uniform(550, 1100), rng.uniform(.016, .030),
              .065 * math.exp(rng.gauss(0, .3)), rate)
         ring(out, start, rng.uniform(2800, 4200), .004, .12, rate)
     runnels = silence(control_length(seconds))
     for _ in range(max(1, int(seconds / 4.5 * density))):
         add_bump(runnels, rng.uniform(0, seconds), rng.uniform(.25, .6),
                  rng.uniform(.5, 1.3), rng.uniform(.5, 1.0), tail=0)
-    trickle = multiply(biquad(white, 'bp', 4800, 1.6, rate), upsample(runnels, count))
-    return parts(count, wash=[(level * wash_level, wash), (level * .11, trickle)], events=[(level, out)])
+    # A rivulet breaks into small taps along the sill.
+    for i, flow in enumerate(runnels):
+        if close and flow and rng.random() < flow * .14:
+            ring(out, int(i * rate / CONTROL_RATE), rng.uniform(720, 1550), .009, .05 * flow, rate)
+    if close:
+        out = mix(count, (1.0, out), (1.0, biquad(spray, 'bp', 3700, .8, rate)))
+    out = reflections(out, rate, ((.0037, .34, 1850), (.012, .21, 1200)))
+    trickle = multiply(biquad(white, 'bp', 3650, 1.1, rate), upsample(runnels, count))
+    return parts(count, wash=[(level * wash_level, wash), (level * .067, trickle)], events=[(level, out)])
 
 
 def fire(rng, count, rate, seconds):
     white = noise(rng, count)
-    roar = mix(count, (.9, biquad(white, 'lp', 135, .7, rate)),
-               (.35, biquad(white, 'bp', 380, .8, rate)))
+    roar = mix(count, (1.25, biquad(white, 'lp', 115, .7, rate)),
+               (.23, biquad(white, 'bp', 380, 1.15, rate)))
     flicker = scaled(rng, count, seconds * 1.4, .55, 1.1)
     out = multiply(roar, flicker)
     hiss_env = silence(control_length(seconds))
@@ -236,15 +265,18 @@ def fire(rng, count, rate, seconds):
             kind = rng.random()
             if kind < .78:
                 burst(events, at, int(rng.uniform(.001, .005) * rate),
-                      .13 * math.exp(rng.gauss(0, .85)), rng)
+                      .40 * math.tanh(.34 * math.exp(rng.gauss(0, .85))), rng)
             elif kind < .97:
                 ring(events, at, rng.uniform(700, 2400), rng.uniform(.002, .006),
-                     .30 * math.exp(rng.gauss(0, .5)), rate, phase=1.2)
+                     .18 * math.tanh(1.32 * math.exp(rng.gauss(0, .5))), rate, phase=1.2)
                 burst(events, at, int(.003 * rate), .20, rng)
             else:
-                ring(events, at, rng.uniform(240, 520), rng.uniform(.01, .02), .75, rate, phase=1.2)
-                burst(events, at, int(.006 * rate), .35, rng)
-    return parts(count, wash=[(.24, out), (.04, hiss)], events=[(1.0, events)])
+                ring(events, at, rng.uniform(240, 520), rng.uniform(.005, .010), .094, rate, phase=1.2)
+                burst(events, at, int(.006 * rate), .26, rng)
+    # A hollow log answers each snap with a softer, lower knock.
+    wood = biquad(events, 'bp', 460, 2.2, rate)
+    sparks = biquad(events, 'lp', 5400, .7, rate)
+    return parts(count, wash=[(.255, out), (.023, hiss)], events=[(.85, sparks), (.62, wood)])
 
 
 def thunder(rng, count, rate, seconds):
@@ -252,7 +284,7 @@ def thunder(rng, count, rate, seconds):
     # Light rain that is clearly audible between the rolls: a few evenly sized droplets plus a wash that swells and
     # fades over seconds. Sharp or dense droplets would either hide a loop-seam click or make thunder sound like
     # the rain bed; the swells keep the rain below the rain-on-glass bed's typical level.
-    rain = rain_layer(rng, count, rate, seconds, density=.15, level=.15, wash_level=0, spread=.3)
+    rain = rain_layer(rng, count, rate, seconds, density=.15, level=.15, wash_level=0, spread=.3, close=False)
     wash = biquad(noise(rng, count), 'bp', 3200, .5, rate)
     swell = scaled(rng, count, seconds * .5, .1, 1.0, power=3.5)
     white = noise(rng, count)
@@ -270,10 +302,13 @@ def thunder(rng, count, rate, seconds):
                      rng.uniform(1.4, 2.6) * scale, rng.uniform(.25, .6), tail=2.0)
     # a faint continuous rumble under the rolls, so the quiet between them is never silent
     env = array('f', (e + .036 for e in upsample(envelope, count)))
-    rumble = multiply(sub, env)
+    # The high front arrives first. Low echoes return from farther away
+    # after the front has passed, with less bass below a speaker's range.
+    rumble = multiply(biquad(sub, 'hp', 21, .7, rate), env)
+    rumble = reflections(rumble, rate, ((.31, .34, 105), (.83, .22, 75), (1.24, .16, 60)))
     front = array('f', (b * e * e for b, e in zip(body, env)))
     return parts(count, wash=[(1.0, rain['wash']), (.05, multiply(wash, swell))],
-                 events=[(1.0, rain['events'])], drift=[(2.0, rumble), (.9, front)])
+                 events=[(1.0, rain['events'])], drift=[(1.96, rumble), (.75, front)])
 
 
 def wind(rng, count, rate, seconds):
@@ -302,7 +337,11 @@ def wind(rng, count, rate, seconds):
             burst(ticks, at, int(rng.uniform(.003, .008) * rate), .09 * math.exp(rng.gauss(0, .5)), rng)
         placed += 1
     ticks = biquad(ticks, 'hp', 2200, .7, rate)
-    return parts(count, wash=[(.4, leaves)], events=[(.3, ticks)], drift=[(1.0, howl)])
+    # The canopy keeps moving after the near branches settle.
+    canopy = biquad(noise(rng, count), 'bp', 1350, .9, rate)
+    lag = int(.52 * rate)
+    canopy = multiply(canopy, gust[-lag:] + gust[:-lag], power=1.35)
+    return parts(count, wash=[(.30, leaves), (.16, canopy)], events=[(.28, ticks)], drift=[(1.0, howl)])
 
 
 def train(rng, count, rate, seconds):
@@ -310,8 +349,8 @@ def train(rng, count, rate, seconds):
     beats = max(1, round(seconds / .9))
     sway_a = max(1, round(.21 * seconds))
     sway_b = max(1, round(.13 * seconds))
-    sway = array('f', (1 + .22 * math.sin(math.tau * sway_a * i / count + 1.1)
-                       + .12 * math.sin(math.tau * sway_b * i / count) for i in range(count)))
+    sway = array('f', (1 + .18 * math.sin(math.tau * sway_a * i / count + 1.1)
+                       + .105 * math.sin(math.tau * sway_b * i / count) for i in range(count)))
     rumble = multiply(mix(count, (1.0, biquad(white, 'lp', 115, .7, rate)),
                           (.8, biquad(white, 'bp', 58, 1.2, rate))), sway)
     hiss = biquad(white, 'bp', 1000, .5, rate)
@@ -319,14 +358,18 @@ def train(rng, count, rate, seconds):
     period = count / beats
     for beat in range(beats):
         first = int(period * (beat + .5) + rng.uniform(-.004, .004) * rate) % count  # seam falls between clacks
-        level = rng.uniform(.85, 1.1)
+        level = rng.uniform(.9, 1.04) * sway[first]
         for gap, weight, low in ((0.0, 1.0, 190), (.15, .72, 160)):
             at = (first + int(gap * rate)) % count
-            ring(clacks, at, low, .03, .55 * level * weight, rate, phase=1.2)
-            ring(clacks, at, low * 2.3, .016, .28 * level * weight, rate, phase=1.2)
+            ring(clacks, at, low, .041, .46 * level * weight, rate, phase=1.2)
+            ring(clacks, at, low * 2.3, .020, .22 * level * weight, rate, phase=1.2)
             ring(clacks, at, 1350, .006, .16 * level * weight, rate, phase=1.2)
             burst(clacks, at, int(.008 * rate), .30 * level * weight, rng)
-    return parts(count, wash=[(1.0, rumble), (.07, hiss)], events=[(1.0, clacks)])
+    # A carriage panel resonates with wheel noise and the passing joints.
+    panel = biquad(white, 'bp', 245, 3.2, rate)
+    panel = multiply(panel, scaled(rng, count, seconds * .34, .3, 1.2))
+    clacks = reflections(clacks, rate, ((.023, .36, 650), (.059, .24, 440)))
+    return parts(count, wash=[(1.0, rumble), (.081, hiss), (.22, panel)], events=[(1.0, clacks)])
 
 
 VOWELS = ((730, 1090), (530, 1840), (270, 2290), (570, 840), (300, 870), (660, 1720), (440, 1020))
@@ -383,12 +426,14 @@ def cafe(rng, count, rate, seconds):
     clinks = silence(count)
     for _ in range(max(1, int(seconds / 4))):
         at = rng.randrange(count)
-        base = rng.uniform(2300, 4200)
+        base = rng.uniform(1850, 3350)
         for _ in range(rng.randint(1, 3)):
             tau = rng.uniform(.04, .11)
             for ratio, weight, decay in ((1.0, 1.0, 1.0), (2.32, .5, .6), (4.17, .25, .4)):
-                ring(clinks, at, base * ratio * rng.uniform(.99, 1.01), tau * decay,
-                     .11 * weight * rng.uniform(.7, 1.0), rate, phase=1.0)
+                pitch = base * ratio * rng.uniform(.99, 1.01)
+                strength = .108 * weight * rng.uniform(.7, 1.0)
+                if pitch < .45 * rate:
+                    ring(clinks, at, pitch, tau * decay, strength, rate, phase=1.0)
             at = (at + int(rng.uniform(.08, .3) * rate)) % count
             base *= rng.uniform(.85, 1.2)
     moves = silence(count)
@@ -402,8 +447,11 @@ def cafe(rng, count, rate, seconds):
             scrape = biquad(noise(rng, length), 'bp', rng.uniform(220, 380), 1.2, rate)
             for j in range(length):
                 moves[(at + j) % count] += .35 * scrape[j] * math.sin(math.pi * j / length) ** 2
-    return parts(count, wash=[(.15, room)], events=[(.7, clinks), (1.0, moves)],
-                 sources=[mix(count, (.7, voice)) for voice in talkers])
+    # Early returns from the walls soften individual syllables.
+    voices = [reflections(voice, rate, ((.031, .37, 1450), (.067, .28, 1100), (.113, .18, 850)))
+              for voice in talkers]
+    return parts(count, wash=[(.16, room)], events=[(.81, clinks), (.75, moves)],
+                 sources=[mix(count, (gain, voice)) for gain, voice in zip((.59, .82, .82, .90), voices)])
 
 
 VOICES = {'rain-glass': lambda rng, count, rate, seconds: rain_layer(rng, count, rate, seconds),
@@ -468,7 +516,7 @@ def layers_of(identity, rate=RATE, seconds=SECONDS):
 
 @functools.lru_cache(maxsize=8)
 def render(identity, rate=RATE, seconds=SECONDS):
-    """The mono bed (what 2.9 shipped), as 16-bit samples."""
+    """The mono reference bed, as 16-bit samples."""
     return normalise(flatten(layers_of(identity, rate, seconds)))
 
 
@@ -497,9 +545,9 @@ PROFILES = ('speakers', 'headphones')
 SPATIAL = {
     'headphones': {'match': True, 'ild': (0, 3.0, 12.0, 12.5, 13.0), 'delay_ms': (0, .04, .21, .42, .75), 'weights': (.3, .3, .2, .1, .1),
                    'bias': .4, 'drift_bias': .6, 'swing_db': 2.5, 'mid': .7, 'talker_db': 3.5, 'drift_beds': {'distant-thunder': -9.0},
-                   'forward_beds': {'train-carriage': 1.0, 'rain-glass': 2.0}, 'lift_beds': {'train-carriage': 4.0},
-                   'mid_beds': {'train-carriage': .5, 'cafe-murmur': .5, 'rain-glass': .55, 'distant-thunder': .8},
-                   'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15), 'distant-thunder': (.6, .3, .1, 0, 0)}, 'air': {'train-carriage': .35, 'forest-wind': .3},
+                   'forward_beds': {'train-carriage': 2.65, 'rain-glass': 3.2}, 'lift_beds': {'train-carriage': 2.8},
+                   'mid_beds': {'train-carriage': .5, 'cafe-murmur': .5, 'rain-glass': .45, 'fireplace': .20, 'distant-thunder': .8},
+                   'weights_beds': {'train-carriage': (.2, .25, .25, .15, .15), 'distant-thunder': (.6, .3, .1, 0, 0)}, 'air': {'train-carriage': .12, 'forest-wind': .3},
                    'talkers': ((-4.0, .17), (4.0, .17), (-2.0, .17), (2.0, .17))},
     'speakers': {'match': False, 'ild': (0, .4, .8, 1.2, 1.6), 'delay_ms': (0, 0, 0, 0, 0), 'weights': (.35, .45, .2, 0, 0),
                  'bias': .1, 'drift_bias': .12, 'swing_db': .6, 'mid': .97, 'talker_db': 1.5, 'drift_beds': {}, 'forward_beds': {'cafe-murmur': 1.5}, 'lift_beds': {'cafe-murmur': 1.5}, 'mid_beds': {}, 'weights_beds': {}, 'air': {},
@@ -633,6 +681,11 @@ def spatialise(identity, profile, rate=RATE, seconds=SECONDS):
     steps = event_steps(np, rng, n, rate, spec, orbit)
     for index in range(STEPS):
         l, r = place_step(np, placed, spec, rate, index - 4)
+        # Keep close impacts at the same power as they move across the stereo image.
+        if identity in ('train-carriage', 'rain-glass', 'fireplace'):
+            gain = math.sqrt(math.cosh(math.log(10) * spec['ild'][abs(index - 4)] / 20))
+            l /= gain
+            r /= gain
         left += steps[index] * l
         right += steps[index] * r
     drift = 10 ** (spec['drift_beds'].get(identity, 0.0) / 20) * np.asarray(layers['drift'], float)
@@ -694,8 +747,21 @@ def write_wav(path, samples, rate, channels):
         output.writeframes(samples.tobytes())
 
 
-def write_assets(directory, rate=RATE, seconds=SECONDS, spatial=None):
-    """Write the beds as stereo 16-bit WAV files. `spatial` is a profile ('headphones' or 'speakers'): its beds go to
+def unpack_night(identity, profile, path):
+    import soundfile as sf
+
+    masters = Path(__file__).with_name('night')
+    if profile == 'headphones':
+        masters /= profile
+    source = masters / (identity + '.flac')
+    samples, rate = sf.read(source, dtype='int32')
+    if rate != NIGHT_RATE or samples.shape != (NIGHT_RATE * SECONDS, 2):
+        raise ValueError(f'Invalid Night master: {source}')
+    sf.write(path, samples, rate, subtype='PCM_24')
+
+
+def write_assets(directory, rate=RATE, seconds=SECONDS, spatial=None, *, night=False):
+    """Write procedural test beds or unpack the fixed-format Night masters. `spatial` is a profile ('headphones' or 'speakers'): its beds go to
     atmospheres/<id>.wav. Without it both are written: speakers there and headphones in atmospheres/headphones/."""
     wanted = PROFILES if spatial is None else (spatial,)
     if spatial is not None:
@@ -705,12 +771,18 @@ def write_assets(directory, rate=RATE, seconds=SECONDS, spatial=None):
     manifest = {'license': 'CC0-1.0', 'source': 'render_atmospheres.py',
                 'provenance': 'Original deterministic procedural synthesis; no third-party samples or recorded voices',
                 'sample_rate': rate, 'seconds': seconds, 'channels': 2, 'profiles': list(wanted), 'sounds': []}
+    if night:
+        manifest.update(license='NOASSERTION', source='src/night', provenance=NIGHT_PROVENANCE,
+                        sample_rate=NIGHT_RATE, seconds=SECONDS)
     for item in SOUNDS:
         for profile in wanted:
             folder = directory / 'headphones' if spatial is None and profile == 'headphones' else directory
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / (item['id'] + '.wav')
-            write_wav(path, render_spatial(item['id'], profile, rate, seconds), rate, 2)
+            if night:
+                unpack_night(item['id'], profile, path)
+            else:
+                write_wav(path, render_spatial(item['id'], profile, rate, seconds), rate, 2)
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             if profile == wanted[0]:
                 manifest['sounds'].append(dict(item, file=path.name, sha256=digest, profile=profile))
@@ -725,5 +797,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory')
     parser.add_argument('--spatial', choices=PROFILES, help='write only this profile into atmospheres/ (default: both)')
+    parser.add_argument('--procedural', action='store_true', help='render the CC0 reference set instead of Night')
     args = parser.parse_args()
-    write_assets(args.directory, spatial=args.spatial)
+    write_assets(args.directory, spatial=args.spatial, night=not args.procedural)
